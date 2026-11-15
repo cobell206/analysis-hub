@@ -9,11 +9,11 @@ import { fmt } from '../../lib/format.js';
 import { dpText, flowOut, flowUnit } from './format.js';
 import { FinTypeIcon } from './FinTypeIcon.jsx';
 
-export function FinCompare({ compare, design }) {
+export function FinCompare({ compare, stale, design }) {
   const liquid = FLUIDS[design.coolant.fluid].liquid, lim = design.limit;
   const best = compare?.length ? Math.min(...compare.filter((c) => c.ok).map((c) => c.Rth)) : null;
   return (
-    <Section id="th-compare" title="Fin types" hint="Each type at its default sizes on this base, coolant and heat load, solved on the coarse grid. To switch, pick a type in Settings, Heat sink.">
+    <Section id="th-compare" className={stale ? 'is-stale' : undefined} title="Fin types" hint="Each type at its default sizes on this base, coolant and heat load, solved on the coarse grid. To switch, pick a type in Settings, Heat sink.">
       <Tile flush>
         <Table variant={['readout', 'numeric']} aria-label="Fin types compared">
           <thead><tr><th scope="col">Fin type</th><th scope="col">Hottest source</th><th scope="col">Thermal resistance</th><th scope="col">Pressure drop</th><th scope="col">Flow through</th><th scope="col">Mass</th></tr></thead>

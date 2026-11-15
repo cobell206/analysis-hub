@@ -33,7 +33,8 @@ function setPath(o, path, v) {
 
 export const useThermal = create((set, get) => ({
   design: restore(),
-  // solver: { status: 'idle' | 'solving' | 'done' | 'error', result, error, ms, stale }
+  // solver (state/solver): { status: 'idle' | 'solving' | 'done' | 'error', result and the id of the design it is
+  // for, error, compare (the fin types) and sensitivity (lib/thermal/sensitivity's rows), each with its design's id }
   solve: { status: 'idle', result: null, error: null },
   // transient playback: the time on screen (s), playing, speed (sim seconds per real second)
   pb: { t: null, playing: false, speed: 60 },

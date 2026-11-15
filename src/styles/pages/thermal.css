@@ -99,6 +99,20 @@
 #th-compare tr.is-current > * { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 #th-compare .table--readout td .status { margin: 0 var(--space-2) 0 0; }
 
+/* ---- the sensitivity: the better way for each setting, a bar for how much it cools the hottest source ---- */
+#th-sensitivity .table { min-width: 700px; }
+#th-sensitivity .table thead th:first-child { width: 28%; }
+#th-sensitivity .table thead th:nth-child(3) { width: 26%; }
+#th-sensitivity .table thead th:nth-child(2), #th-sensitivity .table td:nth-child(2) { text-align: left; }
+.sensitivity__change { display: inline-flex; align-items: center; gap: var(--space-3); }
+.sensitivity__dir { width: 14px; height: 14px; color: var(--accent); flex: none; }
+.sensitivity__gain { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-5); }
+.sensitivity__track { flex: 1; max-width: 140px; height: 8px; display: flex; justify-content: flex-end; }
+.sensitivity__bar { height: 100%; min-width: 2px; border-radius: var(--radius-xs); background: var(--accent); }
+.table--readout td.sensitivity__none, p.sensitivity__none, .sensitivity__zero { font-weight: 400; color: var(--muted); }
+p.sensitivity__none { margin: 0; padding: var(--tile-pad); }
+:is(#th-sensitivity, #th-compare).is-stale .table { opacity: .6; transition: opacity .2s; }
+
 /* the CFD check under the trust panel */
 .cfd-check { display: flex; flex-direction: column; gap: var(--space-5); padding-top: var(--space-6); border-top: 1px solid var(--line); }
 .cfd-check__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-6); }

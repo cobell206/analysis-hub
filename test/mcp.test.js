@@ -19,7 +19,7 @@ const call = async (name, args = {}) => {
 
 test('the tools are listed', async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['cancel_optimization', 'check_optimization', 'check_proposal', 'compare_fin_types', 'current_design', 'describe_model', 'evaluate_design', 'evaluate_designs', 'list_designs', 'optimize_design', 'pareto_front', 'propose_design', 'sweep_setting']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['cancel_optimization', 'check_optimization', 'check_proposal', 'compare_fin_types', 'current_design', 'describe_model', 'evaluate_design', 'evaluate_designs', 'list_designs', 'optimize_design', 'pareto_front', 'propose_design', 'sensitivity', 'sweep_setting']);
 });
 
 test('describe_model names every setting with its limits', async () => {
@@ -37,6 +37,25 @@ test('evaluate_design solves the default and its changes, with a trust block', a
   assert.ok(more.value.trust.flags.some((f) => /stays laminar/.test(f)), 'says why Re above 2300 is still laminar');
   const fan = await call('evaluate_design', { design: 'default', grid: 'coarse', changes: [{ path: 'coolant.U', value: 6 }, { path: 'coolant.inlet', value: 'turbulent' }] });
   assert.ok(fan.value.trust.flags.some((f) => /Transitional/.test(f)), 'behind a fan, transitional');
+});
+
+test('sensitivity ranks the settings by the better side\'s gain, with what each costs', async () => {
+  const { value, error } = await call('sensitivity', { design: 'default' });
+  assert.equal(error, null);
+  assert.equal(value.rankedBy, 'minimize Tpeak');
+  assert.deepEqual(Object.keys(value.at), ['Tpeak', 'dp', 'mass']);
+  const [first] = value.settings;
+  assert.equal(first.path, 'fin.N');
+  assert.equal(first.better, 'higher');
+  assert.equal(first.gain, -first.higher.change.Tpeak);
+  assert.ok(first.higher.change.dp > 0 && first.higher.change.mass > 0, 'more fins: more pressure drop and mass');
+  assert.ok(value.settings.every((x, i) => !i || !(x.gain > value.settings[i - 1].gain)), 'in order of gain');
+  // another objective, chosen settings, a bigger step
+  const m = await call('sensitivity', { design: 'default', objective: { maximize: 'margin' }, quantities: ['Rth'], variables: ['coolant.U', 'tim'], step: 0.2 });
+  assert.deepEqual(m.value.settings.map((x) => [x.path, x.better]), [['coolant.U', 'higher'], ['tim', 'lower']]);
+  assert.deepEqual(m.value.settings[0].higher.value, 3.6);
+  assert.ok(m.value.settings[0].perUnit.Rth < 0);
+  assert.match((await call('sensitivity', { design: 'default', variables: ['fin.D'] })).error, /doesn't apply/);
 });
 
 test('evaluate_design says where it is hottest and coolest, and reads probes at points', async () => {

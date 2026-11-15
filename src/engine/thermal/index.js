@@ -275,6 +275,13 @@ export function solveHeatSink(d, onSteady) {
 }
 const Tin63 = (Tin, Tss) => Tin + 0.632 * (Tss - Tin);
 
+// A design solved steady for a quick look (the fin types side by side, the settings moved either way: lib/thermal/
+// sensitivity): its headline numbers, without the spread, the closed form or a run. opts as solveSteady's.
+export function quickSolve(d, opts) {
+  const st = solveSteady(d, opts), s = summarize(st, d, toField({ ...st, frac: 1, design: d }, st.T));
+  return { Tpeak: s.Tpeak, Rth: s.Rth, dp: s.dp, Qfins: s.Qfins, mass: sinkMass(d), regime: s.regime };
+}
+
 // Every fin type at its own default sizes on this design's base, coolant and load: steady, coarse.
 export function compareFinTypes(d) {
   return FIN_TYPES.map(({ value: type }) => {
@@ -282,9 +289,8 @@ export function compareFinTypes(d) {
     const e = designErrors(dd);
     if (e.length) return { type, ok: false, error: e[0] };
     try {
-      const st = solveSteady(dd, { maxPasses: 4 });
-      const field = toField({ ...st, frac: 1, design: dd }, st.T), s = summarize(st, dd, field);
-      return { type, ok: true, Tpeak: s.Tpeak, Rth: s.Rth, dp: s.dp, Qfins: s.Qfins, mass: sinkMass(dd) };
+      const { regime, ...s } = quickSolve(dd, { maxPasses: 4 });
+      return { type, ok: true, ...s };
     } catch (err) {
       return { type, ok: false, error: err.message };
     }

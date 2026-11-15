@@ -70,7 +70,7 @@ function poseVariable(v, base, transient) {
 
 // A quantity: a metric id, one of the transient run's numbers (run.peak, …), a number setting's path, or arithmetic
 // on them (server/expr.js). solved: it needs a solve; transient: the solve needs its run.
-function quantity(text) {
+export function quantity(text) {
   const q = compile(text);
   for (const n of q.names) if (!METRIC_IDS.has(n) && !RUN_IDS.has(n) && !limit(n) && !SOURCE.test(n)) throw bad(`"${q.text}": ${n} is neither a metric, a run.* quantity nor a number setting (describe_model lists them).`);
   const transient = q.names.some((n) => RUN_IDS.has(n));

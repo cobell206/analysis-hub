@@ -5,9 +5,15 @@ import { FIN_TYPES, FIN_DEFAULTS, FLUIDS, MATERIALS, LOADS } from '../src/lib/th
 import { CHOICES, NUMBERS, SOURCE_NUMBERS, applyChanges, checkDesign, completeDesign } from '../src/lib/thermal/settings.js';
 import { METRICS, RUN_METRICS } from './report.js';
 import { poolSize, run } from './pool.js';
-import { OPTIMIZE, createOptimizer } from './optimize.js';
+import { OPTIMIZE, createOptimizer, quantity } from './optimize.js';
+import { STEP, readTweaks, tweakPlan } from '../src/lib/thermal/sensitivity.js';
 
 const bad = (message) => Object.assign(new Error(message), { expose: true });
+const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]), o);
+const r5 = (v) => (Number.isFinite(v) ? +v.toPrecision(5) : v);
+const METRIC_IDS = new Set(METRICS.map((m) => m[0])), RUN_IDS = new Set(RUN_METRICS.map((m) => m[0]));
+// a quantity's names read from a solved design: a metric, the run's numbers or a setting
+const lookIn = (d, r) => (name) => { const v = METRIC_IDS.has(name) ? r.metrics[name] : RUN_IDS.has(name) ? get(r, name) : get(d, name); return typeof v === 'number' ? v : NaN; };
 
 export function studyHandlers(screen, cfd) {
   const store = screen.store;
@@ -100,6 +106,49 @@ export function studyHandlers(screen, cfd) {
       const d = prepare({ design, changes });
       const rows = await run({ kind: 'compare', design: d });
       return rows.map((r) => (r.ok ? { type: r.type, Tpeak: +r.Tpeak.toPrecision(4), Rth: +r.Rth.toPrecision(4), dp: +r.dp.toPrecision(4), mass: Math.round(r.mass * 1000) } : { type: r.type, error: r.error }));
+    },
+
+    // Which small change helps most (lib/thermal/sensitivity): each setting moved step either way, the rest held,
+    // every side solved on the pool; ranked by the objective's gain on the better side.
+    sensitivity: async ({ design, changes, variables, objective, quantities, step = STEP, grid = 'coarse' }) => {
+      const d = prepare({ design, changes, grid });
+      const goals = objective ? ['minimize', 'maximize'].filter((g) => objective[g] !== undefined) : ['minimize'];
+      if (goals.length !== 1) throw bad('objective: { minimize: quantity } or { maximize: quantity }.');
+      const qs = [objective ? objective[goals[0]] : 'Tpeak', ...(quantities ?? ['dp', 'mass'])].map(quantity)
+        .filter((q, i, all) => all.findIndex((x) => x.text === q.text) === i);
+      const transient = qs.some((q) => q.transient);
+      if (transient && d.load.kind === 'steady') throw bad('A run.* quantity needs a load that runs: set load.kind to step, pulse or cycle in changes.');
+      if (transient && qs.some((q) => q.names.includes('run.tau63')) && d.load.kind !== 'step') throw bad('run.tau63 is the time to 63% of a step\'s rise: it needs load.kind "step".');
+      const plan = tweakPlan(d, { step, paths: variables });
+      const solve = (dd) => run({ design: dd, transient });
+      const values = (dd, r) => Object.fromEntries(qs.map((q) => [q.text, q.value(lookIn(dd, r))]));
+      const r0 = await solve(d), at = values(d, r0);
+      await Promise.all(plan.flatMap((row) => row.sides.filter((s) => s.design).map(async (s) => {
+        try {
+          const r = await solve(s.design);
+          s.q = values(s.design, r);
+          if (r.metrics.regime !== r0.metrics.regime) s.note = `the flow turns ${r.metrics.regime.toLowerCase()} (${r0.metrics.regime.toLowerCase()} at the design)`;
+        } catch (e) { s.why = e.message; }
+      })));
+      const key = qs[0].text, rows = readTweaks(plan, at, key, goals[0] === 'minimize' ? 1 : -1);
+      const side = (x) => (x.delta
+        ? { value: x.value, change: Object.fromEntries(Object.entries(x.delta).map(([k, v]) => [k, r5(v)])), ...(x.note ? { note: x.note } : {}) }
+        : { ...(x.value !== undefined ? { value: x.value } : {}), unavailable: x.why });
+      return {
+        rankedBy: `${goals[0]} ${key}`, step, grid: d.solver.res, ...(transient ? { load: d.load.kind } : {}),
+        at: Object.fromEntries(Object.entries(at).map(([k, v]) => [k, r5(v)])),
+        settings: rows.map((r) => ({
+          path: r.path, label: r.label, unit: r.unit, value: r.value, verdict: r.verdict,
+          ...(r.verdict === 'better' ? { better: r.better > 0 ? 'higher' : 'lower', gain: r5(r.gain) } : {}),
+          lower: side(r.sides[0]), higher: side(r.sides[1]),
+          perUnit: Object.fromEntries(Object.entries(r.perUnit).map(([k, v]) => [k, r5(v)])),
+        })),
+        notes: [
+          `Each setting moved ${r5(step * 100)}% of its value (whole numbers at least 1), so the gains compare like with like; whether that much of each is as easy to get (a taller fin, a faster fan, a bigger base) is the designer's call.`,
+          'Both sides solve on the same correlations as the design, so most of the solver\'s error in level (evaluate_design\'s trust.expected) is common to the design and its neighbours; the error in slope is not, so treat close gains as a tie. A side with a note changes flow regime: less sure.',
+          'One setting at a time: the best combination is optimize_design\'s; a wide range of one setting, sweep_setting\'s.',
+        ],
+      };
     },
 
     optimize: (a) => optimizer.start(a),
