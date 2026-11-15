@@ -24,6 +24,7 @@
 .chart__unit { margin-left: -5px; font-weight: 500; color: var(--ink-2); }
 /* charts stacked on one x axis (components/charts/ChartStack): each plot's name in the strip above it, at the plot's
    left edge, under the hover chip */
-.chart-stack { display: flex; flex-direction: column; }
+.chart-stack { flex: 1 1 auto; display: flex; flex-direction: column; }
 .chart-stack__item { position: relative; }
+.chart-stack__item--fill { flex: 1 1 auto; display: flex; flex-direction: column; }
 .chart-stack__name { position: absolute; top: 4px; z-index: 1; pointer-events: none; font: 500 var(--fs-small)/18px var(--body); color: var(--ink-2); }

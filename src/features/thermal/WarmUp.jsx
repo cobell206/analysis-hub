@@ -39,7 +39,7 @@ export function WarmUp({ result, design }) {
     // the limit, when it is near enough to the run to draw without flattening it; the time to 63% of a step's rise
     const limitShown = design.limit <= hottest + 0.6 * (hottest - Tin), tau = design.load.kind === 'step' ? steady.tau : null;
     const list = [{
-      key: 'T', name: 'Temperatures', height: 200,
+      key: 'T', name: 'Temperatures', height: 200, fill: true,
       plot: {
         dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 2, series: series(0, LINES.length),
         refs: design.load.kind === 'step' ? [{ y: steady.Tpeak, color: C['t-peak'], label: 'Steady', end: true }] : [],

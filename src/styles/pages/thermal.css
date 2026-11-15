@@ -59,12 +59,12 @@
 .flow-regime b { color: var(--ink); font-weight: 600; }
 .flow-numbers .kv { grid-template-columns: minmax(0, 1fr); }
 
-/* Accuracy, the solver's: the numbers, then the flags (side by side in a full-width tile), each kept to a readable
-   measure; beside the CFD check, as tall as its own content */
-.accuracy-solver { align-self: start; }
+/* Accuracy, the solver's: a strip over the CFD check, its numbers in columns and the flags beside them, each kept to
+   a readable measure */
 .trust { display: grid; gap: var(--space-6) var(--space-12); align-items: start; }
 @container (min-width: 900px) { .trust { grid-template-columns: minmax(0, 480px) minmax(0, 70ch); } }
-.trust .kv { grid-template-columns: minmax(0, 1fr); align-content: start; max-width: 480px; }
+@container (min-width: 1500px) { .trust { grid-template-columns: minmax(0, 860px) minmax(0, 70ch); } }
+.trust .kv { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); align-content: start; }
 .trust .kv dd { white-space: normal; text-align: right; }
 .trust__flags { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-4); max-width: 70ch; }
 

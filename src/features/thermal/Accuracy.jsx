@@ -1,6 +1,6 @@
 // How far to trust the answer, the one place for it: the solver's expected error for this kind of sink
 // (docs/thermal-solver.md §5.4), the spread between the model's alternatives, the closed-form check where it applies
-// and every validity flag raised (and the energy balance, when it is off); beside it the CFD check (CfdCheck).
+// and every validity flag raised (and the energy balance, when it is off), in a strip over the CFD check (CfdCheck).
 import { Bento, Section, Tile } from '../../components/layout/Bento.jsx';
 import { KeyValues, StatusNote } from '../../components/ui/display.jsx';
 import { fmt } from '../../lib/format.js';
@@ -15,7 +15,7 @@ export function Accuracy({ result }) {
   return (
     <Section id="th-accuracy" title="Accuracy" hint={HINT}>
       <Bento>
-        <Tile span={12} spanXl={4} className="accuracy-solver" title="Solver" hint={s.band ? `The model spread covers ${s.band.what}.` : undefined}>
+        <Tile span={12} title="Solver" hint={s.band ? `The model spread covers ${s.band.what}.` : undefined}>
           <div className="trust">
             <KeyValues items={[
               ['Expected error, thermal resistance', s.expected.rth],
