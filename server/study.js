@@ -107,7 +107,8 @@ export function studyHandlers(screen, cfd) {
     compareFinTypes: async ({ design, changes }) => {
       const d = prepare({ design, changes });
       const rows = await run({ kind: 'compare', design: d });
-      return rows.map((r) => (r.ok ? { type: r.type, Tpeak: +r.Tpeak.toPrecision(4), Rth: +r.Rth.toPrecision(4), dp: +r.dp.toPrecision(4), mass: Math.round(r.mass * 1000) } : { type: r.type, error: r.error }));
+      return rows.map((r) => ({ type: r.type, ...(r.current ? { current: true } : {}),
+        ...(r.ok ? { Tpeak: +r.Tpeak.toPrecision(4), Rth: +r.Rth.toPrecision(4), dp: +r.dp.toPrecision(4), mass: Math.round(r.mass * 1000) } : { error: r.error }) }));
     },
 
     // Which small change helps most (lib/thermal/sensitivity): each setting moved step either way, the rest held,

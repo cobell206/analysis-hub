@@ -35,7 +35,7 @@ test('evaluate_design solves the default and its changes, with a trust block', a
   assert.equal(value.trust.expected.rth, '±5%'); // the default is inside the calibrated range (docs/calibration.md)
   const more = await call('evaluate_design', { design: 'default', grid: 'coarse', changes: [{ path: 'coolant.U', value: 6 }] });
   assert.ok(more.value.metrics.Rth < value.metrics.Rth, 'more air, lower resistance');
-  assert.ok(more.value.trust.flags.some((f) => /stays laminar/.test(f)), 'says why Re above 2300 is still laminar');
+  assert.ok(more.value.trust.flags.some((f) => /keeps the flow laminar/.test(f)), 'says why Re above 2300 is still laminar');
   const fan = await call('evaluate_design', { design: 'default', grid: 'coarse', changes: [{ path: 'coolant.U', value: 6 }, { path: 'coolant.inlet', value: 'turbulent' }] });
   assert.ok(fan.value.trust.flags.some((f) => /Transitional/.test(f)), 'behind a fan, transitional');
 });
@@ -105,6 +105,12 @@ test('sweep_setting and evaluate_designs run in parallel and agree with evaluate
   assert.equal(batch.value[1].design.finType, 'Pin fins, staggered');
   const one = await call('evaluate_design', { design: 'default', grid: 'coarse' });
   assert.equal(batch.value[0].metrics.Rth, one.value.metrics.Rth);
+});
+
+test('compare_fin_types leads with this design as it is, then each type at its defaults, on one grid', async () => {
+  const { value } = await call('compare_fin_types', { design: 'default', changes: [{ path: 'fin.N', value: 24 }] });
+  assert.deepEqual(value.map((r) => [r.type, !!r.current]), [['plate', true], ['plate', false], ['strip', false], ['pin-inline', false], ['pin-staggered', false]]);
+  assert.ok(value[0].Tpeak < value[1].Tpeak, '24 fins run cooler than the default 20');
 });
 
 test('sweep_setting with only a path draws the page\'s curve: half to double the design\'s value', async () => {

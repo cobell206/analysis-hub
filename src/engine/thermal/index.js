@@ -282,17 +282,19 @@ export function quickSolve(d, opts) {
   return { Tpeak: s.Tpeak, Rth: s.Rth, dp: s.dp, Qfins: s.Qfins, mass: sinkMass(d), regime: s.regime };
 }
 
-// Every fin type at its own default sizes on this design's base, coolant and load: steady, coarse.
+// This design as it is (current: true), then every fin type at its own default sizes on its base, coolant and load:
+// steady, coarse, so the types compare with the design like for like.
 export function compareFinTypes(d) {
-  return FIN_TYPES.map(({ value: type }) => {
-    const dd = { ...d, fin: finOfType(type, d.fin), solver: { res: 'coarse' } };
+  const one = (fin, extra) => {
+    const dd = { ...d, fin, solver: { res: 'coarse' } }, type = fin.type;
     const e = designErrors(dd);
-    if (e.length) return { type, ok: false, error: e[0] };
+    if (e.length) return { type, ...extra, ok: false, error: e[0] };
     try {
       const { regime, ...s } = quickSolve(dd, { maxPasses: 4 });
-      return { type, ok: true, ...s };
+      return { type, ...extra, ok: true, fin, ...s };
     } catch (err) {
-      return { type, ok: false, error: err.message };
+      return { type, ...extra, ok: false, error: err.message };
     }
-  });
+  };
+  return [one(d.fin, { current: true }), ...FIN_TYPES.map(({ value: type }) => one(finOfType(type, d.fin)))];
 }
