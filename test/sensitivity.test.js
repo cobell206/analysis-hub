@@ -1,11 +1,12 @@
 // Which small change helps most (lib/thermal/sensitivity): the settings moved for each kind of design, the steps and
-// the sides that can't be, how the solved sides are read and ranked, and the page's own path through the solver.
+// the sides that can't be, how the solved sides are read and ranked, the page's own path through the solver, and one
+// setting over a wider range (the page's curve).
 // `npm test`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { quickSolve } from '../src/engine/thermal/index.js';
 import { applyChanges, completeDesign } from '../src/lib/thermal/settings.js';
-import { readTweaks, tweakPlan, tweakable } from '../src/lib/thermal/sensitivity.js';
+import { rangePlan, readTweaks, tweakPlan, tweakable } from '../src/lib/thermal/sensitivity.js';
 
 const coarse = (changes = []) => ({ ...applyChanges(completeDesign(), changes), solver: { res: 'coarse' } });
 const paths = (d) => tweakable(d).map((t) => t[0]);
@@ -78,4 +79,25 @@ test('the page\'s path: on the default sink more fins and taller fins help most,
   const tim = rows.find((r) => r.path === 'tim');
   assert.equal(tim.better, -1);
   assert.equal(tim.sides[0].delta.dp, 0);
+});
+
+test('a setting over its range: half to double with its own value among the points, whole numbers in whole steps, cut at a limit, a design that can\'t be saying why', () => {
+  const d = coarse(), values = (plan) => plan.points.map((p) => p.value);
+  const H = rangePlan(d, 'fin.H');
+  assert.equal(H.points.length, 16);
+  assert.deepEqual([H.points[0].value, H.points[15].value, H.label, H.unit], [17.5, 70, 'Fin height', 'mm']);
+  const own = H.points.filter((p) => p.own);
+  assert.ok(own.length === 1 && own[0].value === 35 && own[0].design === d);
+  assert.ok(H.points.every((p) => p.design && p.design.fin.H === p.value));
+  assert.deepEqual(values(rangePlan(d, 'fin.N')), Array.from({ length: 16 }, (_, k) => 10 + 2 * k));
+  // 20 mm thick: 10 to 30, the limit, not 40
+  assert.deepEqual(values(rangePlan(coarse([{ path: 'base.t', value: 20 }]), 'base.t')), Array.from({ length: 11 }, (_, k) => 10 + 2 * k));
+  // 40 fins on 100 mm: 2.4 mm thick leaves 0.1 mm gaps
+  const thick = rangePlan(coarse([{ path: 'fin.N', value: 40 }]), 'fin.t').points;
+  assert.ok(thick[0].design && thick[14].design && thick[15].why === 'the fins touch', JSON.stringify(thick[15]));
+  // a source keeps its name as written
+  assert.equal(rangePlan(d, 'base.W').points[0].why, 'Chip hangs off the base');
+  // at zero: the first tenth of its range in round steps
+  assert.deepEqual(values(rangePlan(coarse([{ path: 'tim', value: 0 }]), 'tim')), [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5]);
+  assert.throws(() => rangePlan(d, 'fin.D'), /doesn't apply/);
 });

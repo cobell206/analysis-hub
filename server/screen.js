@@ -1,9 +1,11 @@
 // The link between the open Thermal page and the server: the page sends its design whenever it changes (so an agent
 // can read what the user is looking at), and the server sends the page an agent's proposals (which the user loads or
-// dismisses; only their click changes the design). Both are kept in the store (server/db.js), so an agent reads the
-// last design shown with no page open, and a proposal still waiting is shown again after a restart.
+// dismisses; only their click changes the design) and pointers (show_user: a part of the page to look at, which the
+// page goes to when the user clicks). The design and the proposals are kept in the store (server/db.js), so an agent
+// reads the last design shown with no page open, and a proposal still waiting is shown again after a restart; a
+// pointer goes only to the pages open when it is sent.
 //   PUT  /api/screen            the page's design
-//   GET  /api/events            server-sent events: proposal
+//   GET  /api/events            server-sent events: proposal, focus (a pointer)
 //   POST /api/proposals/:id     the user's answer: { status: 'loaded' | 'dismissed' }
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -27,11 +29,13 @@ export function createScreen(store = openStore()) {
     res.flushHeaders();
     state.pages++;
     const send = (p) => res.write(`event: proposal\ndata: ${JSON.stringify(p)}\n\n`);
+    const point = (p) => res.write(`event: focus\ndata: ${JSON.stringify(p)}\n\n`);
     // a proposal still waiting when the page opens
     for (const p of store.pendingProposals()) send(p);
     const ping = setInterval(() => res.write(': ping\n\n'), 25000);
     events.on('proposal', send);
-    const end = () => { clearInterval(ping); events.off('proposal', send); state.pages--; };
+    events.on('focus', point);
+    const end = () => { clearInterval(ping); events.off('proposal', send); events.off('focus', point); state.pages--; };
     req.on('close', end);
     events.once('shutdown', () => res.end());
   });
@@ -48,11 +52,18 @@ export function createScreen(store = openStore()) {
     current: () => store.screen(),
     pagesOpen: () => state.pages,
     propose(p) {
-      const id = randomUUID().slice(0, 8), proposal = { id, status: 'pending', at: new Date().toISOString(), ...p };
+      // pending until the user answers, whatever p holds
+      const proposal = { ...p, id: randomUUID().slice(0, 8), status: 'pending', at: new Date().toISOString() };
       store.putProposal(proposal);
       events.emit('proposal', proposal);
       return proposal;
     },
     proposal: (id) => store.proposal(id),
+    // a part of the page for the user to look at (show_user), to the pages open now
+    point(p) {
+      const pointer = { ...p, id: randomUUID().slice(0, 8), at: new Date().toISOString() };
+      events.emit('focus', pointer);
+      return pointer;
+    },
   };
 }

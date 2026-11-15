@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { mcpServer } from '../server/mcp.js';
 import { createScreen } from '../server/screen.js';
+import { applyChanges, completeDesign } from '../src/lib/thermal/settings.js';
 
 const screen = createScreen();
 const [a, b] = InMemoryTransport.createLinkedPair();
@@ -19,7 +20,7 @@ const call = async (name, args = {}) => {
 
 test('the tools are listed', async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['cancel_optimization', 'check_optimization', 'check_proposal', 'compare_fin_types', 'current_design', 'describe_model', 'evaluate_design', 'evaluate_designs', 'list_designs', 'optimize_design', 'pareto_front', 'propose_design', 'sensitivity', 'sweep_setting']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['cancel_optimization', 'check_optimization', 'check_proposal', 'compare_fin_types', 'current_design', 'describe_model', 'evaluate_design', 'evaluate_designs', 'list_designs', 'optimize_design', 'pareto_front', 'propose_design', 'sensitivity', 'show_user', 'sweep_setting']);
 });
 
 test('describe_model names every setting with its limits', async () => {
@@ -106,8 +107,42 @@ test('sweep_setting and evaluate_designs run in parallel and agree with evaluate
   assert.equal(batch.value[0].metrics.Rth, one.value.metrics.Rth);
 });
 
+test('sweep_setting with only a path draws the page\'s curve: half to double the design\'s value', async () => {
+  const { value } = await call('sweep_setting', { design: 'default', path: 'fin.H', grid: 'coarse' });
+  assert.deepEqual([value.rows.length, value.rows[0].value, value.rows[5].value, value.rows[15].value], [16, 17.5, 35, 70]);
+  const T = value.rows.map((r) => r.metrics.Tpeak);
+  assert.ok(T.every((v, i) => !i || v < T[i - 1]), 'taller fins, cooler');
+});
+
 test('current_design and propose_design need an open page, and say so', async () => {
   assert.match((await call('current_design')).error, /No Thermal page/);
   assert.match((await call('propose_design', { name: 'x', design: 'default' })).error, /No Thermal page is open/);
   // (with a page open, the round trip is checked against the running server: validation/mcp-smoke.js)
+});
+
+test('show_user checks what it points at against the design on screen and sends it to the open pages', async () => {
+  assert.match((await call('show_user', { note: 'x', section: 'flow' })).error, /No Thermal page is open/);
+  // a page open on the default design
+  const s = createScreen(), sent = [];
+  s.pagesOpen = () => 1; s.store.putScreen(completeDesign()); s.events.on('focus', (p) => sent.push(p));
+  const [x, y] = InMemoryTransport.createLinkedPair(), c = new Client({ name: 'test', version: '1' });
+  await mcpServer(s).connect(x); await c.connect(y);
+  const show = async (args) => {
+    const r = await c.callTool({ name: 'show_user', arguments: { note: 'Look here', ...args } });
+    return r.isError ? r.content[0].text : JSON.parse(r.content[0].text);
+  };
+  assert.match(await show({ setting: 'fin.D' }), /isn't a row of the sensitivity table.*fin\.H/);
+  assert.match(await show({ probes: [[50, 50, 99]] }), /outside the sink \(x 0–100, y 0–100, z 0–41 mm\)/);
+  assert.match(await show({ cut: 120 }), /cut: 0–100 mm/);
+  assert.match(await show({}), /Say what to show/);
+  assert.equal(sent.length, 0);
+  assert.equal((await show({ setting: 'fin.H' })).section, 'sensitivity');
+  assert.equal((await show({ cut: 40, probes: [[50, 50, 0]] })).section, 'temperature');
+  assert.equal((await show({ time: 60 })).section, 'warm-up');
+  assert.deepEqual(sent.map((p) => [p.section, p.setting, p.view, p.cut, p.time]), [['sensitivity', 'fin.H', undefined, undefined, undefined], ['temperature', undefined, 'section', 40, undefined], ['warm-up', undefined, undefined, undefined, 60]]);
+  assert.ok(sent.every((p) => p.note === 'Look here' && p.id));
+  // a steady load has no warm-up to show
+  s.store.putScreen(applyChanges(completeDesign(), [{ path: 'load.kind', value: 'steady' }]));
+  assert.match(await show({ time: 10 }), /no warm-up run/);
+  await c.close();
 });

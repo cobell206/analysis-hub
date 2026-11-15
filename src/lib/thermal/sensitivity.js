@@ -1,6 +1,7 @@
 // Which small change helps most: each setting a designer tunes moved a step either way (10% of its value by default),
-// the rest held, and both sides solved. The page (workers/thermal.js) and the MCP tool (server/study.js) share the
-// plan and how it is read; each solves the moved designs its own way and hands back their numbers.
+// the rest held, and both sides solved; and one setting over a wider range (rangePlan), to see where its gains fade.
+// The page (workers/thermal.js) and the MCP tools (server/study.js) share the plans and how they are read; each
+// solves the moved designs its own way and hands back their numbers.
 import { FLUIDS, designErrors, isPin } from './design.js';
 import { LIMITS, NUMBERS, SOURCE_NUMBERS, applyChanges } from './settings.js';
 
@@ -10,6 +11,9 @@ const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k])
 const bad = (message) => Object.assign(new Error(message), { expose: true });
 const SOURCE = /^sources\.(\d+)\.(P|x|y|l|w)$/;
 const FLOW_PATHS = ['coolant.U', 'coolant.Q', 'coolant.fan.Q', 'coolant.fan.dp', 'coolant.pump.Q', 'coolant.pump.dp'];
+// why a moved design can't be solved, in a few words to go in a sentence: its first error up to its colon or full
+// stop ("the fins touch", "Chip hangs off the base": a source keeps its name as written)
+const reason = (errors) => errors[0].split(/[:.]/)[0].replace(/^(The|A|An|No) /, (w) => w.toLowerCase());
 
 // The settings a designer tunes for this design, as the page labels them: [path, label, unit]. The conditions (power,
 // inlet temperature, the limit) and the load aren't tweaks; a fin type's own sizes, the flow's own spec and an open
@@ -66,10 +70,36 @@ export function tweakPlan(d, { step = STEP, paths } = {}) {
       const x = +Math.min(lim.max, Math.max(lim.min, v + dir * h)).toPrecision(6);
       if (x === v) return { dir, why: `at its ${dir < 0 ? 'lowest' : 'highest'}` };
       const moved = applyChanges(d, [{ path, value: x }]), e = designErrors(moved);
-      return e.length ? { dir, value: x, why: e[0].split(/[:.]/)[0].toLowerCase() } : { dir, value: x, design: moved };
+      return e.length ? { dir, value: x, why: reason(e) } : { dir, value: x, design: moved };
     });
     return { path, label, unit, value: v, sides };
   });
+}
+
+// One setting from half to double its value (a setting at zero: over the first tenth of its range), within its
+// limits: about 16 values evenly spaced with its own among them (a whole-number setting in whole steps). Each point
+// is { value, design } or { value, why } as a plan's side; the design's own value is { value, design: d, own: true }.
+export const RANGE = [0.5, 2];
+export function rangePlan(d, path, { points = 16 } = {}) {
+  const s = setting(d, path), v = get(d, path);
+  let lo = v > 0 ? v * RANGE[0] : s.min, hi = v > 0 ? v * RANGE[1] : s.min + (s.max - s.min) / 10;
+  // whole steps for a whole number; at zero a round one (1, 2 or 5 times a power of ten), as there's no value to scale
+  const raw = (hi - lo) / (points - 1), p10 = 10 ** Math.floor(Math.log10(raw));
+  const step = s.int ? Math.max(1, Math.round(raw)) : v > 0 ? raw : p10 * ([1, 2, 5].find((m) => m * p10 >= raw) ?? 10);
+  lo = Math.max(s.min, s.int ? Math.ceil(lo) : lo); hi = Math.min(s.max, s.int ? Math.floor(hi) : hi);
+  const values = [];
+  for (let k = Math.ceil((lo - v) / step - 1e-9); v + k * step <= hi + 1e-9 * step; k++) values.push(k === 0 ? v : +(v + k * step).toPrecision(6));
+  // a limit between two steps is a point of its own
+  if (values[0] - lo > step / 3) values.unshift(lo);
+  if (hi - values[values.length - 1] > step / 3) values.push(hi);
+  return {
+    path, label: s.label, unit: s.unit, value: v,
+    points: values.map((x) => {
+      if (x === v) return { value: x, design: d, own: true };
+      const moved = applyChanges(d, [{ path, value: x }]), e = designErrors(moved);
+      return e.length ? { value: x, why: reason(e) } : { value: x, design: moved };
+    }),
+  };
 }
 
 // The plan read, once each side has q ({ quantity: value }, from its solve) and the design's own values are at:

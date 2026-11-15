@@ -60,6 +60,13 @@ const PATHS = {
   ),
   // a mark up and a mark down: the hottest and coolest points
   extremes: <path d="M8 2.3l3.3 4.3H4.7zM8 13.7l-3.3-4.3h6.6z" fill="currentColor" />,
+  // an eye: go and look (an agent's pointer)
+  eye: (
+    <>
+      <path d="M1.6 8s2.4-4.4 6.4-4.4S14.4 8 14.4 8s-2.4 4.4-6.4 4.4S1.6 8 1.6 8z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    </>
+  ),
   // raise a setting, lower it
   arrowUp: <path d="M8 13V3.4M4.4 6.9L8 3.3l3.6 3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
   arrowDown: <path d="M8 3v9.6M4.4 9.1L8 12.7l3.6-3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,

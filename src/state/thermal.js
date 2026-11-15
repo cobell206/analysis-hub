@@ -34,17 +34,22 @@ function setPath(o, path, v) {
 export const useThermal = create((set, get) => ({
   design: restore(),
   // solver (state/solver): { status: 'idle' | 'solving' | 'done' | 'error', result and the id of the design it is
-  // for, error, compare (the fin types) and sensitivity (lib/thermal/sensitivity's rows), each with its design's id }
+  // for, error, compare (the fin types), sensitivity (lib/thermal/sensitivity's rows) and curve (one setting over its
+  // range: workers/thermal), each with its design's id }
   solve: { status: 'idle', result: null, error: null },
   // transient playback: the time on screen (s), playing, speed (sim seconds per real second)
   pb: { t: null, playing: false, speed: 60 },
-  // the temperature views: 'both' | 'solid' | 'fluid', the selected fin or pin column, the shared crosshair
+  // the temperature views: '3d' | 'section' | 'under' and the section's cut (mm along the flow, null: halfway), what
+  // the 3D view shows ('both' | 'solid' | 'fluid' | 'cfd'), the selected fin or pin column, the shared crosshair
+  field: { view: '3d', cut: null },
   show: 'both',
   pick: null,
   hoverX: null,
   // the probes on the temperature views: [{ n (1..MAX_PROBES), src (the part: lib/thermal/probe), p [x, y, z] mm }],
   // kept as points so they stay put when the design changes
   probes: [],
+  // the sensitivity row picked for its curve (a setting path); null, or one this design hasn't: the top row
+  sensPick: null,
 
   set: (path, v) => {
     const design = setPath(get().design, path, v);
@@ -83,7 +88,9 @@ export const useThermal = create((set, get) => ({
   load: (d) => { const design = clone(d); set({ design, pick: null }); saveJSON(KEY, design); },
 
   setPb: (p) => set((s) => ({ pb: { ...s.pb, ...p } })),
+  setField: (p) => set((s) => ({ field: { ...s.field, ...p } })),
   setShow: (show) => set({ show }),
+  setSensPick: (sensPick) => set({ sensPick }),
   setPick: (pick) => set({ pick }),
   setHoverX: (hoverX) => set({ hoverX }),
   // a probe at point p in part src, with the lowest free number; past MAX_PROBES the oldest goes

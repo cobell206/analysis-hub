@@ -6,7 +6,7 @@ import { CHOICES, NUMBERS, SOURCE_NUMBERS, applyChanges, checkDesign, completeDe
 import { METRICS, RUN_METRICS } from './report.js';
 import { poolSize, run } from './pool.js';
 import { OPTIMIZE, createOptimizer, quantity } from './optimize.js';
-import { STEP, readTweaks, tweakPlan } from '../src/lib/thermal/sensitivity.js';
+import { STEP, rangePlan, readTweaks, tweakPlan, tweakable } from '../src/lib/thermal/sensitivity.js';
 
 const bad = (message) => Object.assign(new Error(message), { expose: true });
 const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]), o);
@@ -86,7 +86,10 @@ export function studyHandlers(screen, cfd) {
     },
 
     sweep: async ({ design, changes, path, values, from, to, steps, grid }) => {
+      const base = applyChanges(resolve(design), changes || []);
       let vals = values;
+      // neither: half to double the design's value, as the page's sensitivity curve
+      if (!vals && from === undefined && to === undefined) vals = rangePlan(base, path).points.map((p) => p.value);
       if (!vals) {
         if (![from, to].every(Number.isFinite)) throw bad('Give values, or from and to (and steps).');
         const n = Math.max(2, Math.min(41, steps || 9));
@@ -94,7 +97,6 @@ export function studyHandlers(screen, cfd) {
         if (NUMBERS.find((x) => x[0] === path)?.[5]) vals = [...new Set(vals.map(Math.round))];
       }
       if (vals.length > 41) throw bad('At most 41 values.');
-      const base = applyChanges(resolve(design), changes || []);
       const rows = await Promise.all(vals.map(async (value) => {
         try { const r = await run({ design: checkDesign({ ...applyChanges(base, [{ path, value }]), ...(grid ? { solver: { res: grid } } : {}) }) }); return { value, metrics: r.metrics, status: r.status, flags: r.trust.flags.length }; }
         catch (e) { return { value, error: e.message }; }
@@ -169,7 +171,7 @@ export function studyHandlers(screen, cfd) {
       const d = prepare({ design, changes });
       const r = await run({ design: d });
       if (!screen.pagesOpen()) throw bad('No Thermal page is open to show it on: ask the user to open http://localhost:3100.');
-      const p = screen.propose({ name, note, design: d, changes: changes || [], metrics: r.metrics, status: r.status });
+      const p = screen.propose({ name, note, design: d, changes: changes || [], metrics: r.metrics, verdict: r.status });
       return { id: p.id, status: p.status, metrics: r.metrics, shownOn: `${screen.pagesOpen()} open page(s)` };
     },
 
@@ -190,6 +192,27 @@ export function studyHandlers(screen, cfd) {
           : { cells: c.cells, minutes: num(c.minutes, 2), energyBalance: num(c.balance, 4), drift: c.drift },
         tier1: r.kind === 'duct' ? { ms: r.tier1.ms } : { ms: r.tier1.ms, Re: r.tier1.Re, regime: r.tier1.regime },
       } };
+    },
+
+    // A part of the user's page to look at (show_user), checked against the design on screen and sent to the open
+    // pages; a page goes there when the user clicks. The section, if not given, is the one the rest implies.
+    showUser: ({ note, section, setting, view, cut, show, probes, time }) => {
+      if (!screen.pagesOpen()) throw bad('No Thermal page is open to point at: ask the user to open http://localhost:3100.');
+      const d = resolve('current'), L = d.base.L, W = d.base.W, Z = +(d.base.t + d.fin.H).toFixed(3);
+      if (setting !== undefined) {
+        const rows = tweakable(d).map((t) => t[0]);
+        if (!rows.includes(setting)) throw bad(`setting: ${setting} isn't a row of the sensitivity table for the design on screen; its rows are ${rows.join(', ')}.`);
+      }
+      if (cut !== undefined && !(cut >= 0 && cut <= L)) throw bad(`cut: 0–${L} mm along the flow.`);
+      (probes || []).forEach(([x, y, z], n) => {
+        if (!(x >= 0 && x <= L && y >= 0 && y <= W && z >= 0 && z <= Z)) throw bad(`probes[${n}]: [${x}, ${y}, ${z}] is outside the sink (x 0–${L}, y 0–${W}, z 0–${Z} mm).`);
+      });
+      const fieldView = view !== undefined || cut !== undefined || show !== undefined || probes?.length > 0;
+      const at = section ?? (setting !== undefined ? 'sensitivity' : fieldView ? 'temperature' : time !== undefined ? 'warm-up' : null);
+      if (!at) throw bad('Say what to show: a section, a setting, a view, probes or a time.');
+      if ((at === 'warm-up' || time !== undefined) && d.load.kind === 'steady') throw bad('The design on screen has no warm-up run: its load is steady.');
+      const p = screen.point({ note, section: at, setting, view: view ?? (cut !== undefined ? 'section' : undefined), cut, show, probes, time });
+      return { id: p.id, section: at, shownOn: `${screen.pagesOpen()} open page(s)` };
     },
 
     checkProposal: ({ id }) => {

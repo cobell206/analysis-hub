@@ -1,7 +1,8 @@
 // /mcp: the heat sink design tools for agents (Claude Code, any MCP client) over MCP's Streamable HTTP transport, as
 // in the suspension project. Thin wrappers on server/study.js, so an agent gets the page's own solver and numbers.
 // Stateless: each POST is one JSON-RPC exchange with a fresh server. Every tool reads, except propose_design, which
-// puts a design in front of the user to load or dismiss (only their click changes their design). Long work is a job
+// puts a design in front of the user to load or dismiss (only their click changes their design), and show_user, which
+// points them at a part of their page (it goes there when they click). Long work is a job
 // with an id to poll: a CFD check, an optimization (server/optimize.js).
 // Local only: the Host must be this machine and a browser's Origin must be too (no DNS rebinding).
 import express from 'express';
@@ -25,7 +26,8 @@ How to work:
 - The transient can be a goal or a limit: name run.peak (the hottest the source gets under the design's step, pulse or cycle load, from cold), run.atTime, run.end.Tpeak or run.tau63 in the objective or a constraint, alone or with steady metrics, and set the load in changes (load.kind, load.tOn, load.period, load.duty, load.idle) or vary it. Every solve then runs the transient (2–10× the time, so expect an id to poll), and the result's transient field says how far to believe a transient peak: quote it.
 - Report an optimum as the result says: a gain inside the expected error is a tie (improvement.tie), the designs in ties are as good as the winner, a limit with holdsWithExpectedError false is met only at the solver's own value, and "converged" means no adjoining design is better, not a proven global best. best.changes with the same design goes to evaluate_design or propose_design.
 - run_cfd_check sends a plate-fin design to OpenFOAM (a ducted channel about 6 s, an open sink in its duct one to three minutes) and compares it with the solver; check_cfd reads it. Use it to confirm a finalist, not to search.
-- To show the user a design, propose_design: their page shows it with your name and note, and they load or dismiss it; check_proposal says which. Tell them in the chat what it changes and what it gains, with numbers.`;
+- To show the user a design, propose_design: their page shows it with your name and note, and they load or dismiss it; check_proposal says which. Tell them in the chat what it changes and what it gains, with numbers.
+- To point the user at something on their page (a setting's sensitivity curve, the temperature field from a view, probes on a hot spot, a moment of the warm-up), show_user with a note saying what to look at and why. Their page shows the note and goes there when they click Show me; it doesn't move until they do.`;
 
 const json = (v) => ({ content: [{ type: 'text', text: JSON.stringify(v) }] });
 const fail = (e) => { if (!e.expose) console.error(e); return { isError: true, content: [{ type: 'text', text: e.expose ? e.message : `Server error: ${e.message}` }] }; };
@@ -102,7 +104,7 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null) {
   }, safe((a) => h.evaluateMany(a)));
   server.registerTool('sweep_setting', {
     title: 'Sweep one setting',
-    description: 'Solves the design at each value of one setting (values, or from/to/steps, at most 41) and returns every metric at each, to read a trade-off (e.g. fin.N against Rth and dp).',
+    description: 'Solves the design at each value of one setting (values, or from/to/steps, at most 41; neither: from half to double the design\'s value, the curve the user\'s page draws for a sensitivity row) and returns every metric at each, to read a trade-off (e.g. fin.N against Rth and dp) or where a setting\'s gains fade.',
     inputSchema: {
       design, changes, grid,
       path: z.string().describe('The setting to sweep (describe_model settings)'),
@@ -185,6 +187,22 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null) {
       inputSchema: { id: z.string() }, annotations: READ,
     }, safe((a) => h.cfdStatus(a)));
   }
+  server.registerTool('show_user', {
+    title: 'Point the user at part of their page',
+    description: 'Shows your note on the user\'s open Thermal page, pointing at one part of it; when they click Show me the page scrolls there and sets it up as you ask: a section; the sensitivity curve of one setting (its row picked, the setting from half to double its value); the temperature view (3D, a section across the flow at a distance along it, the underside) and what the 3D view shows; probes at points; a moment of the warm-up run. Checked against the design on screen; it doesn\'t change the design (that is propose_design). A newer note replaces one not yet answered.',
+    inputSchema: {
+      note: z.string().min(1).max(400).describe('What to look at and why, with the numbers, e.g. "Fin height\'s gains fade above 45 mm: from 45 to 70 mm it cools under 3 °C."'),
+      section: z.enum(['temperature', 'warm-up', 'flow', 'sensitivity', 'fin types']).optional()
+        .describe('Where on the page; default the one the rest implies (setting: sensitivity; view, cut, show, probes: temperature; time: warm-up)'),
+      setting: z.string().optional().describe('A row of the sensitivity table (sensitivity\'s setting paths for the design on screen, e.g. fin.H): picks it and draws its curve'),
+      view: z.enum(['3d', 'section', 'underside']).optional().describe('The temperature view'),
+      cut: z.number().optional().describe('The section view\'s cut, mm along the flow from the inlet (implies view "section")'),
+      show: z.enum(['solid', 'coolant', 'both']).optional().describe('What the 3D view shows'),
+      probes: z.array(z.array(z.number()).length(3)).max(4).optional().describe('Probes to place, [x, y, z] mm in describe_model\'s coordinates (e.g. evaluate_design\'s extremes); the oldest of the user\'s go past four'),
+      time: z.number().min(0).optional().describe('The warm-up run\'s playback time, s (a step, pulse or cycle load)'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  }, safe((a) => h.showUser(a)));
   server.registerTool('check_proposal', {
     title: 'Check a proposal',
     description: 'Whether the user loaded or dismissed a proposal (pending until they answer).',
