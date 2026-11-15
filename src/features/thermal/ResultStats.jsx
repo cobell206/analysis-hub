@@ -30,12 +30,12 @@ export function ResultStats({ result, design }) {
     </InfoTip>
   );
   const stats = [
-    { label: 'Hottest source', value: `${fmt(s.Tpeak, 1)} °C`, state, sub: margin < 0 ? `${fmt(-margin, 1)} °C over the ${lim} °C limit` : `${fmt(margin, 1)} °C under the ${lim} °C limit`, aria: state === 'crit' ? 'over the limit' : state === 'warn' ? 'near the limit' : 'within the limit' },
+    { label: 'Peak source temperature', value: `${fmt(s.Tpeak, 1)} °C`, state, sub: margin < 0 ? `${fmt(-margin, 1)} °C over the ${lim} °C limit` : `${fmt(margin, 1)} °C margin to ${lim} °C limit`, aria: state === 'crit' ? 'over the limit' : state === 'warn' ? 'near the limit' : 'within the limit' },
     { key: 'Rth', label: <>Thermal resistance{trust}</>, value: `${fmt(s.Rth, 3)} K/W`, sub: `${s.expected.rth} expected`, state: flags.length ? 'warn' : undefined, aria: flags.length ? `${flags.length === 1 ? 'a caution' : `${flags.length} cautions`}: see its info` : undefined },
     { label: 'Pressure drop', value: dpText(s.dp), sub: `${powerText(s.pumping)} pumping power` },
-    { label: 'Flow through the fins', value: `${fmt(flowOut(s.Qfins, liquid), liquid ? 2 : 1)} ${flowUnit(liquid)}`, sub: s.bypass > 0.005 ? `${fmt(s.Uch, 2)} m/s, ${fmt(s.bypass * 100, 0)}% bypasses the fins` : `${fmt(s.Uch, 2)} m/s between the fins` },
-    { label: 'Coolant rise', value: `${fmt(s.dTfluid, s.dTfluid < 1 ? 2 : 1)} °C`, sub: `leaves at ${fmt(s.Tout, 1)} °C` },
-    { label: 'Fin efficiency', value: `${fmt(s.etaFin * 100, 1)}%`, sub: `${fmt(s.etaO * 100, 1)}% over the whole surface` },
+    { label: 'Fin channel flow', value: `${fmt(flowOut(s.Qfins, liquid), liquid ? 2 : 1)} ${flowUnit(liquid)}`, sub: s.bypass > 0.005 ? `${fmt(s.Uch, 2)} m/s in channels, ${fmt(s.bypass * 100, 0)}% bypass` : `${fmt(s.Uch, 2)} m/s in channels` },
+    { label: 'Coolant temperature rise', value: `${fmt(s.dTfluid, s.dTfluid < 1 ? 2 : 1)} °C`, sub: `outlet ${fmt(s.Tout, 1)} °C` },
+    { label: 'Fin efficiency', value: `${fmt(s.etaFin * 100, 1)}%`, sub: `overall surface ${fmt(s.etaO * 100, 1)}%` },
   ];
   return (
     <Bento className="stat-row">

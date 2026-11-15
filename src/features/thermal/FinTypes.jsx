@@ -10,7 +10,7 @@ import { fmt } from '../../lib/format.js';
 import { dpOut, dpText, dpUnit } from './format.js';
 import { FinTypeIcon } from './FinTypeIcon.jsx';
 
-const HINT = 'Each other fin type at its default sizes on this base, flow and load, as the change from this design. Pick a type in Settings, Heat sink.';
+const HINT = 'Other fin types at their default dimensions on the same base, flow and load; values are changes from the current design. The type is set in Settings, Heat sink.';
 const label = (type) => FIN_TYPES.find((t) => t.value === type).label;
 // its sizes in a few words
 const sizes = (f) => (f.type.startsWith('pin') ? `${f.nx} × ${f.ny} pins, ${f.D} mm` : `${f.N} fins × ${f.t} mm${f.type === 'strip' ? `, ${f.Ls} mm strips` : ''}`) + `, ${f.H} mm tall`;
@@ -25,12 +25,12 @@ export function FinTypes({ compare, stale, design, result }) {
   rows.sort((a, b) => (d(a)?.T ?? Infinity) - (d(b)?.T ?? Infinity));
   const s = result.summary, gains = rows.map((c) => -(d(c)?.T ?? 0)), max = Math.max(0, ...gains), unit = dpUnit(s.dp);
   return (
-    <Tile span={7} spanXl={4} flush title="Fin types" hint={HINT} className={stale ? 'alt-fins is-stale' : 'alt-fins'}>
+    <Tile span={7} spanXl={4} flush title="Fin type comparison" hint={HINT} className={stale ? 'alt-fins is-stale' : 'alt-fins'}>
       <Table variant="readout" aria-label="Each fin type against this design">
-        <thead><tr><th scope="col">Fin type</th><th scope="col">Hottest source</th><th scope="col">Pressure drop</th><th scope="col">Mass</th></tr></thead>
+        <thead><tr><th scope="col">Fin type</th><th scope="col">Peak source</th><th scope="col">Δp</th><th scope="col">Mass</th></tr></thead>
         <tbody>
           <tr className="is-current">
-            <th scope="row"><Name type={design.fin.type} name="This design" sub={`${label(design.fin.type)}, ${sizes(design.fin)}`} /></th>
+            <th scope="row"><Name type={design.fin.type} name="Current design" sub={`${label(design.fin.type)}, ${sizes(design.fin)}`} /></th>
             <td>{fmt(s.Tpeak, 1)} °C</td><td>{dpText(s.dp)}</td><td>{fmt(result.mass * 1000, 0)} g</td>
           </tr>
           {!compare && <tr><th scope="row">…</th><td /><td /><td /></tr>}

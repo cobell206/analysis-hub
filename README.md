@@ -125,10 +125,10 @@ The Thermal page shows:
   once, the underside over the chart along the flow on one length scale. Pointing at a part reads its
   temperature. Probes and marks at the hottest and coolest points can be placed on it. Clicking a fin follows it in
   the charts of temperature along the flow and up the fin.
-- **Warm-up**: the transient from cold for a step, a pulse or a cycle, on one time axis: the hottest source, the
+- **Transient**: the transient from cold for a step, a pulse or a cycle, on one time axis: the hottest source, the
   base, the fin tips and the coolant outlet, the probes and the power put in, with each one's value at the moment on
   screen and its peak beside them. The dock plays it back through every view.
-- **Flow**: the operating point (the sink's pressure drop against the fan or pump curve) and the numbers behind the
+- **Hydraulics**: the operating point (the sink's pressure drop against the fan or pump curve) and the numbers behind the
   heat transfer and the pressure drop.
 - **Sensitivity**: each setting moved 10% either way with the rest held. For each setting the table shows the better
   direction, how much it cools the hottest source, and the change in pressure drop and mass, ranked by the gain.
@@ -138,7 +138,7 @@ The Thermal page shows:
 - How far to trust it: the expected error for this kind of sink under the thermal resistance, a caution mark when the
   design is outside what the solver was checked against, and the rest of the [trust block](#the-trust-block) behind
   its info button.
-- **CFD check**: a "Check with CFD" button in the title row runs OpenFOAM on this design; its comparison with the
+- **CFD validation**: a "Check with CFD" button in the title row runs OpenFOAM on this design; its comparison with the
   solver and its pictures show as a section while they are for the design on screen.
 - Saved designs (Settings, Designs). From agents: proposed designs, which the user loads or dismisses, and notes
   pointing at part of the page, which the page scrolls to and sets up when the user clicks Show me.

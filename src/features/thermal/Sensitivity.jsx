@@ -16,7 +16,7 @@ import { fmt } from '../../lib/format.js';
 import { dpOut, dpUnit } from './format.js';
 import { FinTypes } from './FinTypes.jsx';
 
-const HINT = `Each setting moved ${STEP * 100}% either way with the rest held, solved steady on the coarse grid, in order of how much it cools the hottest source. Click a row to plot it from half to double its value.`;
+const HINT = `One parameter at a time, ±${STEP * 100}% with the rest held; steady, coarse grid; ranked by the drop in peak source temperature. Click a row to plot it from 0.5× to 2× its value.`;
 // a row that cools the hottest source less than this (°C) folds away
 const SMALL = 0.1;
 
@@ -46,7 +46,7 @@ export function Sensitivity({ solve, design }) {
             ? <p className="sensitivity__none">Couldn't move the settings: {rows.error}</p>
             : (
               <Table variant="readout" aria-label="Each setting moved either way">
-                <thead><tr><th scope="col">Setting</th><th scope="col">Change</th><th scope="col">Hottest source</th><th scope="col">Pressure drop</th><th scope="col">Mass</th></tr></thead>
+                <thead><tr><th scope="col">Parameter</th><th scope="col">Step</th><th scope="col">ΔT peak source</th><th scope="col">Δp</th><th scope="col">Δ mass</th></tr></thead>
                 <tbody>
                   {!rows && <tr><th scope="row">…</th><td /><td /><td /><td /></tr>}
                   {shown?.map((x) => <Row key={x.path} r={x} on={x.path === chosen} max={max} dp={r.summary.dp} />)}
@@ -54,7 +54,7 @@ export function Sensitivity({ solve, design }) {
                     <tr className="sensitivity__more"><td colSpan={5}>
                       <button type="button" onClick={() => setOpen(!open)}>
                         <Icon name={open ? 'arrowUp' : 'arrowDown'} />
-                        {open ? 'Fewer' : `${folded.length} more, each under ${SMALL} °C`}
+                        {open ? 'Fewer' : `${folded.length} more (|ΔT| < ${SMALL} °C)`}
                       </button>
                     </td></tr>
                   )}
@@ -123,7 +123,7 @@ function Curves({ curve, design, stale }) {
     const top = Math.max(...ok.map((p) => p.dp)), du = dpUnit(top);
     const Tf = (p) => p.Tpeak, Pf = (p) => dpOut(p.dp, top), Mf = (p) => p.mass * 1000;
     return [
-      { key: 'T', name: 'Hottest source', height: 110, plot: { dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 1, series: [{ name: 'Hottest source', color: C['t-peak'], pts: at(Tf) }], marks: mark(Tf),
+      { key: 'T', name: 'Peak source temperature', height: 110, plot: { dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 1, series: [{ name: 'Peak source temperature', color: C['t-peak'], pts: at(Tf) }], marks: mark(Tf),
         limits: limitShown ? [{ y: design.limit, side: 'above', state: 'crit', label: `Limit ${design.limit} °C` }] : [] } },
       { key: 'P', name: 'Pressure drop', height: 80, plot: { dec: du === 'kPa' ? 2 : 1, sfx: ` ${du}`, yUnit: du, zero: true, minSpan: 1, series: [{ name: 'Pressure drop', color: C['t-fluid'], pts: at(Pf) }], marks: mark(Pf) } },
       { key: 'M', name: 'Mass', height: 80, plot: { dec: 0, sfx: ' g', yUnit: 'g', zero: true, minSpan: 1, series: [{ name: 'Mass', color: C['t-base'], pts: at(Mf) }], marks: mark(Mf) } },

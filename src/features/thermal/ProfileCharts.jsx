@@ -33,16 +33,16 @@ function useProfiles(result) {
   const alongPlot = {
     dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 1,
     series: [
-      { name: 'Coolant', color: C['t-fluid'], pts: along.cool },
-      { name: `${lineName} tips`, color: C['t-fin'], pts: along.tip },
-      { name: 'Base, mean', color: C['t-base'], pts: along.mean },
-      { name: 'Base, hottest', color: C['t-peak'], pts: along.max },
+      { name: 'Coolant bulk', color: C['t-fluid'], pts: along.cool },
+      { name: `${lineName} tip`, color: C['t-fin'], pts: along.tip },
+      { name: 'Base mean', color: C['t-base'], pts: along.mean },
+      { name: 'Base max', color: C['t-peak'], pts: along.max },
     ],
   };
   const upPlot = {
     dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 1,
     series: [{ name, color: C['t-fin'], pts: up.pts }],
-    refs: Number.isFinite(up.cool) ? [{ y: up.cool, color: C['t-fluid'], label: 'Coolant beside it', end: true }] : [],
+    refs: Number.isFinite(up.cool) ? [{ y: up.cool, color: C['t-fluid'], label: 'Adjacent coolant bulk', end: true }] : [],
   };
   return { m, pins, name, up, alongPlot, upPlot };
 }
@@ -51,9 +51,9 @@ function useProfiles(result) {
 export function AlongTile({ result, aligned }) {
   const { m, pins, alongPlot } = useProfiles(result);
   return (
-    <Tile title="Along the flow" hint={`Taken across the sink's width at each distance; the base is its underside. The tips follow one ${pins ? 'pin column' : 'fin'}, the hottest until you click another.`}>
+    <Tile title="Axial temperature profile" hint={`Each value across the sink's width at that x; base values at its underside. The tip line follows one ${pins ? 'pin column' : 'fin'}: the hottest, or the one clicked.`}>
       <Legend small items={alongPlot.series.map((s) => ({ kind: 'line', color: s.color, label: s.name }))} />
-      <Chart plot={alongPlot} label="Temperatures along the flow" xLabel="From the inlet" xUnit="mm" height={150} fill
+      <Chart plot={alongPlot} label="Axial temperature profile" xLabel="x from inlet" xUnit="mm" height={150} fill
         {...(aligned ? { gutter: ALIGN.l, fixedX: [0, m.L] } : {})} />
     </Tile>
   );
@@ -63,8 +63,8 @@ export function AlongTile({ result, aligned }) {
 export function UpTile({ result }) {
   const { pins, name, up, upPlot } = useProfiles(result);
   return (
-    <Tile title={`Up ${name}`} hint={`Root (0) to tip${pins ? '' : `, ${fmt(up.x, 0)} mm from the inlet where the root is hottest`}. The gap to the coolant line drives the heat out.`}>
-      <Chart plot={upPlot} label={`Temperature up ${name}`} xLabel="Height above the base" xUnit="mm" height={120} fill />
+    <Tile title={`${name} temperature profile`} hint={`Root (z = 0) to tip${pins ? '' : `, at x = ${fmt(up.x, 0)} mm, where the root is hottest`}.`}>
+      <Chart plot={upPlot} label={`${name} temperature profile`} xLabel="z above base" xUnit="mm" height={120} fill />
     </Tile>
   );
 }

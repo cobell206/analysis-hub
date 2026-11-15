@@ -80,7 +80,7 @@ export function drawChannelPair(cv, { v, section: s, scale, C, at, mode = 'T' })
     ctx.fillText(tickFmt(t, zt.step), panels[0] - 8, Y(t));
   }
   ctx.save(); ctx.translate(7, m.t + ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('mm', 0, 0); ctx.restore();
-  const stretch = sy / sz, wide = `${fmt(Wmm, 1)} mm${stretch > 1.5 ? `, drawn ×${stretch.toFixed(0)}` : ''}`;
+  const stretch = sy / sz, wide = `${fmt(Wmm, 1)} mm${stretch > 1.5 ? `, horizontal scale ×${stretch.toFixed(0)}` : ''}`;
   ctx.strokeStyle = C['ink-2']; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   for (const px of panels) {
     const yy = Y(0) + 10;

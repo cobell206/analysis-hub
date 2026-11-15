@@ -150,7 +150,7 @@ export function FieldView({ result, stale, only }) {
   const label = cfd ? 'Heat sink temperature with the CFD\'s streamlines through and around it in its duct, 3D view' : `Heat sink temperature, ${VIEWS.find((v) => v.value === view).label} view`;
   // a flat view beside the 3D one: compact, its drawing as tall as its width needs, the section's cut under it
   if (flat) return (
-    <Tile className="field-tile field-tile--flat" title={view === 'under' ? 'Underside' : 'Section'}>
+    <Tile className="field-tile field-tile--flat" title={view === 'under' ? 'Base underside temperature' : `Cross-section at x = ${fmt(xs, 0)} mm`}>
       <div className={stale ? 'field-view is-stale' : 'field-view'}>
         <div className="viewport viewport--auto">
           <canvas ref={ref} className={cx('viewport__canvas', placing && 'is-placing')} aria-label={label} role="img" />

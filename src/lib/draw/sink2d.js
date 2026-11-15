@@ -79,7 +79,7 @@ function flowGlyph(ctx, C, x, y, into) {
   ctx.font = font(C, 'caption'); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   if (into) {
     ctx.beginPath(); ctx.arc(x + 6, y, 6, 0, 7); ctx.moveTo(x + 2, y - 4); ctx.lineTo(x + 10, y + 4); ctx.moveTo(x + 10, y - 4); ctx.lineTo(x + 2, y + 4); ctx.stroke();
-    ctx.fillText('Flow into the page', x + 17, y);
+    ctx.fillText('Flow (into page)', x + 17, y);
   } else {
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 26, y); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x + 30, y); ctx.lineTo(x + 23, y - 4); ctx.lineTo(x + 23, y + 4); ctx.closePath(); ctx.fill();
@@ -140,7 +140,7 @@ export function drawSection(cv, { mesh: m, field, scale, xmm, C, follow, marks, 
   // dimensions: the base and the fins up the left, the width under it all
   dimension(ctx, C, [F.X(0) - 14, F.Y(0)], [F.X(0) - 14, F.Y(m.tb)], `${fmt(m.tb, 1)}`);
   dimension(ctx, C, [F.X(0) - 14, F.Y(m.tb)], [F.X(0) - 14, F.Y(m.tb + m.H)], `${fmt(m.H, 1)} mm`);
-  dimension(ctx, C, [F.X(0), F.Y(0) + 34], [F.X(m.W), F.Y(0) + 34], `${fmt(m.W, 0)} mm across the flow`);
+  dimension(ctx, C, [F.X(0), F.Y(0) + 34], [F.X(m.W), F.Y(0) + 34], `W = ${fmt(m.W, 0)} mm`);
   flowGlyph(ctx, C, F.X(0), 14, true);
 
   const plot = { x0: F.X(0), y0: F.Y(m.tb + m.H), x1: F.X(m.W), y1: F.Y(0) };
@@ -216,10 +216,10 @@ export function drawUnderside(cv, { mesh: m, field, scale, C, marks, align }) {
   const xt = niceTicks(0, m.L, Math.max(3, Math.round((m.L * F.s) / 90))), yt = niceTicks(0, m.W, Math.max(3, Math.round((m.W * F.s) / 70)));
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   for (const t of xt.ticks.filter((t) => t >= -1e-9 && t <= m.L + 1e-9)) { ctx.beginPath(); ctx.moveTo(F.X(t), F.Y(0)); ctx.lineTo(F.X(t), F.Y(0) + 5); ctx.stroke(); ctx.fillText(tickFmt(t, xt.step), F.X(t), F.Y(0) + 8); }
-  ctx.fillText('mm along the flow', F.X(m.L / 2), F.Y(0) + 24);
+  ctx.fillText('x, mm', F.X(m.L / 2), F.Y(0) + 24);
   ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
   for (const t of yt.ticks.filter((t) => t >= -1e-9 && t <= m.W + 1e-9)) { ctx.beginPath(); ctx.moveTo(F.X(0) - 5, F.Y(t)); ctx.lineTo(F.X(0), F.Y(t)); ctx.stroke(); ctx.fillText(tickFmt(t, yt.step), F.X(0) - 8, F.Y(t)); }
-  ctx.save(); ctx.translate(F.X(0) - 40, F.Y(m.W / 2)); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('mm across', 0, 0); ctx.restore();
+  ctx.save(); ctx.translate(F.X(0) - 40, F.Y(m.W / 2)); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('y, mm', 0, 0); ctx.restore();
   flowGlyph(ctx, C, F.X(0), F.Y(m.W) - 22, false);
   // the sources' surfaces, at their centres, then the underside's cells
   const srcCells = m.sources.map((s, n) => ({ x: F.X((s.x0 + s.x1) / 2), y: F.Y((s.y0 + s.y1) / 2), cell: { src: 'p', i: n }, T: field.peak[n] })).filter((c) => Number.isFinite(c.T));

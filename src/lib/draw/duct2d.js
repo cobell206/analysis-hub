@@ -98,7 +98,7 @@ export function drawDuctView(cv, { v, view, C, uMax, at, axis }) {
     ctx.fillText(tickFmt(t, yt.step), m.l - 8, Y(t));
     ctx.beginPath(); ctx.moveTo(m.l - 5, Y(t)); ctx.lineTo(m.l, Y(t)); ctx.stroke();
   }
-  if (stretch > 1.05) { ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.fillText(`heights ×${fmt(stretch, stretch < 3 ? 1 : 0)}`, w - m.r - 4, m.t + 4); }
+  if (stretch > 1.05) { ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.fillText(`vertical scale ×${fmt(stretch, stretch < 3 ? 1 : 0)}`, w - m.r - 4, m.t + 4); }
   if (axis) {
     const xt = niceTicks(g.x0, g.x1, Math.max(4, Math.round((w - m.l - m.r) / 120)));
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -106,7 +106,7 @@ export function drawDuctView(cv, { v, view, C, uMax, at, axis }) {
       ctx.beginPath(); ctx.moveTo(X(t), Y(hLo)); ctx.lineTo(X(t), Y(hLo) + 5); ctx.stroke();
       ctx.fillText(tickFmt(t, xt.step), X(t), Y(hLo) + 8);
     }
-    ctx.fillText('mm from the sink\'s front', m.l + (w - m.l - m.r) / 2, Y(hLo) + 23);
+    ctx.fillText('x from sink leading edge, mm', m.l + (w - m.l - m.r) / 2, Y(hLo) + 23);
   }
   ctx.textBaseline = 'alphabetic';
 
