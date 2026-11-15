@@ -9,13 +9,15 @@ import { useThermal } from '../../state/thermal.js';
 import { SECTIONS } from '../thermal/ThermalPage.jsx';
 
 // the agent's names for the sections and views, to the page's
-const IDS = { temperature: 'th-field', 'warm-up': 'th-warmup', flow: 'th-flow', sensitivity: 'th-sensitivity', 'cfd check': 'th-cfd' };
-const VIEWS = { '3d': '3d', section: 'section', underside: 'under' };
+const IDS = { temperature: 'th-field', 'warm-up': 'th-field', flow: 'th-field', sensitivity: 'th-sensitivity', 'cfd check': 'th-cfd' };
+// the tiles to ring for each: in the results, the one the agent means
+const RING = { temperature: '.field-tile', 'warm-up': '.time-tile', flow: '.op-tile' };
+const TILES = { temperature: 'Temperature field', 'warm-up': 'Temperature vs. time', flow: 'Pressure drop vs. volume flow' };
 
 export function PointerCard() {
   const p = useLive((s) => s.pointer), design = useThermal((s) => s.design);
   if (!p) return null;
-  const where = SECTIONS.find(([id]) => id === IDS[p.section])?.[1] ?? p.section;
+  const where = TILES[p.section] || SECTIONS.find(([id]) => id === IDS[p.section])?.[1] || p.section;
   const row = p.setting && tweakable(design).find((t) => t[0] === p.setting)?.[1];
   const what = row ? `${where}, ${row}` : where;
   return (
@@ -35,7 +37,7 @@ function follow() {
   useLive.setState({ pointer: null });
   if (!p) return;
   if (p.setting) st.setSensPick(p.setting);
-  if (p.view || p.cut !== undefined) st.setField({ ...(p.view && { view: VIEWS[p.view] }), ...(p.cut !== undefined && { cut: p.cut }) });
+  if (p.slice) st.setField({ slice: { axis: p.slice.axis, at: p.slice.at ?? null } });
   if (p.show) st.setShow(p.show === 'coolant' ? 'fluid' : p.show);
   if (r) for (const at of p.probes || []) { const src = partAt(r.mesh, at); if (src) st.addProbe(src, at); }
   if (p.time !== undefined && r?.series.t.length) st.setPb({ t: Math.min(p.time, r.series.t[r.series.t.length - 1]), playing: false });
@@ -43,7 +45,7 @@ function follow() {
   setTimeout(() => {
     const el = document.getElementById(IDS[p.section]);
     if (!el) return;
-    const sel = p.section === 'temperature' ? '.field-tile' : p.section === 'sensitivity' && p.setting ? '.sensitivity__curve' : '.tile';
+    const sel = RING[p.section] || (p.section === 'sensitivity' && p.setting ? '.sensitivity__curve' : '.tile');
     const tiles = [...el.querySelectorAll(sel)];
     window.scrollTo({ top: scrollFor(el, tiles), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     tiles.forEach((t) => { t.classList.remove('is-pointed'); void t.offsetWidth; t.classList.add('is-pointed'); });

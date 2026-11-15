@@ -3,37 +3,20 @@
    the CFD check's results and pictures, and the fin type picker in Settings. */
 
 /* ---- title row: the title, then what is solved and the solver's state ---- */
-.thermal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-10); margin-bottom: calc(var(--space-8) - var(--page-gap, 0px)); }
+.thermal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-10); margin-bottom: calc(var(--space-6) - var(--page-gap, 0px)); }
 .thermal-head .page__head { margin-bottom: 0; }
 .solve-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-7); font-size: var(--fs-ui); color: var(--ink-2); }
 .solve-line__what { color: var(--ink); font-weight: 500; }
 .solve-line__status { display: inline-flex; align-items: center; gap: var(--space-3); }
 .solve-line__status .status { margin: 0; }
 /* the CFD check's run, in place of its button while it runs */
-.cfd-run { display: inline-flex; align-items: center; gap: var(--space-3); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .solve-line .status-note { font-size: var(--fs-ui); }
-
-/* ---- the headline numbers: six across on a wide screen, three on a tablet ---- */
-.stat-row { margin-bottom: calc(var(--space-12) - var(--page-gap, 0px)); }
-.stat-tile { justify-content: space-between; }
-@container workspace (max-width: 1299px) { .stat-row > .span-2 { grid-column: span 4; } }
-@container workspace (max-width: 699px) { .stat-row > .span-2 { grid-column: span 6; } }
 
 /* ---- the temperature field ---- */
 .field-view { display: flex; flex-direction: column; gap: var(--space-6); flex: 1 1 auto; transition: opacity .15s; }
-.field-view.is-stale { opacity: .82; }
 /* the viewport keeps its proportions as the tile narrows (beside the open drawer, on a phone): cqi is the tile's width */
-.field-view .viewport { flex: 1 1 auto; height: clamp(320px, 62cqi, 600px); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--ink) 3%, transparent); }
-.field-view .viewport--auto { flex: none; height: auto; }
-/* the flat views beside the 3D one, each over the chart that shares an axis with it (the underside's length, the
-   section's fin): as tall as they need, the chart under them taking the rest of the column */
-.field-tile--flat { flex: none; }
-.field-col > .tile:last-child { flex: 1 1 auto; }
-/* under it: the scale (and the section's cut) on the left, the view's controls together on the right */
-.field-view__foot { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-5) var(--space-10); }
-.field-view__cut { flex: 1 1 260px; max-width: 420px; }
-.field-view__controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-5); margin-left: auto; }
-.field-tile .tile__actions { flex-wrap: wrap; justify-content: flex-end; }
+.field-view .viewport { flex: 1 1 auto; height: clamp(360px, 62cqi, 680px); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--ink) 3%, transparent); }
+
 /* the probes under it: a chip each with its number in its color, its temperature and where it is */
 .probe-list { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .probe-chip { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: var(--fs-small); color: var(--ink-2); }
@@ -47,20 +30,21 @@
 .probe-tag[data-n="4"] { --probe: var(--probe-4); }
 .probe-hint { margin: 0; font-size: var(--fs-small); color: var(--muted); }
 
-/* the charts beside the field share its height; under it (a tablet, or beside the open drawer) they sit side by side */
-.profile-stack > .tile { flex: 1 1 0; }
-@container workspace (min-width: 700px) and (max-width: 1099px) { .profile-stack { flex-direction: row; } }
 
-/* the warm-up's readout: each line's name on one line, its two numbers in what is left */
-.warmup-readout .table thead th:first-child { width: 50%; }
-.warmup-readout .table th[scope=row] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* the flow's numbers: the heat transfer (its regime line first) and the pressure drop, side by side, one to a row */
-.flow-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-6) var(--space-12); align-content: start; }
-.flow-numbers h4 { display: flex; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-3); }
-.flow-regime { margin: 0 0 var(--space-2); font-size: var(--fs-ui); color: var(--ink-2); }
-.flow-regime b { color: var(--ink); font-weight: 600; }
-.flow-numbers .kv { grid-template-columns: minmax(0, 1fr); }
+/* ---- beside the field: the key numbers, the axial profile, the run and the operating point, 2 × 2 on a wide screen
+   (each half the field's height), else four in a row under it (two on a tablet, one on a phone) ---- */
+.results-quad { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); }
+@container workspace (min-width: 700px) { .results-quad { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container workspace (min-width: 1100px) { .results-quad { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container workspace (min-width: 1800px) {
+  .results-quad { grid-column: span 5; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  /* no run: the axial profile takes the second column's height */
+  .results-quad--3 > .axial-tile { grid-row: span 2; }
+}
+.results-quad > .tile { grid-column: auto; min-height: 0; }
+/* the key numbers: two to a row, spread over the tile's height */
+.key-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: space-between; gap: var(--space-6) var(--space-8); }
+.key-numbers__item { min-width: 0; }
 
 
 /* ---- Settings, Designs: the name and its button on one row, then the saved designs, one to a row ---- */
@@ -112,19 +96,16 @@
 .sensitivity__bar { height: 100%; min-width: 2px; border-radius: var(--radius-xs); background: var(--accent); }
 .table--readout td.sensitivity__none, p.sensitivity__none, .sensitivity__zero { font-weight: 400; color: var(--muted); }
 p.sensitivity__none { margin: 0; padding: var(--tile-pad); }
-:is(.sensitivity, .alt-fins).is-stale .table, .sensitivity__curve.is-stale .chart-stack { opacity: .6; transition: opacity .2s; }
-.sensitivity tbody tr:not(.sensitivity__more) { cursor: pointer; }
-.sensitivity tbody tr:not(.is-current, .sensitivity__more):hover > * { background: color-mix(in srgb, var(--ink) 4%, transparent); }
-/* the rows that move the hottest source least, folded behind one */
-.sensitivity__more td { text-align: left; }
-.sensitivity__more button { display: inline-flex; align-items: center; gap: var(--space-3); padding: 0; border: 0; background: none; font: 500 var(--fs-small) var(--body); color: var(--ink-2); cursor: pointer; }
-.sensitivity__more button:hover { color: var(--ink); }
-.sensitivity__more button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--radius-xs); }
-.sensitivity__more svg { width: 12px; height: 12px; }
+.sensitivity tbody tr { cursor: pointer; }
+.sensitivity tbody tr:not(.is-current):hover > *, .alt-fins__row:hover > * { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.alt-fins__row { cursor: pointer; }
+/* the table as tall as its row (set by the charts beside it), scrolling under its header when its rows run longer */
+.sensitivity .table-wrap { flex: 1 1 auto; height: 0; min-height: 320px; overflow: auto; }
+.sensitivity thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 
 /* ---- the fin types against this design: each type's icon, name and sizes, then the change in each number ---- */
 .alt-fins .table { min-width: 480px; }
-.alt-fins .table thead th:first-child { width: 44%; }
+.alt-fins .table thead th:first-child { width: 40%; }
 .alt-fins tr.is-current > * { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .alt-fins__name { display: flex; align-items: center; gap: var(--space-5); min-width: 0; }
 .alt-fins__name .fin-type__icon { width: 30px; flex: none; }
@@ -135,19 +116,55 @@ p.sensitivity__none { margin: 0; padding: var(--tile-pad); }
 .sensitivity__pick:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--radius-xs); }
 #th-sensitivity tr.is-current th[scope=row] { color: var(--ink); font-weight: 500; }
 
-/* the CFD check's results: the comparison in a column as tall as the pictures beside it; its table kept to the width
-   of its numbers, each label on one line */
-.cfd-col > .tile:last-child { flex: 1 1 auto; }
-.cfd-check .table-wrap { max-width: 640px; }
-.cfd-check .table thead th:first-child { width: 46%; }
-/* the CFD check's pictures: the channel's (CfdVisuals) drawings on the left, charts on the right; the duct's
-   (DuctVisuals) two views, kept to a size the eye takes in, with their scale and readout beside them; one column when
-   narrow */
+/* the CFD validation: the verdict, the comparison and the run in a column, the pictures beside it (under it when
+   narrow); a row outside the expected error marked */
+.cfd-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-10) var(--space-14); align-items: start; }
+@container (min-width: 1100px) { .cfd-panel { grid-template-columns: minmax(420px, 600px) minmax(0, 1fr); } }
+@container workspace (min-width: 1800px) {
+  .cfd-panel { grid-template-columns: minmax(340px, 420px) minmax(440px, 560px) minmax(0, 1fr); }
+  .cfd-panel .cfd-panel__compare { display: contents; }
+}
+.cfd-panel__compare, .cfd-panel__summary { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+/* what the CFD makes of the design: two stats side by side */
+.cfd-effect { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); padding-block: var(--space-2); }
+/* the solver's difference from the CFD per quantity: name and values | a track with the expected band, 0, the dot */
+.diff-bars { display: grid; grid-template-columns: minmax(150px, 0.9fr) minmax(200px, 1.1fr); column-gap: var(--space-8); }
+.diff-bars > div { display: contents; }
+.diff-bars__head > span { padding-bottom: var(--space-3); border-bottom: 1px solid var(--rule); font-size: var(--fs-small); font-weight: 600; color: var(--ink-2); }
+.diff-bars__head small { font-weight: 400; color: var(--muted); }
+.diff-bars__label { display: flex; flex-direction: column; gap: 2px; padding-block: var(--space-4); border-bottom: 1px solid var(--rule); min-width: 0; }
+.diff-bars__label b { display: flex; align-items: center; gap: var(--space-2); font-weight: 500; color: var(--ink); }
+.diff-bars__label small { font-size: var(--fs-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.diff-bars__track { position: relative; border-bottom: 1px solid var(--rule); min-height: 44px; }
+.diff-bars__band { position: absolute; top: 30%; bottom: 30%; border-radius: 4px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.diff-bars__zero { position: absolute; left: 50%; top: 14%; bottom: 14%; width: 1px; background: var(--ink-2); opacity: .6; }
+.diff-bars__dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--surface); }
+.is-out .diff-bars__dot { background: var(--warn); }
+.diff-bars__val { position: absolute; top: 50%; transform: translate(10px, -50%); font-size: var(--fs-small); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.diff-bars__val--left { transform: translate(calc(-100% - 10px), -50%); }
+.diff-bars__ticks { position: relative; height: 22px; }
+.diff-bars__ticks i { position: absolute; top: 6px; transform: translateX(-50%); font-style: normal; font-size: var(--fs-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
+/* the pictures: the channel's beside its profiles; the duct's one under the other, their scale over them */
 .cfd-visuals { display: grid; grid-template-columns: minmax(260px, 480px) minmax(0, 1fr); gap: var(--space-8); align-items: start; }
-.cfd-visuals--duct { grid-template-columns: minmax(0, 1100px) minmax(180px, 240px); }
-.cfd-visuals__aside { gap: var(--space-6); }
+.cfd-visuals--duct { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+.cfd-visuals__key { display: flex; align-items: flex-end; gap: var(--space-10); }
+.cfd-visuals__key .heat-legend { width: 280px; }
+.cfd-visuals__key .figure__read { padding-bottom: 2px; }
 .cfd-visuals__col { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
-.cfd-visuals--duct .cfd-visuals__col:first-child { gap: var(--space-6); }
 .cfd-visuals .heat-legend { flex: none; }
 .cfd-visuals .figure__read--2 { min-height: 2.6em; }
-@media (max-width: 900px) { .cfd-visuals, .cfd-visuals--duct { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .cfd-visuals { grid-template-columns: minmax(0, 1fr); } }
+/* a change for the better or the worse (the sensitivity table, the fin types) */
+.delta--better { color: var(--better); }
+.delta--worse { color: var(--worse); }
+/* the CFD section before a result for this design: what the check does and its button, its progress, or why not */
+.cfd-start { gap: var(--space-6); }
+.cfd-start__go { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-6) var(--space-12); }
+.cfd-start__go p { margin: 0; max-width: 72ch; color: var(--ink-2); }
+.cfd-start__why { display: flex; align-items: flex-start; gap: var(--space-4); margin: 0; max-width: 80ch; color: var(--ink-2); }
+.cfd-start__why svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--ink-2); }
+.cfd-start__run { display: flex; flex-direction: column; gap: var(--space-4); max-width: 640px; }
+.cfd-start__stage { display: inline-flex; align-items: center; gap: var(--space-3); color: var(--ink); font-variant-numeric: tabular-nums; }
+.cfd-start__bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.cfd-start__bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+.navbar__links a .icon-spin { margin-left: var(--space-3); }

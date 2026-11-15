@@ -10,3 +10,6 @@
   background: var(--sheet); color: var(--ink);
   box-shadow: var(--shadow-raised), 0 0 0 1px var(--rule);
 }
+/* icons for labels: square buttons */
+.seg--icons button { width: calc(var(--ctl-h) - 6px); padding: 0; display: grid; place-items: center; }
+.seg--icons svg { width: 18px; height: 18px; }

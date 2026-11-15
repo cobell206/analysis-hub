@@ -295,7 +295,8 @@ export function tipLeak(g, pr, Q, xs, muRatio = 1) {
 }
 
 // A total flow Q's split between the fins and an open sink's bypass, and the pressure drop the fan sees.
-function split(g, pr, Q, muRatio) {
+// share: the fins' share of the flow, given (the CFD check's) rather than balanced
+function split(g, pr, Q, muRatio, share = null) {
   const q = (U) => 0.5 * pr.rho * U * U;
   if (!g.open || Q <= 0) {
     // where the drop is taken to: the sink's exit plane, its jets discharging (into open air, a case, a plenum: their
@@ -304,7 +305,7 @@ function split(g, pr, Q, muRatio) {
     return { U, Ub: 0, Qf: Q, s, dp, core: s.core * q(U), minor: dp - s.core * q(U) };
   }
   const Uinf = Q / g.Ad, bypassLoss = (Ub) => bypassLossAt(g, pr, Ub, g.L);
-  const U = balance(g, pr, Q, muRatio), Ub = (Q - U * g.Ach) / g.Abp, s = sinkLoss(g, pr, U, muRatio);
+  const U = share != null ? (share * Q) / g.Ach : balance(g, pr, Q, muRatio), Ub = (Q - U * g.Ach) / g.Abp, s = sinkLoss(g, pr, U, muRatio);
   // the static pressure drop once the streams have mixed: each stream's drop from the upstream total pressure to its
   // exit (the fins' into the wake, the bypass's at its own), area-weighted, less the momentum they carry out
   const exitDrop = (g.Ach * q(U) * (1 + s.B) + g.Abp * q(Ub) * bypassLoss(Ub)) / g.Ad;
@@ -312,8 +313,9 @@ function split(g, pr, Q, muRatio) {
   return { U, Ub, Qf: U * g.Ach, s, dp, core: s.core * q(U), minor: dp - s.core * q(U) };
 }
 
-// muRatio: μ_wall / μ_bulk for a liquid's friction (1 for gases and the first pass)
-export function flowSolve(d, g, pr, muRatio = 1) {
+// muRatio: μ_wall / μ_bulk for a liquid's friction (1 for gases and the first pass); share: an open sink's split given
+// (the fins' share of the flow, as the CFD check found it) rather than balanced
+export function flowSolve(d, g, pr, muRatio = 1, share = null) {
   const c = d.coolant, liquid = FLUIDS[c.fluid].liquid;
   let supply = null, Q, Qmax = 0;
   if (c.spec === 'velocity') Q = c.U * g.Ad;
@@ -323,10 +325,10 @@ export function flowSolve(d, g, pr, muRatio = 1) {
     Qmax = c.spec === 'fan' ? c.fan.Q * CFM : c.pump.Q * LPM;
     supply = (q) => p0 * (1 - (q / Qmax) ** 2);
     let lo = 0, hi = Qmax;
-    for (let it = 0; it < 60; it++) { const m = (lo + hi) / 2; if (split(g, pr, m, muRatio).dp > supply(m)) hi = m; else lo = m; }
+    for (let it = 0; it < 60; it++) { const m = (lo + hi) / 2; if (split(g, pr, m, muRatio, share).dp > supply(m)) hi = m; else lo = m; }
     Q = (lo + hi) / 2;
   }
-  const sp = split(g, pr, Q, muRatio), s = sp.s;
+  const sp = split(g, pr, Q, muRatio, share), s = sp.s;
   const mdot = pr.rho * sp.Qf, tot = g.laneArea.reduce((a, b) => a + b, 0);
   const qTop = Math.max(Q * 1.6, Qmax);
   const pin = isPin(g.type), Re = s.Re, gt = s.gt;
@@ -337,7 +339,7 @@ export function flowSolve(d, g, pr, muRatio = 1) {
     corr: pin ? `${PIN_NU[pinNuDefault(g.type)]}, row by row` : g.type === 'strip' ? 'Manglik & Bergles (1995)' : gt === 0 ? 'the developing laminar channel composite' : gt === 1 ? 'Gnielinski, with its entry length' : 'a blend of the laminar composite and Gnielinski',
     mdot, laneM: g.laneArea.map((a) => (mdot * a) / tot), pr, pumping: Q * sp.dp,
     curves: {
-      sink: Array.from({ length: 41 }, (_, i) => { const q = (qTop * i) / 40; return [q, i ? split(g, pr, q, muRatio).dp : 0]; }),
+      sink: Array.from({ length: 41 }, (_, i) => { const q = (qTop * i) / 40; return [q, i ? split(g, pr, q, muRatio, share).dp : 0]; }),
       supply: supply ? Array.from({ length: 21 }, (_, i) => { const q = (Qmax * i) / 20; return [q, Math.max(0, supply(q))]; }) : null,
       op: { Q, dp: sp.dp },
     },

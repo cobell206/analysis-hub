@@ -2,17 +2,14 @@
 // suspension project's 3D car. The patches are built once per mesh (sinkPatches) and colored per frame from a field,
 // so playback and orbiting only project, sort and fill.
 //
-// show: 'solid' (the sink colored by its temperature), 'fluid' (the coolant's streams as blocks filling the fin gaps,
-// the sink a pale ghost), 'both' (the sink colored, and the coolant as streamlines over the gaps, just above the fin
-// tips, each colored along its length by the coolant's bulk temperature there) or 'cfd' (an open sink's CFD check:
+// show: 'solid' (the sink colored by its temperature, and where a slice cuts the coolant, its face there), 'fluid' (the
+// coolant's streams as blocks filling the fin gaps, the sink a pale ghost) or 'cfd' (an open sink's CFD check:
 // the sink colored by its temperature in its duct, and the streamlines the CFD traced through and around it, colored by
 // the air's speed; a depth buffer of the sink's faces finds what the fins hide, drawn fainter, as seen through them).
 import { fitCanvas, font } from './canvas.js';
 import { drawMarks } from './marks.js';
 import { HEAT_LUT, heatIndex, speedCss } from '../heat.js';
 import { dims, finName, mid } from '../thermal/mesh.js';
-
-const HEAT_CSS = HEAT_LUT.map(([r, g, b]) => `rgb(${r},${g},${b})`);
 
 const SIDES = 10; // a pin's faces around
 const ARROW = 0.24; // the flow arrows start this far (× the length) in front of the inlet
@@ -85,25 +82,73 @@ export function sinkPatches(m) {
     const face = (x, ix, sgn) => P.push({ p: sgn < 0 ? [[x, ln.y0, tb], [x, ln.y0, zt], [x, ln.y1, zt], [x, ln.y1, tb]] : [[x, ln.y0, tb], [x, ln.y1, tb], [x, ln.y1, zt], [x, ln.y0, zt]], n: [sgn, 0, 0], src: 'u', i: ln.off + ix, fluid: true, tag: { part: sgn < 0 ? 'Coolant, inlet' : 'Coolant, outlet', lane: n, x } });
     face(0, 0, -1); face(m.L, nx - 1, 1);
   });
-  // streamlines: one down the middle of each stream at least 4 mm from the last, just over the fin tips so the fins
-  // don't hide them (the stream's bulk temperature is one value across its section, so where it is drawn is a choice)
-  const zs = tb + m.H + Math.max(0.6, m.H * 0.03);
-  let lastY = -Infinity;
-  m.lanes.forEach((ln, n) => {
-    const y = (ln.y0 + ln.y1) / 2;
-    if (y - lastY < 4 && m.lanes.length > 24) return;
-    lastY = y;
-    for (let i = 0; i < nx; i++) P.push({ p: [[m.xb[i], y, zs], [m.xb[i + 1], y, zs]], n: [0, 0, 1], src: 'u', i: ln.off + i, fluid: true, line: true, tag: { part: 'Coolant', lane: n, x: mid(m.xb, i) } });
-  });
   return P;
+}
+
+// A slice through the sink: the patches with the part between the plane and the camera taken away, and the cut faced
+// with the cells there (the base's, the fins', and the coolant's as flagged cap patches, shown when the coolant is).
+// slice { axis: 'x' | 'y' | 'z', at (mm) }, the plane moved to the nearest cell edge; toward: the direction toward
+// the camera (world), which picks the side cut away. Pins the plane crosses go with the side cut away.
+export function slicePatches(patches, m, slice, toward) {
+  const a = { x: 0, y: 1, z: 2 }[slice.axis], near = toward[a] < 0 ? -1 : 1, { nx, ny, nzf } = dims(m), tb = m.tb;
+  const edges = a === 0 ? m.xb : a === 1 ? m.yb : [...m.zb, ...m.zf.slice(1).map((z) => tb + z)];
+  const inner = edges.slice(1, -1), c = inner.reduce((b, e) => (Math.abs(e - slice.at) < Math.abs(b - slice.at) ? e : b), inner[0]);
+  const eps = 1e-6, kept = patches.filter((pa) => pa.p.every((v) => (v[a] - c) * near <= eps));
+  const bi = (i, j, k) => (k * ny + j) * nx + i, n = [0, 0, 0]; n[a] = near;
+  const caps = [];
+  // a rectangle on the plane over u0..u1 × v0..v1 (the other two axes, in order)
+  const rect = (u0, u1, v0, v1, cell, tag, fluid) => {
+    const at = (u, v) => { const q = [0, 0, 0], [iu, iv] = a === 0 ? [1, 2] : a === 1 ? [0, 2] : [0, 1]; q[a] = c; q[iu] = u; q[iv] = v; return q; };
+    caps.push({ p: [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], n, src: cell.src, i: cell.i, cap: true, ...(fluid ? { fluid: true } : {}), tag });
+  };
+  const cell = (edgesOf, v) => { const k = edgesOf.indexOf(v); return near > 0 ? k - 1 : k; };
+  const pins = m.type.startsWith('pin'), zt = tb + m.H;
+  if (a === 0) {
+    const ic = cell(m.xb, c);
+    for (let j = 0; j < ny; j++) for (let k = 0; k < m.zb.length - 1; k++) rect(m.yb[j], m.yb[j + 1], m.zb[k], m.zb[k + 1], { src: 'b', i: bi(ic, j, k) }, { part: 'Base, cut', x: c, z: mid(m.zb, k) });
+    if (!pins) m.fins.forEach((f, fn) => {
+      if (ic < f.ix0 || ic >= f.ix1) return;
+      for (let k = 0; k < nzf; k++) rect(f.y0, f.y1, tb + m.zf[k], tb + m.zf[k + 1], { src: 'f', i: f.off + (ic - f.ix0) * nzf + k }, { part: finName(m, fn), fin: fn, x: c, z: mid(m.zf, k) });
+    });
+    m.lanes.forEach((ln, l) => rect(ln.y0, ln.y1, tb, zt, { src: 'u', i: ln.off + ic }, { part: 'Coolant', lane: l, x: c }, true));
+  } else if (a === 1) {
+    const jc = cell(m.yb, c), yc = mid(m.yb, jc);
+    for (let i = 0; i < nx; i++) for (let k = 0; k < m.zb.length - 1; k++) rect(m.xb[i], m.xb[i + 1], m.zb[k], m.zb[k + 1], { src: 'b', i: bi(i, jc, k) }, { part: 'Base, cut', x: mid(m.xb, i), z: mid(m.zb, k) });
+    if (!pins) m.fins.forEach((f, fn) => {
+      if (!(yc > f.y0 && yc < f.y1)) return;
+      for (let i = f.ix0; i < f.ix1; i++) for (let k = 0; k < nzf; k++) rect(m.xb[i], m.xb[i + 1], tb + m.zf[k], tb + m.zf[k + 1], { src: 'f', i: f.off + (i - f.ix0) * nzf + k }, { part: finName(m, fn), fin: fn, x: mid(m.xb, i), z: mid(m.zf, k) });
+    });
+    m.lanes.forEach((ln, l) => {
+      if (!(yc > ln.y0 && yc < ln.y1)) return;
+      for (let i = 0; i < nx; i++) rect(m.xb[i], m.xb[i + 1], tb, zt, { src: 'u', i: ln.off + i }, { part: 'Coolant', lane: l, x: mid(m.xb, i) }, true);
+    });
+  } else if (c <= tb + eps) {
+    const kc = cell(m.zb, c);
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) rect(m.xb[i], m.xb[i + 1], m.yb[j], m.yb[j + 1], { src: 'b', i: bi(i, j, kc) }, { part: 'Base, cut', x: mid(m.xb, i), z: c });
+  } else {
+    const kf = cell(m.zf.map((z) => tb + z), c);
+    m.fins.forEach((f, fn) => {
+      const tag = { part: finName(m, fn), fin: fn, z: c - tb };
+      if (pins) {
+        const r = f.D / 2, ring = Array.from({ length: SIDES }, (_, q) => { const t = (q / SIDES) * 2 * Math.PI; return [f.x + r * Math.cos(t), f.y + r * Math.sin(t), c]; });
+        caps.push({ p: ring, n, src: 'f', i: f.off + kf, cap: true, tag: { ...tag, x: f.x } });
+        return;
+      }
+      for (let i = f.ix0; i < f.ix1; i++) rect(m.xb[i], m.xb[i + 1], f.y0, f.y1, { src: 'f', i: f.off + (i - f.ix0) * nzf + kf }, { ...tag, x: mid(m.xb, i) });
+    });
+    m.lanes.forEach((ln, l) => { for (let i = 0; i < nx; i++) rect(m.xb[i], m.xb[i + 1], ln.y0, ln.y1, { src: 'u', i: ln.off + i }, { part: 'Coolant', lane: l, x: mid(m.xb, i) }, true); });
+  }
+  return { patches: [...kept, ...caps], at: c };
 }
 
 // Draws the sink. cam { yaw, pitch } (radians); zoom { z, px, py }; field, scale [lo, hi]; pick: the fin or pin to
 // outline; flow (show 'cfd'): the duct check's visual (server/cfd/ductFields.js: geo, uMax, lines3d); marks: the
 // hottest and coolest points and the probes, at points in the sink (draw/marks.js, each with p [x, y, z] for its x, y),
-// drawn over everything wherever they are. Returns the drawn polygons front to back, for picking: [{ pts, k }] (k:
-// patch index), and with flow, .flow: the streamlines' points in sight on screen [{ px, py, s, x, z }].
-export function drawSink(cv, { patches, mesh: m, field, scale, show, cam, zoom, C, pick, flow, marks }) {
+// drawn over everything wherever they are; slice { axis, at }: the sink cut there (slicePatches); pad { x, y }: room
+// (px) kept clear at the sides and at the top and bottom, for what overlays the drawing. Returns the drawn polygons
+// front to back, for picking: [{ pts, k }] (k: index into .patches, the patches drawn), and with flow, .flow: the
+// streamlines' points in sight on screen [{ px, py, s, x, z }].
+export function drawSink(cv, { patches: all, mesh: m, field, scale, show, cam, zoom, C, pick, flow, marks, slice, pad: room }) {
   const { ctx, w, h } = fitCanvas(cv, 0.62, 0.9);
   ctx.clearRect(0, 0, w, h);
   const [lo, hi] = scale, cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
@@ -116,42 +161,34 @@ export function drawSink(cv, { patches, mesh: m, field, scale, show, cam, zoom, 
   for (const x of [0, m.L]) for (const y of [0, m.W]) for (const z of [0, m.tb + m.H]) fit(x, y, z);
   if (duct) for (const x of [duct.x0, duct.x1]) for (const y of [duct.y0, duct.y1]) for (const z of [duct.z0, duct.z1]) fit(x, y, z);
   else for (const y of [m.W * 0.2, m.W * 0.8]) fit(-m.L * ARROW, y, m.tb + m.H * 0.5);
-  const pad = 22;
-  let sc = Math.min((w - 2 * pad) / (maxX - minX), (h - 2 * pad) / (maxY - minY));
+  const padX = room?.x ?? 22, padY = room?.y ?? 22;
+  let sc = Math.min((w - 2 * padX) / (maxX - minX), (h - 2 * padY) / (maxY - minY));
   let ox = w / 2 - ((minX + maxX) / 2) * sc, oy = h / 2 + ((minY + maxY) / 2) * sc;
   if (zoom) { sc *= zoom.z; ox = w / 2 + (ox - w / 2) * zoom.z + zoom.px; oy = h / 2 + (oy - h / 2) * zoom.z + zoom.py; }
   const P = (p) => { const r = rot(p[0] - xc, p[1] - yc, p[2] - zc); return [ox + r[0] * sc, oy - r[1] * sc, r[2]]; };
 
   const src = { b: field.base, f: field.fin, u: field.fluid };
-  const solid = show !== 'fluid', fluid = show === 'fluid' || show === 'both';
+  // the slice: the side toward the camera taken away (toward: the world direction that comes nearer on screen)
+  const patches = slice?.axis ? slicePatches(all, m, slice, [cy * cp, -sy * cp, sp]).patches : all;
+  const solid = show !== 'fluid';
   if (duct) ductFloor(ctx, P, duct, C);
   const items = [];
   for (let k = 0; k < patches.length; k++) {
     const pa = patches[k];
-    // the coolant: blocks on its own, streamlines over the solid
-    if (pa.fluid && (!fluid || (pa.line ? show !== 'both' : show === 'both'))) continue;
+    // the coolant: its blocks on their own; with the sink, only its faces on a slice's cut
+    if (pa.fluid && solid && !pa.cap) continue;
     const nd = rot(pa.n[0], pa.n[1], pa.n[2]);
-    if (nd[2] < -1e-6 && !pa.line) continue; // facing away
+    if (nd[2] < -1e-6) continue; // facing away
     const pts = pa.p.map(P);
     let d = 0; for (const q of pts) d += q[2]; d /= pts.length;
     // light from the upper left, mild so the color still reads as its temperature
     const lit = 0.8 + 0.22 * Math.max(0, nd[2] * 0.6 + nd[1] * 0.5 - nd[0] * 0.2);
-    items.push({ k, pts, d: d + (pa.line ? 2 : pa.fluid ? 0.02 : 0), lit });
+    items.push({ k, pts, d: d + (pa.fluid ? 0.02 : 0), lit });
   }
   items.sort((a, b) => a.d - b.d);
   ctx.lineJoin = 'round';
-  const lw = Math.max(2, Math.min(5, sc * 0.6));
   for (const it of items) {
     const pa = patches[it.k], v = src[pa.src][pa.i];
-    if (pa.line) {
-      // a streamline: its color on a dark edge, so it reads over any temperature behind it
-      const [a, b] = it.pts;
-      ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
-      ctx.strokeStyle = C.bg; ctx.lineWidth = lw + 2; ctx.stroke();
-      ctx.strokeStyle = HEAT_CSS[heatIndex(v, lo, hi)]; ctx.lineWidth = lw; ctx.stroke();
-      continue;
-    }
     ctx.beginPath(); ctx.moveTo(it.pts[0][0], it.pts[0][1]);
     for (let q = 1; q < it.pts.length; q++) ctx.lineTo(it.pts[q][0], it.pts[q][1]);
     ctx.closePath();
@@ -178,6 +215,7 @@ export function drawSink(cv, { patches, mesh: m, field, scale, show, cam, zoom, 
     }
   }
   const out = items.reverse();
+  out.patches = patches;
   if (duct) {
     // what the sink hides: its faces' nearest depth per pixel; a point is in sight within about a pixel's depth of it
     const zb = zBuffer(items, w, h), tol = 1.5 / sc + 0.05;

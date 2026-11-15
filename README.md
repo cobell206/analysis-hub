@@ -118,28 +118,29 @@ resistance, cooled by a forced flow of air or a liquid along the fins.
 
 The Thermal page shows:
 
-- The headline numbers: the hottest source against its limit, thermal resistance, pressure drop, flow, the coolant's
-  rise and the fin efficiency.
-- **Temperature field**: the sink in 3D (orbit and zoom; the solid, the coolant or both), a section across the flow,
-  or the base's underside, on one temperature scale or one fitted to the view. On a wide screen all three show at
-  once, the underside over the chart along the flow on one length scale. Pointing at a part reads its
-  temperature. Probes and marks at the hottest and coolest points can be placed on it. Clicking a fin follows it in
-  the charts of temperature along the flow and up the fin.
-- **Transient**: the transient from cold for a step, a pulse or a cycle, on one time axis: the hottest source, the
-  base, the fin tips and the coolant outlet, the probes and the power put in, with each one's value at the moment on
-  screen and its peak beside them. The dock plays it back through every view.
-- **Hydraulics**: the operating point (the sink's pressure drop against the fan or pump curve) and the numbers behind the
-  heat transfer and the pressure drop.
+- **Results**: the sink in 3D (drag to orbit, pinch or ctrl-scroll to zoom, four set views; the solid or the coolant,
+  on a temperature scale fitted to it), sliced at an x, y or z to see inside it; pointing at a part reads its
+  temperature, the hottest and coolest points are marked, and probes can be placed on it. Beside it on a wide screen,
+  a 2 × 2 of:
+  - the key numbers: the hottest source against its limit, thermal resistance (with how far to trust it: the [trust block](#the-trust-block)), pressure
+    drop, flow through the fins, the coolant's rise and the fin efficiency, with the detail behind each info button;
+  - the temperatures along the flow (clicking a fin follows it there);
+  - the transient from cold for a step, a pulse or a cycle: the hottest source, the base, the fin tips, the coolant
+    outlet and the probes against time (with the power put in when it changes); dragging across it, or the dock,
+    sets the moment every view shows;
+  - the operating point: the sink's pressure drop against the fan or pump curve.
 - **Sensitivity**: each setting moved 10% either way with the rest held. For each setting the table shows the better
-  direction, how much it cools the hottest source, and the change in pressure drop and mass, ranked by the gain.
-  Beside it, the selected row's setting from half to double its value (the hottest source, pressure drop and mass on
-  one axis) shows where the gains fade and the costs climb. Then each other fin type at its default sizes, as the
-  change from this design.
-- How far to trust it: the expected error for this kind of sink under the thermal resistance, a caution mark when the
-  design is outside what the solver was checked against, and the rest of the [trust block](#the-trust-block) behind
-  its info button.
-- **CFD validation**: a "Check with CFD" button in the title row runs OpenFOAM on this design; its comparison with the
-  solver and its pictures show as a section while they are for the design on screen.
+  direction, how much it cools the hottest source, and the change in pressure drop, mass and conductance per kilogram
+  (W/(K·kg): watts per kelvin of the hottest source's rise, per kg of sink), ranked by the gain. Beside it, the
+  selected row's setting from half to double its value (the same four on one axis) shows where the gains fade and the
+  costs climb. Then each other fin type at its default sizes, as the change from this design; clicking one switches
+  the design to it, with a button back.
+- **CFD validation**: until there is a result for the design on screen, what the check would do and how long it takes,
+  with the button that runs OpenFOAM on it (or why it can't: plate fins only so far; flow set by velocity or volume),
+  then its progress (a spinner on the section's link too). With a result for this design it shows what it changes
+  (the hottest source and the pressure drop as the CFD has them: for an open sink, the solver again with the CFD's
+  split of the air), whether the solver held (each quantity's difference from the CFD against the solver's expected
+  error for it) and the CFD's pictures.
 - Saved designs (Settings, Designs). From agents: proposed designs, which the user loads or dismisses, and notes
   pointing at part of the page, which the page scrolls to and sets up when the user clicks Show me.
 

@@ -1,19 +1,24 @@
-// The headline numbers of the steady solution: the hottest source against its limit, the thermal resistance, the
-// pressure drop and flow, the coolant's rise and the fins' efficiency. Each sub-line adds one fact that is shown
-// nowhere else. How far to trust them sits with the thermal resistance: its expected error for this kind of sink as
-// its sub-line, a caution mark when the design is outside what the solver was checked against, and behind its info
-// button the rest (the pressure drop's expected error, the model's spread, the closed-form check, each caution).
-import { Bento, Tile } from '../../components/layout/Bento.jsx';
+// The headline numbers of the steady solution in one tile, two to a row: the hottest source against its limit, the
+// thermal resistance, the pressure drop, the flow through the fins, the coolant's rise and the fins' efficiency. Each
+// sub-line adds one fact; behind an info button the detail under it. How far to trust the numbers sits with the
+// thermal resistance: its expected error for this kind of sink as its sub-line, a caution mark when the design is
+// outside what the solver was checked against, and behind its info button the rest (the pressure drop's expected
+// error, the model's spread, the closed-form check, each caution) with the rises inside the sink. The pressure drop's
+// parts are behind its own, the flow's regime and heat transfer coefficient behind the flow's.
+import { Tile } from '../../components/layout/Bento.jsx';
 import { Stat, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { FLUIDS } from '../../lib/thermal/design.js';
 import { fmt } from '../../lib/format.js';
 import { dpText, flowOut, flowUnit } from './format.js';
 
+// a stat's label with its info button
+const withTip = (label, tipLabel, children) => <>{label}<InfoTip label={tipLabel}><span className="trust-tip">{children}</span></InfoTip></>;
+
 // a small power in mW, so a liquid's few milliwatts don't read as zero
 const powerText = (w) => (w < 0.1 ? `${fmt(w * 1000, w < 0.01 ? 2 : 0)} mW` : `${fmt(w, 2)} W`);
 
-export function ResultStats({ result, design }) {
+export function KeyNumbers({ result, design, busy }) {
   const s = result.summary, liquid = FLUIDS[design.coolant.fluid].liquid, lim = design.limit;
   const margin = lim - s.Tpeak, state = margin < 0 ? 'crit' : margin < 5 ? 'warn' : 'good';
   const t0 = s.tier0, diff = t0 ? (s.Rth / t0.Rth - 1) * 100 : null;
@@ -25,26 +30,33 @@ export function ResultStats({ result, design }) {
         <span>Expected error against a careful experiment (itself good to ±3–5%): thermal resistance {s.expected.rth}, pressure drop {s.expected.dp}.</span>
         {s.band && <span>The model's alternatives give {fmt(s.band.lo, 3)}–{fmt(s.band.hi, 3)} K/W, varying the {s.band.what}.</span>}
         {t0 && <span>A closed-form hand calculation gives {fmt(t0.Rth, 3)} K/W, the solver {fmt(diff, 1, true)}%{t0.valid ? '' : ' (outside its range)'}; more than 15% apart would mean a bug.</span>}
+        <span>Of the rise above the coolant, {fmt(s.spread, 1)} °C spreads from the source into the base and {fmt(s.tim, 1)} °C crosses the interface under it.</span>
         {flags.map((f) => <StatusNote key={f} state="warn" label="Caution">{f}</StatusNote>)}
       </span>
     </InfoTip>
   );
+  const parts = s.dpParts || {};
   const stats = [
     { label: 'Peak source temperature', value: `${fmt(s.Tpeak, 1)} °C`, state, sub: margin < 0 ? `${fmt(-margin, 1)} °C over the ${lim} °C limit` : `${fmt(margin, 1)} °C margin to ${lim} °C limit`, aria: state === 'crit' ? 'over the limit' : state === 'warn' ? 'near the limit' : 'within the limit' },
     { key: 'Rth', label: <>Thermal resistance{trust}</>, value: `${fmt(s.Rth, 3)} K/W`, sub: `${s.expected.rth} expected`, state: flags.length ? 'warn' : undefined, aria: flags.length ? `${flags.length === 1 ? 'a caution' : `${flags.length} cautions`}: see its info` : undefined },
-    { label: 'Pressure drop', value: dpText(s.dp), sub: `${powerText(s.pumping)} pumping power` },
-    { label: 'Fin channel flow', value: `${fmt(flowOut(s.Qfins, liquid), liquid ? 2 : 1)} ${flowUnit(liquid)}`, sub: s.bypass > 0.005 ? `${fmt(s.Uch, 2)} m/s in channels, ${fmt(s.bypass * 100, 0)}% bypass` : `${fmt(s.Uch, 2)} m/s in channels` },
+    { key: 'dp', label: withTip('Pressure drop', 'the pressure drop', <>
+      <span>{s.dpCoreLabel || 'Through the fins'} {dpText(parts.core ?? NaN, s.dp)}; entry and exit {dpText(parts.minor ?? NaN, s.dp)}.</span>
+      <span>Total flow {fmt(flowOut(s.Qtotal, liquid), liquid ? 2 : 1)} {flowUnit(liquid)}.</span>
+    </>), value: dpText(s.dp), sub: `${powerText(s.pumping)} pumping power` },
+    { key: 'flow', label: withTip('Fin channel flow', 'the flow through the fins', <>
+      <span>{s.regime}, Re {fmt(s.Re, 0)}; mean h {fmt(s.h, 0)} W/m²·K over the wetted area, from {s.corr}.</span>
+    </>), value: `${fmt(flowOut(s.Qfins, liquid), liquid ? 2 : 1)} ${flowUnit(liquid)}`, sub: s.bypass > 0.005 ? `${fmt(s.Uch, 2)} m/s in channels, ${fmt(s.bypass * 100, 0)}% bypass` : `${fmt(s.Uch, 2)} m/s in channels` },
     { label: 'Coolant temperature rise', value: `${fmt(s.dTfluid, s.dTfluid < 1 ? 2 : 1)} °C`, sub: `outlet ${fmt(s.Tout, 1)} °C` },
     { label: 'Fin efficiency', value: `${fmt(s.etaFin * 100, 1)}%`, sub: `overall surface ${fmt(s.etaO * 100, 1)}%` },
   ];
   return (
-    <Bento className="stat-row">
+    <Tile className="key-numbers" busy={busy}>
       {stats.map((st) => (
-        <Tile key={st.key || st.label} span={2} spanMd={4} className="stat-tile">
+        <div key={st.key || st.label} className="key-numbers__item">
           <Stat label={st.label} value={st.value} sub={st.sub} state={st.state} />
           {st.aria && <span className="visually-hidden">{st.aria}</span>}
-        </Tile>
+        </div>
       ))}
-    </Bento>
+    </Tile>
   );
 }

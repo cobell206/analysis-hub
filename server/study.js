@@ -188,6 +188,7 @@ export function studyHandlers(screen, cfd) {
       return { ...j, design: undefined, result: r && {
         kind: r.kind || 'channel',
         rows: r.rows.map((x) => ({ label: x.label, unit: x.unit, tier1: num(x.tier1, 4), cfd: num(x.cfd, 4), diffPct: num(x.diff * 100, 1) })),
+        ...(r.effect ? { effect: { TpeakC: { solver: num(r.effect.Tpeak.solver, 2), cfd: num(r.effect.Tpeak.cfd, 2) }, dpPa: { solver: num(r.effect.dp.solver, 3), cfd: num(r.effect.dp.cfd, 3) } } } : {}),
         cfd: r.kind === 'duct'
           ? { cells: c.cells, minutes: num(c.minutes, 2), iterations: c.iterations, converged: c.converged, continuity: num(c.continuity, 5), drift: num(c.drift, 5) }
           : { cells: c.cells, minutes: num(c.minutes, 2), energyBalance: num(c.balance, 4), drift: c.drift },
@@ -197,22 +198,23 @@ export function studyHandlers(screen, cfd) {
 
     // A part of the user's page to look at (show_user), checked against the design on screen and sent to the open
     // pages; a page goes there when the user clicks. The section, if not given, is the one the rest implies.
-    showUser: ({ note, section, setting, view, cut, show, probes, time }) => {
+    showUser: ({ note, section, setting, slice, show, probes, time }) => {
       if (!screen.pagesOpen()) throw bad('No Thermal page is open to point at: ask the user to open http://localhost:3100.');
       const d = resolve('current'), L = d.base.L, W = d.base.W, Z = +(d.base.t + d.fin.H).toFixed(3);
       if (setting !== undefined) {
         const rows = tweakable(d).map((t) => t[0]);
         if (!rows.includes(setting)) throw bad(`setting: ${setting} isn't a row of the sensitivity table for the design on screen; its rows are ${rows.join(', ')}.`);
       }
-      if (cut !== undefined && !(cut >= 0 && cut <= L)) throw bad(`cut: 0–${L} mm along the flow.`);
+      const span = slice && { x: L, y: W, z: Z }[slice.axis];
+      if (slice?.at !== undefined && !(slice.at >= 0 && slice.at <= span)) throw bad(`slice.at: 0–${span} mm along ${slice.axis}.`);
       (probes || []).forEach(([x, y, z], n) => {
         if (!(x >= 0 && x <= L && y >= 0 && y <= W && z >= 0 && z <= Z)) throw bad(`probes[${n}]: [${x}, ${y}, ${z}] is outside the sink (x 0–${L}, y 0–${W}, z 0–${Z} mm).`);
       });
-      const fieldView = view !== undefined || cut !== undefined || show !== undefined || probes?.length > 0;
+      const fieldView = slice !== undefined || show !== undefined || probes?.length > 0;
       const at = section ?? (setting !== undefined ? 'sensitivity' : fieldView ? 'temperature' : time !== undefined ? 'warm-up' : null);
-      if (!at) throw bad('Say what to show: a section, a setting, a view, probes or a time.');
-      if ((at === 'warm-up' || time !== undefined) && d.load.kind === 'steady') throw bad('The design on screen has no warm-up run: its load is steady.');
-      const p = screen.point({ note, section: at, setting, view: view ?? (cut !== undefined ? 'section' : undefined), cut, show, probes, time });
+      if (!at) throw bad('Say what to show: a section, a setting, a slice, probes or a time.');
+      if ((at === 'warm-up' || time !== undefined) && d.load.kind === 'steady') throw bad('The design on screen has no transient run: its load is steady.');
+      const p = screen.point({ note, section: at, setting, slice, show, probes, time });
       return { id: p.id, section: at, shownOn: `${screen.pagesOpen()} open page(s)` };
     },
 

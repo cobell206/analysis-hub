@@ -48,7 +48,8 @@ function mixing(mesh, geo, flow, fluid, Tf) {
 // uncertainty bands; opts.from: a solution to start from (its flow kept, one pass); opts.noOutside: an open sink's
 // outside sheds nothing to the bypass (as before it was counted; comparison only); opts.leak: under a tip clearance,
 // the channels' flow falling along the sink as the air leaks over the tips (tipLeak: what duct CFD has, but the
-// measured open sinks want it left out, docs/bypass.md; the optimistic end of the spread). Returns { mesh, net, geo,
+// measured open sinks want it left out, docs/bypass.md; the optimistic end of the spread); opts.share: an open sink's
+// fins' share of the flow, given (the CFD check's) rather than balanced. Returns { mesh, net, geo,
 // flow (with along, the channels' flow at each cell over the split's, where leaking), h, C, out (the outside's
 // [node, W/K]), T (all nodes), P, power, stats }.
 export function solveSteady(d, opts = {}) {
@@ -70,7 +71,7 @@ export function solveSteady(d, opts = {}) {
     // opts.constProps (°C): every coolant property at that one temperature and no wall-property corrections, as a
     // constant-property CFD run has them (validation only: real coolants' properties do vary)
     const cp0 = opts.constProps, pAt = cp0 != null ? () => props(fluid, cp0) : (x) => props(fluid, x);
-    if (!opts.from) flow = along(flowSolve(d, geo, pAt(Tmean), cp0 != null ? 1 : muRatio), cp0 != null ? 1 : muRatio);
+    if (!opts.from) flow = along(flowSolve(d, geo, pAt(Tmean), cp0 != null ? 1 : muRatio, opts.share), cp0 != null ? 1 : muRatio);
     ({ h, beta, phi, mxL, mH } = faceH(d, mesh, geo, net, flow, pAt, Tf, Tp, opts));
     C = capacityRates(mesh, flow, fluid, Tf);
     // the outside in the bypass: its air at the inlet temperature (the bypass carries most of the flow)

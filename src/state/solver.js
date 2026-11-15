@@ -1,5 +1,6 @@
 // Runs the heat sink solver (engine/thermal) in a web worker whenever the design changes, so the page never waits on
-// it: the last result stays on screen, marked stale, until the new one arrives. A change made while a solve runs
+// it: the last result stays on screen, marked busy, until the new one arrives (solve.steady: the steady result on
+// screen is the latest design's; its run may still be to come). A change made while a solve runs
 // starts the next one as soon as it ends (only the latest design is solved). After the solve the worker compares the
 // fin types, moves each setting either way (the sensitivity) and draws the picked setting's curve; a new design stops
 // that and goes first, and picking another sensitivity row asks for its curve.
@@ -16,7 +17,7 @@ function send(design) {
 function request(design) {
   const errors = designErrors(design);
   if (errors.length) { useThermal.setState((s) => ({ solve: { ...s.solve, status: 'error', error: errors.join(' ') } })); return; }
-  useThermal.setState((s) => ({ solve: { ...s.solve, status: 'solving', error: null } }));
+  useThermal.setState((s) => ({ solve: { ...s.solve, status: 'solving', steady: false, error: null } }));
   if (busy) queued = design; else send(design);
 }
 
@@ -49,7 +50,7 @@ export function startSolver() {
     const prevEnd = prev?.series.t.length ? prev.series.t[prev.series.t.length - 1] : null;
     const hottest = () => S.t[S.peak.indexOf(Math.max(...S.peak))];
     useThermal.setState((s) => ({
-      solve: { ...s.solve, status: r.pending || queued ? 'solving' : 'done', result: r, id: data.id, error: null },
+      solve: { ...s.solve, status: r.pending || queued ? 'solving' : 'done', steady: !queued, result: r, id: data.id, error: null },
       pb: { ...s.pb, t: end === null ? null : s.pb.t !== null && end === prevEnd ? s.pb.t : hottest(), playing: s.pb.playing && end !== null && end === prevEnd },
     }));
   };

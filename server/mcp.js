@@ -27,7 +27,7 @@ How to work:
 - Report an optimum as the result says: a gain inside the expected error is a tie (improvement.tie), the designs in ties are as good as the winner, a limit with holdsWithExpectedError false is met only at the solver's own value, and "converged" means no adjoining design is better, not a proven global best. best.changes with the same design goes to evaluate_design or propose_design.
 - run_cfd_check sends a plate-fin design to OpenFOAM (a ducted channel about 6 s, an open sink in its duct one to three minutes) and compares it with the solver; check_cfd reads it. Use it to confirm a finalist, not to search.
 - To show the user a design, propose_design: their page shows it with your name and note, and they load or dismiss it; check_proposal says which. Tell them in the chat what it changes and what it gains, with numbers.
-- To point the user at something on their page (a setting's sensitivity curve, the temperature field from a view, probes on a hot spot, a moment of the warm-up), show_user with a note saying what to look at and why. Their page shows the note and goes there when they click Show me; it doesn't move until they do.`;
+- To point the user at something on their page (a setting's sensitivity curve, the temperature field sliced through a hot spot, probes on it, a moment of the transient), show_user with a note saying what to look at and why. Their page shows the note and goes there when they click Show me; it doesn't move until they do.`;
 
 const json = (v) => ({ content: [{ type: 'text', text: JSON.stringify(v) }] });
 const fail = (e) => { if (!e.expose) console.error(e); return { isError: true, content: [{ type: 'text', text: e.expose ? e.message : `Server error: ${e.message}` }] }; };
@@ -183,21 +183,21 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null) {
     }, safe((a) => h.cfdCheck(a)));
     server.registerTool('check_cfd', {
       title: 'Read a CFD check',
-      description: 'A CFD job\'s status (queued, running with its iteration, done, failed) and, when done, each quantity from the solver and from CFD with their difference, the CFD cell count, run time, energy balance and convergence drift.',
+      description: 'A CFD job\'s status (queued, running with its iteration, done, failed) and, when done, each quantity from the solver and from CFD with their difference; effect: what the CFD makes of the design\'s own hottest source and pressure drop (an open sink: the solver again with the CFD\'s share of the air through the fins, and the CFD\'s mixed-out drop; a ducted sink: the CFD\'s differences on the evenly heated channel carried over); the CFD cell count, run time, energy balance and convergence drift.',
       inputSchema: { id: z.string() }, annotations: READ,
     }, safe((a) => h.cfdStatus(a)));
   }
   server.registerTool('show_user', {
     title: 'Point the user at part of their page',
-    description: 'Shows your note on the user\'s open Thermal page, pointing at one part of it; when they click Show me the page scrolls there and sets it up as you ask: a section; the sensitivity curve of one setting (its row picked, the setting from half to double its value); the temperature view (3D, a section across the flow at a distance along it, the underside) and what the 3D view shows; probes at points; a moment of the warm-up run. Checked against the design on screen; it doesn\'t change the design (that is propose_design). A newer note replaces one not yet answered.',
+    description: 'Shows your note on the user\'s open Thermal page, pointing at one part of it; when they click Show me the page scrolls there and sets it up as you ask: a section; the sensitivity curve of one setting (its row picked, the setting from half to double its value); the 3D temperature view sliced at an x, y or z and what it shows; probes at points; a moment of the transient run. Checked against the design on screen; it doesn\'t change the design (that is propose_design). A newer note replaces one not yet answered.',
     inputSchema: {
       note: z.string().min(1).max(400).describe('What to look at and why, with the numbers, e.g. "Fin height\'s gains fade above 45 mm: from 45 to 70 mm it cools under 3 °C."'),
       section: z.enum(['temperature', 'warm-up', 'flow', 'sensitivity', 'cfd check']).optional()
-        .describe('Where on the page; default the one the rest implies (setting: sensitivity; view, cut, show, probes: temperature; time: warm-up). Sensitivity also holds the fin types against this design; the cfd check is on the page only while its results are for the design on screen.'),
+        .describe('Where on the page; default the one the rest implies (setting: sensitivity; slice, show, probes: temperature; time: warm-up). Sensitivity also holds the fin types against this design; the cfd check section shows its results while they are for the design on screen, else what the check does and the button that runs it.'),
       setting: z.string().optional().describe('A row of the sensitivity table (sensitivity\'s setting paths for the design on screen, e.g. fin.H): picks it and draws its curve'),
-      view: z.enum(['3d', 'section', 'underside']).optional().describe('The temperature view'),
-      cut: z.number().optional().describe('The section view\'s cut, mm along the flow from the inlet (implies view "section")'),
-      show: z.enum(['solid', 'coolant', 'both']).optional().describe('What the 3D view shows'),
+      slice: z.object({ axis: z.enum(['x', 'y', 'z']), at: z.number().optional().describe('mm from the inlet (x), the base\'s edge (y) or its underside (z); default halfway') }).optional()
+        .describe('Slice the 3D temperature view to show inside the sink: the part between the cut and the camera is taken away'),
+      show: z.enum(['solid', 'coolant']).optional().describe('What the 3D view shows: the solid (a slice also shows the coolant\'s face on its cut), or the coolant alone'),
       probes: z.array(z.array(z.number()).length(3)).max(4).optional().describe('Probes to place, [x, y, z] mm in describe_model\'s coordinates (e.g. evaluate_design\'s extremes); the oldest of the user\'s go past four'),
       time: z.number().min(0).optional().describe('The warm-up run\'s playback time, s (a step, pulse or cycle load)'),
     },

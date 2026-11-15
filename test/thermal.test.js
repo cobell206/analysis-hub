@@ -164,3 +164,13 @@ test('an open sink lets air bypass, more for denser fins', () => {
   const sparse = open(12), dense = open(30);
   assert.ok(sparse > 0 && dense > sparse, `bypass ${sparse} (12 fins) vs ${dense} (30 fins)`);
 });
+
+test('an open sink\'s split can be given (the CFD check\'s): its own split gives the same answer, less air through the fins a hotter one', () => {
+  const d = design(); Object.assign(d.coolant, { duct: 'open', tip: 5, side: 5 });
+  const own = solveSteady(d), share = own.flow.Qfins / own.flow.Qtotal;
+  const same = solveSteady(d, { share }), less = solveSteady(d, { share: share * 0.8 });
+  near(same.flow.Qfins, own.flow.Qfins, 1e-9 * own.flow.Qfins, 'the balanced share given back');
+  near(Math.max(...same.T), Math.max(...own.T), 1e-6, 'the same temperatures');
+  near(less.flow.Qfins / less.flow.Qtotal, share * 0.8, 1e-9, 'the share given');
+  assert.ok(Math.max(...less.T) > Math.max(...own.T) + 0.1, 'less air through the fins runs hotter');
+});

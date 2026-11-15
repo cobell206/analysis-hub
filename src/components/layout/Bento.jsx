@@ -1,4 +1,5 @@
 // Page structure: sections that hold a bento grid of tiles.
+import { Icon } from '../ui/Icon.jsx';
 import { InfoTip } from '../ui/InfoTip.jsx';
 import { cx } from '../../lib/format.js';
 
@@ -36,10 +37,11 @@ export function Bento({ children, className, as: Tag = 'div', ...rest }) {
 // A card in the grid. span: columns at desktop width (1–12); spanMd: at tablet width; spanXl: on a wide screen
 // (a 27" or 32" monitor; default span); rows: row span.
 // Header: title, unit (shown inline, e.g. a chart's units), hint (behind an info button; infoLabel names it when
-// the title isn't plain text) and actions. flush removes the body padding (for tables and stacks).
-export function Tile({ span = 12, spanMd, spanXl, rows, title, unit, hint, infoLabel, actions, children, className, flush, as: Tag = 'div', ...rest }) {
+// the title isn't plain text) and actions. flush removes the body padding (for tables and stacks). busy: what it
+// shows is being worked out again: dimmed under a spinner (both after a moment, so a quick update doesn't flicker).
+export function Tile({ span = 12, spanMd, spanXl, rows, title, unit, hint, infoLabel, actions, children, className, flush, busy, as: Tag = 'div', ...rest }) {
   return (
-    <Tag className={cx('tile', `span-${span}`, spanMd && `md-span-${spanMd}`, spanXl && `xl-span-${spanXl}`, rows && `rows-${rows}`, flush && 'tile--flush', className)} {...rest}>
+    <Tag className={cx('tile', `span-${span}`, spanMd && `md-span-${spanMd}`, spanXl && `xl-span-${spanXl}`, rows && `rows-${rows}`, flush && 'tile--flush', busy && 'is-busy', className)} aria-busy={busy || undefined} {...rest}>
       {(title || actions) && (
         <div className="tile__head">
           <div className="tile__title">
@@ -51,6 +53,7 @@ export function Tile({ span = 12, spanMd, spanXl, rows, title, unit, hint, infoL
         </div>
       )}
       {children}
+      {busy && <span className="tile__busy" role="status"><span className="tile__busy-pill glass"><Icon name="spinner" className="icon-spin" />Updating</span></span>}
     </Tag>
   );
 }

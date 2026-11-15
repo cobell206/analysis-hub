@@ -70,7 +70,22 @@ const PATHS = {
   // raise a setting, lower it
   arrowUp: <path d="M8 13V3.4M4.4 6.9L8 3.3l3.6 3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
   arrowDown: <path d="M8 3v9.6M4.4 9.1L8 12.7l3.6-3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
+  // the camera's views: a cube, and the face the view looks at filled (front: the inlet's, on the left as the iso
+  // view has it; side: the right; top)
+  viewIso: <Cube />,
+  viewFront: <Cube face="M2.6 5.1L8 8.2v5.9l-5.4-3.1z" />,
+  viewSide: <Cube face="M8 8.2l5.4-3.1V11L8 14.1z" />,
+  viewTop: <Cube face="M8 2l5.4 3.1L8 8.2 2.6 5.1z" />,
 };
+
+function Cube({ face }) {
+  return (
+    <>
+      {face && <path d={face} fill="currentColor" opacity=".7" />}
+      <path d="M8 2l5.4 3.1V11L8 14.1 2.6 11V5.1zM2.6 5.1L8 8.2l5.4-3.1M8 8.2v5.9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </>
+  );
+}
 
 export function Icon({ name, className }) {
   return <svg className={className} viewBox="0 0 16 16" aria-hidden="true">{PATHS[name]}</svg>;

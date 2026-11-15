@@ -7,9 +7,10 @@
 // Each shows the air's speed smoothly (the speed ramp), with the streamlines that enter at the inlet traced through
 // the CFD's 3D velocity field as they project on the view: thin and dark, a small chevron now and then. Heights at
 // true scale, unless that leaves the side view too thin to read (then stretched, and it says so). y ticks on each; the
-// x axis, mm from the sink's front, under the view given axis.
+// x axis, mm from the sink's front, under the view given axis. Given share (the CFD's share of the air through the
+// fins), the top view marks the split in the middle of the sink.
 //
-//   drawDuctView(cv, { v, view, C, uMax, at, axis }) → picker (px, py) → { x, h, speed } (mm, mm, m/s), or null
+//   drawDuctView(cv, { v, view, C, uMax, at, axis, share }) → picker (px, py) → { x, h, speed } (mm, mm, m/s), or null
 import { fitCanvas, font } from './canvas.js';
 import { hexRgb, paintField } from './field.js';
 import { speedRgb } from '../heat.js';
@@ -20,7 +21,7 @@ const LINE = 'rgba(8, 14, 28, 0.55)';
 // each view's painted speed field, by the view's data, for the size and colors it was painted at
 const painted = new WeakMap();
 
-export function drawDuctView(cv, { v, view, C, uMax, at, axis }) {
+export function drawDuctView(cv, { v, view, C, uMax, at, axis, share }) {
   const g = v.geo, side = view === 'side', V = side ? v.side : v.top;
   const he = side ? V.ze : V.ye, hLo = side ? 0 : -g.Wd, hHi = side ? g.Hd : g.Wd, spanX = g.x1 - g.x0, spanH = hHi - hLo;
   const m = { l: 34, r: 10, t: 6, b: axis ? 38 : side ? 12 : 6 };
@@ -85,6 +86,10 @@ export function drawDuctView(cv, { v, view, C, uMax, at, axis }) {
       ctx.beginPath(); ctx.moveTo(bx + ux * 3, by + uy * 3); ctx.lineTo(bx - ux * 2.5 - uy * 2.5, by - uy * 2.5 + ux * 2.5); ctx.lineTo(bx - ux * 2.5 + uy * 2.5, by - uy * 2.5 - ux * 2.5); ctx.closePath(); ctx.fill();
     }
   });
+  if (!side && Number.isFinite(share)) {
+    const pct = Math.round(share * 100);
+    pill(ctx, C, `${pct}% of the air through the fins, ${100 - pct}% around them`, X(g.L / 2), Y(0));
+  }
   if (at) {
     ctx.beginPath(); ctx.arc(X(at.x), Y(at.h), 5, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = C.surface; ctx.stroke();
     ctx.beginPath(); ctx.arc(X(at.x), Y(at.h), 5, 0, 7); ctx.lineWidth = 1.5; ctx.strokeStyle = C.ink; ctx.stroke();
@@ -116,4 +121,14 @@ export function drawDuctView(cv, { v, view, C, uMax, at, axis }) {
     const i = Math.min(nx - 1, cellOf(v.xe, x)), k = Math.min(nh - 1, cellOf(he, side ? y : Math.abs(y)));
     return { x, h: y, speed: V.speed[k * nx + i] };
   };
+}
+
+// a label on a frosted pill, centred on (x, y)
+function pill(ctx, C, text, x, y) {
+  ctx.font = font(C, 'small', 600);
+  const w = ctx.measureText(text).width + 16, h = 22;
+  ctx.globalAlpha = 0.88; ctx.fillStyle = C.surface;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
+  ctx.globalAlpha = 1; ctx.fillStyle = C.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, y + 0.5);
 }

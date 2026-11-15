@@ -15,6 +15,8 @@
   --accent: #6741ca; --accent-d: #5530b4; --on-accent: #ffffff;
   /* status */
   --good: #0ca30c; --warn: #fab219; --crit: #d03b3b;
+  /* a change for the better or the worse, as text (darker than the status marks so they read at text size) */
+  --better: #0a7a0a; --worse: #c02f2c;
   /* data series, in this order */
   --t-fluid: #156cdd; --t-fin: #578c19; --t-base: #864f04; --t-peak: #bd5b7d;
   --t-power: var(--ink-2);
@@ -106,6 +108,7 @@
     --accent: #a991f9; --accent-d: #c3b3fb; --on-accent: #0e151b;
     --t-fluid: #3f93f7; --t-fin: #79a431; --t-base: #a0600b; --t-peak: #ce6a8c;
     --probe-1: #3987e5; --probe-2: #d95926; --probe-3: #199e70; --probe-4: #c98500;
+    --better: #62cc6b; --worse: #f27e78;
     --tile-shadow: none;
     --glass-tint: color-mix(in srgb, var(--sheet) 55%, transparent);
     --glass-tint-strong: color-mix(in srgb, var(--sheet) 82%, transparent);
@@ -125,6 +128,7 @@
   --accent: #a991f9; --accent-d: #c3b3fb; --on-accent: #0e151b;
   --t-fluid: #3f93f7; --t-fin: #79a431; --t-base: #a0600b; --t-peak: #ce6a8c;
   --probe-1: #3987e5; --probe-2: #d95926; --probe-3: #199e70; --probe-4: #c98500;
+  --better: #62cc6b; --worse: #f27e78;
   --tile-shadow: none;
   --glass-tint: color-mix(in srgb, var(--sheet) 55%, transparent);
   --glass-tint-strong: color-mix(in srgb, var(--sheet) 82%, transparent);
