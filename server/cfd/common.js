@@ -29,12 +29,15 @@ export function coolant(d) {
 //   The solid's energy by GAMG: thin aluminium fins make it stiff (PCG took 130–145 iterations every outer iteration,
 //   41% of the channel check); GAMG gives the same answer to 7 figures, 22% faster on the channel, 15% on the half
 //   sink, no different on the copper cold plate (docs/openfoam-speed.md, profiling).
-export const TUNE = { residual: null, consistent: false, relax: { U: 0.5, p_rgh: 0.7, h: 0.95 }, implicit: false, procs: 8, decompose: 'scotch', solidSolver: 'GAMG' };
+//   rans: the coolant by k-ω SST (Spalding's ν_t and Jayatilleke's α_t at walls, valid at any y+; the inlet at 5%
+//   intensity, a length scale of rans.length mm) rather than laminar: pin banks, whose wakes are turbulent at a heat
+//   sink's Reynolds numbers (docs/pins.md).
+export const TUNE = { residual: null, consistent: false, relax: { U: 0.5, p_rgh: 0.7, h: 0.95 }, implicit: false, procs: 8, decompose: 'scotch', solidSolver: 'GAMG', rans: null };
 
 // Every file but the mesh: opts { d, Uch, heater: { patch, mode: 'flux' | 'power', value }, monitors (lines),
 // endTime, tune }.
 export function caseFiles({ d, Uch, heater, monitors, endTime, tune: tuneIn = {} }) {
-  const tune = { ...TUNE, ...tuneIn, relax: { ...TUNE.relax, ...tuneIn.relax } }, procs = tune.procs;
+  const tune = { ...TUNE, ...tuneIn, relax: { ...TUNE.relax, ...tuneIn.relax } }, procs = tune.procs, rans = tune.rans;
   const { liquid, pr } = coolant(d), mat = MATERIALS[d.material], TK = (d.coolant.Tin + K0).toFixed(3);
   const rc = (fields) => (tune.residual ? `\n    residualControl { ${fields.map(([k, v]) => `${k} ${v};`).join(' ')} }` : '');
   const coupledT = (side) => (tune.implicit
@@ -80,17 +83,17 @@ divSchemes
     div(phi,U) bounded Gauss linearUpwind grad(U);
     div(phi,h) bounded Gauss linearUpwind grad(h);
     div(phi,K) bounded Gauss linear;
-    div(((rho*nuEff)*dev2(T(grad(U))))) Gauss linear;
+    div(((rho*nuEff)*dev2(T(grad(U))))) Gauss linear;${rans ? '\n    div(phi,k) bounded Gauss upwind;\n    div(phi,omega) bounded Gauss upwind;' : ''}
 }
 laplacianSchemes { default Gauss linear corrected; }
 interpolationSchemes { default linear; }
-snGradSchemes { default corrected; }
+snGradSchemes { default corrected; }${rans ? '\nwallDist { method meshWave; }' : ''}
 `, 'system/fluid'),
     'system/fluid/fvSolution': dict('fvSolution', `solvers
 {
     rho { solver PCG; preconditioner DIC; tolerance 1e-7; relTol 0; }
     p_rgh { solver GAMG; smoother GaussSeidel; tolerance 1e-8; relTol 0.01; }
-    "(U|h)" { solver PBiCGStab; preconditioner DILU; tolerance 1e-8; relTol 0.1; }
+    "(U|h${rans ? '|k|omega' : ''})" { solver PBiCGStab; preconditioner DILU; tolerance 1e-8; relTol 0.1; }
 }
 SIMPLE
 {
@@ -99,7 +102,7 @@ SIMPLE
 relaxationFactors
 {
     fields { rho 1; p_rgh ${tune.relax.p_rgh}; }
-    equations { U ${tune.relax.U}; h ${tune.relax.h}; }
+    equations { U ${tune.relax.U}; h ${tune.relax.h};${rans ? ' k 0.7; omega 0.7;' : ''} }
 }
 `, 'system/fluid'),
     'system/solid/fvSchemes': dict('fvSchemes', `ddtSchemes { default steadyState; }
@@ -115,7 +118,8 @@ relaxationFactors { equations { h 1; } }
 `, 'system/solid'),
     'constant/regionProperties': dict('regionProperties', 'regions\n(\n    fluid (fluid)\n    solid (solid)\n);\n', 'constant'),
     'constant/g': head('uniformDimensionedVectorField', 'g', 'constant') + 'dimensions [0 1 -2 0 0 0 0];\nvalue (0 0 0);\n',
-    'constant/fluid/turbulenceProperties': dict('turbulenceProperties', 'simulationType laminar;\n', 'constant/fluid'),
+    'constant/fluid/turbulenceProperties': dict('turbulenceProperties', rans ? 'simulationType RAS;\nRAS { RASModel kOmegaSST; turbulence on; printCoeffs off; }\n' : 'simulationType laminar;\n', 'constant/fluid'),
+    ...(rans ? turbulenceFields(Uch, rans.length ?? 1) : {}),
     'constant/fluid/thermophysicalProperties': dict('thermophysicalProperties', `thermoType
 {
     type heRhoThermo; mixture pureMixture; transport const; thermo hConst;
@@ -212,5 +216,27 @@ runApplication -s fluid postProcess -region fluid -latestTime -func writeCellCen
 runApplication -s solid postProcess -region solid -latestTime -func writeCellCentres || true
 echo done > DONE
 `,
+  };
+}
+
+// k-ω SST's fields in the coolant (tune.rans): the inlet at 5% intensity and a length scale of len mm; walls by wall
+// functions that hold at any y+ (the meshes here put y+ near 1).
+function turbulenceFields(U, len) {
+  const k = 1.5 * (0.05 * U) ** 2, w = Math.sqrt(k) / (0.09 ** 0.25 * len * 1e-3);
+  const field = (name, cls, dim, value, wall, inlet) => head(cls, name, '0/fluid') + `dimensions ${dim};
+internalField uniform ${value};
+boundaryField
+{
+    ".*" { ${wall} }
+    inlet { ${inlet} }
+    outlet { type inletOutlet; inletValue uniform ${value}; value uniform ${value}; }
+    "sym.*" { type symmetryPlane; }
+}
+`;
+  return {
+    '0.regions/fluid/k': field('k', 'volScalarField', '[0 2 -2 0 0 0 0]', k.toExponential(4), `type kqRWallFunction; value uniform ${k.toExponential(4)};`, `type fixedValue; value uniform ${k.toExponential(4)};`),
+    '0.regions/fluid/omega': field('omega', 'volScalarField', '[0 0 -1 0 0 0 0]', w.toExponential(4), `type omegaWallFunction; value uniform ${w.toExponential(4)};`, `type fixedValue; value uniform ${w.toExponential(4)};`),
+    '0.regions/fluid/nut': field('nut', 'volScalarField', '[0 2 -1 0 0 0 0]', '0', 'type nutUSpaldingWallFunction; value uniform 0;', 'type calculated; value uniform 0;'),
+    '0.regions/fluid/alphat': field('alphat', 'volScalarField', '[1 -1 -1 0 0 0 0]', '0', 'type compressible::alphatJayatillekeWallFunction; Prt 0.85; value uniform 0;', 'type calculated; value uniform 0;'),
   };
 }

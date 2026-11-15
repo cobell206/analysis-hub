@@ -118,10 +118,13 @@ resistance, cooled by a forced flow of air or a liquid along the fins.
 
 The Thermal page shows:
 
-- **Results**: the sink in 3D (drag to orbit, pinch or ctrl-scroll to zoom, four set views; the solid or the coolant,
-  on a temperature scale fitted to it), sliced at an x, y or z to see inside it; pointing at a part reads its
-  temperature, the hottest and coolest points are marked, and probes can be placed on it. Beside it on a wide screen,
-  a 2 × 2 of:
+- **Results**: the main plot shows the sink in 3D or, as its CFD view, the OpenFOAM check on this design (the button that
+  runs it and how long it takes, or why it can't run here; then the CFD's pictures: the solver beside the CFD on a
+  channel; for an open sink, its streamlines in 3D over the sink's temperatures, or its flow on two planes with how
+  the air divides between the fins, over the tips and past the sides). In 3D: drag to orbit, pinch or ctrl-scroll to
+  zoom, four set views; the solid or the coolant on a temperature scale fitted to it, sliced at an x, y or z to see
+  inside; pointing at a part reads its temperature, the hottest and coolest points are marked, and probes can be
+  placed. Beside it on a wide screen, a 2 × 2 of:
   - the key numbers: the hottest source against its limit, thermal resistance (with how far to trust it: the [trust block](#the-trust-block)), pressure
     drop, flow through the fins, the coolant's rise and the fin efficiency, with the detail behind each info button;
   - the temperatures along the flow (clicking a fin follows it there);
@@ -135,12 +138,6 @@ The Thermal page shows:
   selected row's setting from half to double its value (the same four on one axis) shows where the gains fade and the
   costs climb. Then each other fin type at its default sizes, as the change from this design; clicking one switches
   the design to it, with a button back.
-- **CFD validation**: until there is a result for the design on screen, what the check would do and how long it takes,
-  with the button that runs OpenFOAM on it (or why it can't: plate fins only so far; flow set by velocity or volume),
-  then its progress (a spinner on the section's link too). With a result for this design it shows what it changes
-  (the hottest source and the pressure drop as the CFD has them: for an open sink, the solver again with the CFD's
-  split of the air), whether the solver held (each quantity's difference from the CFD against the solver's expected
-  error for it) and the CFD's pictures.
 - Saved designs (Settings, Designs). From agents: proposed designs, which the user loads or dismisses, and notes
   pointing at part of the page, which the page scrolls to and sets up when the user clicks Show me.
 

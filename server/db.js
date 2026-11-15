@@ -74,6 +74,7 @@ export function openStore(file = ':memory:') {
     pruneProposals: db.prepare(`DELETE FROM proposals WHERE id NOT IN (SELECT id FROM proposals ORDER BY created_at DESC LIMIT ${KEEP.proposals})`),
     job: db.prepare('SELECT * FROM jobs WHERE id = ?'),
     latestJob: db.prepare('SELECT * FROM jobs WHERE kind = ? AND status = ? ORDER BY finished_at DESC LIMIT 1'),
+    recentJobs: db.prepare('SELECT * FROM jobs WHERE kind = ? AND status = ? ORDER BY finished_at DESC LIMIT ?'),
     putJob: db.prepare(`INSERT INTO jobs (id, kind, status, request, result, error, created_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET status = excluded.status, result = excluded.result, error = excluded.error, finished_at = excluded.finished_at`),
     pruneJobs: db.prepare(`DELETE FROM jobs WHERE id NOT IN (SELECT id FROM jobs ORDER BY created_at DESC LIMIT ${KEEP.jobs})`),
@@ -114,6 +115,8 @@ export function openStore(file = ':memory:') {
     // finished }; the newest 200 are kept
     job: (id) => jobRow(q.job.get(id)),
     latestJob: (kind, status = 'done') => jobRow(q.latestJob.get(kind, status)),
+    // the newest n jobs of a kind in a status, newest first
+    recentJobs: (kind, n = 200, status = 'done') => q.recentJobs.all(kind, status, n).map(jobRow),
     putJob: (j) => {
       q.putJob.run(j.id, j.kind, j.status, JSON.stringify(j.request), text(j.result), j.error ?? null, Date.parse(j.submitted) || Date.now(), j.finished ? Date.parse(j.finished) : null);
       q.pruneJobs.run();

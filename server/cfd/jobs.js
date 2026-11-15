@@ -6,6 +6,9 @@
 //   GET  /api/cfd/jobs/:id    the job: status queued | running | done | failed, progress, result (with the fields
 //                             for the page's pictures: server/cfd/channelFields.js)
 //   GET  /api/cfd/latest      the last check that finished: { job, forDesign (the design as the page sent it) }
+//   POST /api/cfd/find        { design } → the newest finished check of that design, or else (an open sink's, for its
+//                             streamlines) of the same flow: { job, forDesign } (forDesign: the design asked about when
+//                             it matched exactly, so the page's comparison holds), or null
 // A finished check's result carries its effect on the design (cfdEffect): the hottest source and the pressure drop as
 // the solver has them for the design as it is, and as the CFD would make them.
 import { randomUUID } from 'node:crypto';
@@ -15,6 +18,8 @@ import express from 'express';
 import { cfdChannel, cfdUnsupported, compareRows, evenlyHeated, runDir, tier1Channel, tier1Solve } from './compare.js';
 import { channelVisual } from './channelFields.js';
 import { cfdDuct, ductRows, solverFlow } from './ductCheck.js';
+import { ductCase } from './duct.js';
+import { ductResult } from './ductFields.js';
 import { completeDesign } from '../../src/lib/thermal/settings.js';
 import { designErrors } from '../../src/lib/thermal/design.js';
 import { quickSolve } from '../../src/engine/thermal/index.js';
@@ -53,10 +58,28 @@ export function createCfdJobs(root, store) {
   // a job from the store (a finished one, or one a restart cut short), as view gives it
   // (a check finished before results carried their effect gets it here, once)
   const effects = new Map();
+  // (and an open sink's split over the tips and past the sides, read from its case files while they are kept)
+  const splits = new Map();
+  const splitOf = (r, design) => {
+    if (!splits.has(r.id)) {
+      let v = null;
+      try {
+        const dir = runDir(root, `job-${r.id}`);
+        if (fs.existsSync(path.join(dir, 'DONE'))) { const x = ductResult(dir, ductCase(design, r.request.mesh || 'base').meta); v = { tipShare: x.tipShare, sideShare: x.sideShare }; }
+      } catch { v = null; }
+      splits.set(r.id, v);
+    }
+    return splits.get(r.id);
+  };
   const withEffect = (r, design) => {
-    if (!r.result || r.result.effect || r.status !== 'done') return r.result;
-    if (!effects.has(r.id)) { try { effects.set(r.id, cfdEffect(design, r.result)); } catch { effects.set(r.id, null); } }
-    return { ...r.result, effect: effects.get(r.id) };
+    if (!r.result || r.status !== 'done') return r.result;
+    let out = r.result;
+    if (!out.effect) {
+      if (!effects.has(r.id)) { try { effects.set(r.id, cfdEffect(design, out)); } catch { effects.set(r.id, null); } }
+      out = { ...out, effect: effects.get(r.id) };
+    }
+    if (out.kind === 'duct' && !Number.isFinite(out.cfd?.tipShare)) { const sp = splitOf(r, design); if (sp) out = { ...out, cfd: { ...out.cfd, ...sp } }; }
+    return out;
   };
   const stored = (r) => { if (!r) return r; const design = completeDesign(r.request.design); return { id: r.id, status: r.status, mesh: r.request.mesh, submitted: r.submitted, finished: r.finished, progress: null, error: r.error, result: withEffect(r, design), design }; };
   const save = (j) => store?.putJob({ id: j.id, kind: 'cfd', status: j.status, request: { design: j.sent, mesh: j.mesh }, result: j.result || null, error: j.error || null, submitted: j.submitted, finished: j.finished || null });
@@ -79,7 +102,9 @@ export function createCfdJobs(root, store) {
       const cfd = await cfdChannel(j.design, j.mesh, dir, (p) => { j.progress = p; });
       // the fields for the page's pictures; the comparison stands without them
       let visual = null, visualError = null;
-      try { visual = channelVisual(evenlyHeated(j.design), res, dir); } catch (e) { visualError = e.message; }
+      // (a pin cell's O-grids aren't on one grid: its section pictures aren't drawn yet)
+      if (j.design.fin.type.startsWith('pin')) visualError = 'Pictures of a pin cell aren\'t drawn yet.';
+      else try { visual = channelVisual(evenlyHeated(j.design), res, dir); } catch (e) { visualError = e.message; }
       j.result = { kind: 'channel', tier1: { ...t1, ms: Math.round(t1.ms) }, cfd, rows: compareRows(t1, cfd), visual, visualError };
       j.result.effect = cfdEffect(j.design, j.result);
       j.status = 'done';
@@ -108,12 +133,26 @@ export function createCfdJobs(root, store) {
     return stored(r);
   };
   const latest = () => { const r = store?.latestJob('cfd'); return r ? { job: stored(r), forDesign: r.request.design } : null; };
+  // a design's checks: the same design (completed, so key order and defaults don't matter), or the same flow (what an
+  // open sink's flow-only check depends on: the base's footprint, the fins, the coolant)
+  const find = (design) => {
+    const d = completeDesign(design), key = JSON.stringify(d), flow = (x) => JSON.stringify([x.base.L, x.base.W, x.fin, x.coolant]);
+    let flowMatch = null;
+    for (const r of store?.recentJobs('cfd') || []) {
+      if (!r.result) continue;
+      const rd = completeDesign(r.request.design);
+      if (JSON.stringify(rd) === key) return { job: stored(r), forDesign: design };
+      if (!flowMatch && r.result.kind === 'duct' && flow(rd) === flow(d)) flowMatch = { job: stored(r), forDesign: r.request.design };
+    }
+    return flowMatch;
+  };
 
   const router = express.Router();
   router.use(express.json({ limit: '1mb' }));
   router.post('/jobs', (req, res) => { try { res.json(submit(req.body?.design, req.body?.mesh)); } catch (e) { res.status(e.expose ? 400 : 500).json({ error: e.message }); } });
   router.get('/jobs/:id', (req, res) => { try { res.json(get(req.params.id)); } catch (e) { res.status(404).json({ error: e.message }); } });
   router.get('/latest', (req, res) => res.json(latest()));
+  router.post('/find', (req, res) => { try { res.json(find(req.body?.design)); } catch (e) { res.status(400).json({ error: e.message }); } });
 
-  return { router, submit, get, latest };
+  return { router, submit, get, latest, find };
 }

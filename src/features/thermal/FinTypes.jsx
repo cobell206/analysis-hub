@@ -7,7 +7,7 @@ import { Tile } from '../../components/layout/Bento.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Status } from '../../components/ui/display.jsx';
 import { Table } from '../../components/ui/Table.jsx';
-import { FIN_DEFAULTS, FIN_TYPES, finOfType } from '../../lib/thermal/design.js';
+import { FIN_DEFAULTS, FIN_TYPES, finOfType, flowIsSet } from '../../lib/thermal/design.js';
 import { useThermal } from '../../state/thermal.js';
 import { fmt } from '../../lib/format.js';
 import { dpOut, dpText, dpUnit } from './format.js';
@@ -30,20 +30,20 @@ export function FinTypes({ compare, busy, design, result }) {
   const d = (c) => (now?.ok && c.ok ? { T: c.Tpeak - now.Tpeak, dp: c.dp - now.dp, mass: c.mass - now.mass, G: perMass(c) / perMass(now) } : null);
   rows.sort((a, b) => (d(a)?.T ?? Infinity) - (d(b)?.T ?? Infinity));
   const s = result.summary, gains = rows.map((c) => -(d(c)?.T ?? 0)), max = Math.max(0, ...gains), unit = dpUnit(s.dp);
-  const G = 1 / (s.Rth * result.mass);
+  const G = 1 / (s.Rth * result.mass), dpShown = flowIsSet(design);
   const back = before && !same(design.fin, before) && (
     <Button size="sm" icon="undo" title={`Back to ${label(before.type).toLowerCase()}, ${sizes(before)}`} onClick={st.restoreFin}>Back to {label(before.type).toLowerCase()}</Button>
   );
   return (
     <Tile span={7} spanXl={4} flush title="Fin type comparison" hint={HINT} actions={back} className="alt-fins" busy={busy}>
       <Table variant="readout" aria-label="Each fin type against this design">
-        <thead><tr><th scope="col">Fin type</th><th scope="col">Peak source</th><th scope="col">Δp</th><th scope="col">Mass</th><th scope="col">W/(K·kg)</th></tr></thead>
+        <thead><tr><th scope="col">Fin type</th><th scope="col">Peak source</th>{dpShown && <th scope="col">Δp</th>}<th scope="col">Mass</th><th scope="col">W/(K·kg)</th></tr></thead>
         <tbody>
           <tr className="is-current">
             <th scope="row"><Name type={design.fin.type} name="Current design" sub={`${label(design.fin.type)}, ${sizes(design.fin)}`} /></th>
-            <td>{fmt(s.Tpeak, 1)} °C</td><td>{dpText(s.dp)}</td><td>{fmt(result.mass * 1000, 0)} g</td><td>{fmt(G, 1)}</td>
+            <td>{fmt(s.Tpeak, 1)} °C</td>{dpShown && <td>{dpText(s.dp)}</td>}<td>{fmt(result.mass * 1000, 0)} g</td><td>{fmt(G, 1)}</td>
           </tr>
-          {!compare && <tr><th scope="row">…</th><td /><td /><td /><td /></tr>}
+          {!compare && <tr><th scope="row">…</th><td colSpan={dpShown ? 4 : 3} /></tr>}
           {rows.map((c) => {
             const x = d(c), T = s.Tpeak + (x?.T ?? 0), state = T > design.limit ? 'crit' : design.limit - T < 5 ? 'warn' : null;
             const fin = c.fin ?? finOfType(c.type, design.fin), use = () => st.setFinType(c.type, true);
@@ -60,10 +60,10 @@ export function FinTypes({ compare, busy, design, result }) {
                       <Delta text={signed(x.T, 1, '°C')} v={x.T} />
                     </span>
                   </td>
-                  <td><Delta text={signed(dpOut(x.dp, s.dp), unit === 'kPa' ? 2 : 1, unit)} v={x.dp} /></td>
+                  {dpShown && <td><Delta text={signed(dpOut(x.dp, s.dp), unit === 'kPa' ? 2 : 1, unit)} v={x.dp} /></td>}
                   <td><Delta text={signed(x.mass * 1000, 0, 'g')} v={x.mass} /></td>
                   <td><span className={x.G > 1.005 ? 'delta delta--better' : x.G < 0.995 ? 'delta delta--worse' : undefined}>{fmt(G * x.G, 1)}</span></td>
-                </> : <td colSpan={4} className="sensitivity__none">{c.ok ? '…' : c.error.split(/[:.]/)[0]}</td>}
+                </> : <td colSpan={dpShown ? 4 : 3} className="sensitivity__none">{c.ok ? '…' : c.error.split(/[:.]/)[0]}</td>}
               </tr>
             );
           })}

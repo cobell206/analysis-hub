@@ -40,8 +40,9 @@ export const useThermal = create((set, get) => ({
   // transient playback: the time on screen (s), playing, speed (sim seconds per real second)
   pb: { t: null, playing: false, speed: 60 },
   // the temperature view: its slice ({ axis: null | 'x' | 'y' | 'z', at: mm, null: halfway }), placing probes (a click
-  // pins one); what it shows ('solid' | 'fluid' | 'cfd'), the selected fin or pin column, the shared crosshair
-  field: { slice: { axis: null, at: null }, placing: false },
+  // pins one), the CFD view's mode (an open sink's: 'lines', its streamlines in 3D, or 'planes', its flat views); what
+  // it shows ('solid' | 'fluid' | 'cfd'), the selected fin or pin column, the shared crosshair
+  field: { slice: { axis: null, at: null }, placing: false, cfdView: 'lines' },
   show: 'solid',
   pick: null,
   hoverX: null,
