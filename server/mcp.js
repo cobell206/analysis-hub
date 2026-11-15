@@ -17,6 +17,7 @@ How to work:
 - Start with describe_model: every setting (path, unit, limits), the choices, the metrics (unit, which way is better) and how accurate the solver is. Use its paths; don't invent settings.
 - A design is "current" (what the user's Thermal page shows, or showed last), "default", "saved:<name>" (one the user saved: list_designs), or a design object (missing fields filled from the defaults). changes edit it in order: { path, value } or { path, by }. Setting fin.type gives that type's default sizes: set fin sizes after it. Sources are sources.<i>.P / x / y / l / w.
 - evaluate_design for one design; evaluate_designs to try up to 64 at once in parallel (your search step); sweep_setting to see how every metric moves with one setting; compare_fin_types for every fin type on the same base and flow.
+- sensitivity says which small change helps most: every setting the user tunes moved 10% either way, ranked by the gain in the hottest source (or any quantity), with what each costs in pressure drop and mass. Use it to tell the user where the leverage is, and to pick optimize_design's variables.
 - evaluate_design also says where the field is hottest and coolest (extremes: the solid, the fins, the coolant, each point's part and position) and reads probes at points you give (x, y, z mm, describe_model's coordinates): steady, and through the run with transient.
 - Read each result's trust block before claiming anything: expected error for that kind of sink, the spread between the model's alternatives, the closed-form check, and flags. Report a difference smaller than the expected error as a tie.
 - Use grid "coarse" while searching (about 3× faster, within ~1%), then confirm the winner on "normal".
@@ -108,6 +109,18 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null) {
       values: z.array(z.any()).optional(), from: z.number().optional(), to: z.number().optional(), steps: z.number().int().optional(),
     }, annotations: READ,
   }, safe((a) => h.sweep(a)));
+  server.registerTool('sensitivity', {
+    title: 'Which small change helps most',
+    description: 'Moves each setting a step either way (default 10% of its value; whole numbers at least 1), the rest held, solves both sides (coarse grid by default, all at once on the solver threads) and ranks the settings by how much the better side improves the objective (default: lower Tpeak, the hottest source). Each setting: its value; lower and higher (the moved value and the change in every quantity, or why that side can\'t be solved: a limit, fins that touch); perUnit (the slope of each quantity per unit of the setting, across both sides); verdict (better: a side helps, with better "higher" or "lower" and its gain; best: neither side helps, so it is at its best here; blocked: the side that might help can\'t be solved). With no variables it moves what the user tunes for this design: fin sizes for its fin type, the base, the interface, the flow as it is set (velocity, volume, fan or pump curve) and an open duct\'s clearances.',
+    inputSchema: {
+      design, changes,
+      variables: z.array(z.string()).min(1).max(24).optional().describe('Setting paths to move (number settings from describe_model, or sources.<i>.x and the like); default the ones the user tunes for this design'),
+      objective: goal1.optional().describe('What a gain is: { minimize: "Tpeak" } (the default), { minimize: "Rth" }, { maximize: "margin" }, { minimize: "run.peak" } (the design\'s step, pulse or cycle load: every side runs it, 2–10× the time) or an expression'),
+      quantities: z.array(quantity).max(8).optional().describe('Other quantities to report each side\'s change in; default ["dp", "mass"]'),
+      step: z.number().min(0.01).max(0.5).optional().describe('The move as a fraction of each setting\'s value, default 0.1'),
+      grid: z.enum(['coarse', 'normal', 'fine']).optional().describe('Default coarse: its slopes match the normal grid\'s within a few percent'),
+    }, annotations: READ,
+  }, safe((a) => h.sensitivity(a)));
   server.registerTool('compare_fin_types', {
     title: 'Compare fin types',
     description: 'Every fin type at its default sizes on this design\'s base, coolant, flow and load (coarse grid, steady): hottest source, thermal resistance, pressure drop and mass.',

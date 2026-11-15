@@ -1,6 +1,7 @@
 // Runs the heat sink solver (engine/thermal) in a web worker whenever the design changes, so the page never waits on
 // it: the last result stays on screen, marked stale, until the new one arrives. A change made while a solve runs
-// starts the next one as soon as it ends (only the latest design is solved).
+// starts the next one as soon as it ends (only the latest design is solved). After the solve the worker compares the
+// fin types and moves each setting either way (the sensitivity); a new design stops that and goes first.
 import { useThermal } from './thermal.js';
 import { designErrors } from '../lib/thermal/design.js';
 
@@ -22,14 +23,16 @@ export function startSolver() {
   if (worker) return;
   worker = new Worker(new URL('../workers/thermal.js', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data }) => {
-    // the worker answers twice: the design's result, then the fin types compared ('done': it is free again)
-    if (data.done) {
+    // the worker answers with the design's result ('free': it takes the next design), then the fin types compared
+    // and the sensitivity, each kept with the id of the design it is for (on screen until the next arrives, stale)
+    if (data.free) {
       busy = false;
       if (queued) { const d = queued; queued = null; send(d); }
     }
     if (data.id !== seq) return; // an older design's answer
     if (data.error) { useThermal.setState((s) => ({ solve: { ...s.solve, status: 'error', error: data.error } })); return; }
-    if (data.compare) { useThermal.setState((s) => ({ solve: { ...s.solve, compare: data.compare } })); return; }
+    if (data.compare) { useThermal.setState((s) => ({ solve: { ...s.solve, compare: data.compare, compareId: data.id } })); return; }
+    if (data.sensitivity) { useThermal.setState((s) => ({ solve: { ...s.solve, sensitivity: data.sensitivity, sensitivityId: data.id } })); return; }
     let r = data.result;
     const prev = useThermal.getState().solve.result;
     if (r.pending && prev) {
@@ -43,7 +46,7 @@ export function startSolver() {
     const prevEnd = prev?.series.t.length ? prev.series.t[prev.series.t.length - 1] : null;
     const hottest = () => S.t[S.peak.indexOf(Math.max(...S.peak))];
     useThermal.setState((s) => ({
-      solve: { status: r.pending || queued ? 'solving' : 'done', result: r, error: null, compare: s.solve.compare },
+      solve: { ...s.solve, status: r.pending || queued ? 'solving' : 'done', result: r, id: data.id, error: null },
       pb: { ...s.pb, t: end === null ? null : s.pb.t !== null && end === prevEnd ? s.pb.t : hottest(), playing: s.pb.playing && end !== null && end === prevEnd },
     }));
   };

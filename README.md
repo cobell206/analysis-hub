@@ -128,6 +128,8 @@ The Thermal page shows:
   the coolant outlet against time. The dock plays it back through every view.
 - **Flow**: the operating point (the sink's pressure drop against the fan or pump curve) and the numbers behind the
   heat transfer.
+- **Sensitivity**: each setting moved 10% either way with the rest held. For each setting the table shows the better
+  direction, how much it cools the hottest source, and the change in pressure drop and mass, ranked by the gain.
 - **Fin types**: every fin type at its default sizes on the same base, coolant and load.
 - **How far to trust it**: the [trust block](#the-trust-block) and the "Check with CFD" button.
 - Saved designs (Settings, Designs) and proposals from agents, which the user loads or dismisses.
@@ -321,13 +323,14 @@ The optimizer reports a gain smaller than the expected error as a tie and says w
 
 ## MCP interface
 
-Fifteen tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
+Sixteen tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
 syntax, so a client needs no other documentation.
 
 | Group | Tools | Notes |
 | --- | --- | --- |
 | Model | `describe_model` | Settings, choices, metrics, accuracy |
 | Evaluate | `evaluate_design`, `evaluate_designs`, `sweep_setting`, `compare_fin_types` | Up to 64 designs a batch and 41 values a sweep. `evaluate_design` also returns the hottest and coolest points, up to 16 probes and, on request, the transient run |
+| Sensitivity | `sensitivity` | Moves each setting a step either way (default 10%) and ranks the settings by the gain in any quantity (default the hottest source). Returns both sides' changes in every quantity and the slope per unit of the setting |
 | Optimize | `optimize_design`, `pareto_front`, `check_optimization`, `cancel_optimization` | Up to 8 variables. Objectives and constraints on steady metrics, the transient run or settings. Trade-off fronts of two or three objectives |
 | The user's designs | `list_designs`, `current_design`, `propose_design`, `check_proposal` | Read the saved designs and the design on screen; propose a design to the user |
 | CFD | `run_cfd_check`, `check_cfd` | Queue a Tier 2 check and read its comparison |
@@ -419,7 +422,7 @@ server/
 src/
   main.jsx, Pages.jsx     The entry point; pages by address, the navbar, the Settings drawer
   engine/thermal/         The solver: mesh, properties, correlations, assembly, sparse solver, Tier 0
-  lib/thermal/            The design model, settings, geometry and probes shared by the page and the server
+  lib/thermal/            The design model, settings, geometry, probes and sensitivity shared by the page and the server
   lib/draw/               Canvas drawing: the 3D sink, sections, the CFD pictures
   features/thermal/       The Thermal page: field views, charts, settings, the CFD check
   features/agent/         The proposal banner
@@ -457,6 +460,7 @@ whose longest test takes about 54 s.
 | `test/mcp.test.js` | The MCP tools through the SDK's in-memory client |
 | `test/store.test.js` | The store across restarts, and the pruning of CFD case directories |
 | `test/probe.test.js` | Probes and extremes on every fin type |
+| `test/sensitivity.test.js` | The settings moved for each kind of design, their steps and limits, and the ranking |
 | `test/local.test.js` | The local-only guard on `/api` and `/mcp` |
 | `test/duct.test.js`, `test/foamField.test.js` | The open-sink CFD mesh definition and the OpenFOAM field reader, without running CFD |
 

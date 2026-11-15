@@ -60,6 +60,9 @@ const PATHS = {
   ),
   // a mark up and a mark down: the hottest and coolest points
   extremes: <path d="M8 2.3l3.3 4.3H4.7zM8 13.7l-3.3-4.3h6.6z" fill="currentColor" />,
+  // raise a setting, lower it
+  arrowUp: <path d="M8 13V3.4M4.4 6.9L8 3.3l3.6 3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
+  arrowDown: <path d="M8 3v9.6M4.4 9.1L8 12.7l3.6-3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
 };
 
 export function Icon({ name, className }) {
