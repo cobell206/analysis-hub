@@ -6,7 +6,8 @@
 //   paintField(ctx, rect, xs, ys, value, rgb, opts)
 //     rect { x, y, w, h }: the canvas box of xs[0]..xs[n] across and ys[0]..ys[m] up (ys[0] at the bottom; down:
 //       true puts ys[0] at the top, a mirror image); value(i, j) → number | null; rgb(v) → [r, g, b];
-//     opts: { solid: [r, g, b], res (pixels per canvas px, default 0.5), alpha (0..1, default 1) }
+//     opts: { solid: [r, g, b], res (pixels per canvas px, default 0.5), alpha (0..1, default 1), mirror: true puts
+//       xs[n] at the left (a mirror image across) }
 // Also hexRgb: a #rrggbb color as [r, g, b].
 import { cellOf } from '../thermal/mesh.js';
 
@@ -32,9 +33,9 @@ function axis(edges, px, from, to) {
 }
 
 let scratch = null;
-export function paintField(ctx, rect, xs, ys, value, rgb, { solid = [128, 128, 128], res = 0.5, alpha = 1, down = false } = {}) {
+export function paintField(ctx, rect, xs, ys, value, rgb, { solid = [128, 128, 128], res = 0.5, alpha = 1, down = false, mirror = false } = {}) {
   const pw = Math.max(1, Math.round(rect.w * res)), ph = Math.max(1, Math.round(rect.h * res));
-  const X = axis(xs, pw, xs[0], xs[xs.length - 1]);
+  const X = axis(xs, pw, mirror ? xs[xs.length - 1] : xs[0], mirror ? xs[0] : xs[xs.length - 1]);
   const top = ys[ys.length - 1], bottom = ys[0];
   const Y = axis(ys, ph, down ? bottom : top, down ? top : bottom);
   const img = new ImageData(pw, ph), d = img.data;

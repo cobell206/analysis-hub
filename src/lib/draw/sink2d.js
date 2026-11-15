@@ -6,6 +6,8 @@
 //     the source under the base at this x is named with its power; the fin the charts follow is outlined and named.
 //   drawUnderside: the base's underside seen from below, where the sources sit (each named with its power and its
 //     peak), with isotherms, the fins' footprints faint over it and mm ticks on both sides; the flow left to right.
+// align { l, r } (beside the 3D view, over a chart): those side margins, the drawing as tall as its width needs at true
+// scale (so the underside's length lines up with the chart under it), else fitted into the canvas.
 // Both return a picker: (px, py) → { part, T, cell, ... } for the hover readout and the probes, or null. marks: { ext
 // (mark the hottest and coolest of what the view shows), probes: [{ cell, n, color }] (each drawn where the view shows
 // its cell) }; their tags stay inside the drawing.
@@ -21,6 +23,14 @@ function frame(w, h, W, H, m) {
   const s = Math.min((W - m.l - m.r) / w, (H - m.t - m.b) / h);
   const ox = m.l + ((W - m.l - m.r) - w * s) / 2, oy = m.t + ((H - m.t - m.b) - h * s) / 2 + h * s;
   return { s, X: (x) => ox + x * s, Y: (y) => oy - y * s, ox, oy };
+}
+// The canvas and frame for a view w × h (mm) with margins m: fitted into the canvas, or (align) the width across
+// between align's side margins and the canvas as tall as that scale needs
+function canvasFor(cv, w, h, m, align) {
+  if (!align) { const c = fitCanvas(cv, 0.62, 0.9); return { ...c, F: frame(w, h, c.w, c.h, m) }; }
+  const cw = cv.clientWidth || cv.parentElement.clientWidth, s = (cw - align.l - align.r) / w;
+  const c = fitCanvas(cv, 0, 0, m.t + h * s + m.b);
+  return { ...c, F: { s, X: (x) => align.l + x * s, Y: (y) => m.t + (h - y) * s } };
 }
 
 // The marks over a view, from the cells it drew: [{ x, y (canvas, the cell's centre), cell, T }]. box: the drawing,
@@ -78,11 +88,11 @@ function flowGlyph(ctx, C, x, y, into) {
   ctx.restore();
 }
 
-export function drawSection(cv, { mesh: m, field, scale, xmm, C, follow, marks }) {
-  const { ctx, w, h } = fitCanvas(cv, 0.62, 0.9);
+export function drawSection(cv, { mesh: m, field, scale, xmm, C, follow, marks, align }) {
+  const { ctx, w, h, F } = canvasFor(cv, m.W, m.tb + m.H, { l: 64, r: 16, t: 34, b: 50 }, align && { l: 64, r: 16 });
   ctx.clearRect(0, 0, w, h);
   const [lo, hi] = scale, { nx, ny, nzb, nzf } = dims(m), ix = cellOf(m.xb, Math.min(m.L - 1e-6, Math.max(0, xmm)));
-  const F = frame(m.W, m.tb + m.H, w, h, { l: 64, r: 16, t: 34, b: 50 }), boxes = [], rgb = (T) => heatRgb(T, lo, hi);
+  const boxes = [], rgb = (T) => heatRgb(T, lo, hi);
   const box = (y0, z0, y1, z1, info) => boxes.push({ x: F.X(y0), y: F.Y(z1), w: (y1 - y0) * F.s, h: (z1 - z0) * F.s, info });
   const rect = (y0, z0, y1, z1) => ({ x: F.X(y0), y: F.Y(z1), w: (y1 - y0) * F.s, h: (z1 - z0) * F.s });
 
@@ -159,12 +169,11 @@ function isolines(xs, ys, value, levels) {
   return segs;
 }
 
-export function drawUnderside(cv, { mesh: m, field, scale, C, marks }) {
-  const { ctx, w, h } = fitCanvas(cv, 0.62, 0.9);
-  ctx.clearRect(0, 0, w, h);
-  const [lo, hi] = scale, { nx, ny } = dims(m), rgb = (T) => heatRgb(T, lo, hi);
+export function drawUnderside(cv, { mesh: m, field, scale, C, marks, align }) {
   // the flow left to right, the width up the screen
-  const F = frame(m.L, m.W, w, h, { l: 54, r: 16, t: 40, b: 46 }), boxes = [];
+  const { ctx, w, h, F } = canvasFor(cv, m.L, m.W, { l: 54, r: 16, t: 40, b: 46 }, align);
+  ctx.clearRect(0, 0, w, h);
+  const [lo, hi] = scale, { nx, ny } = dims(m), rgb = (T) => heatRgb(T, lo, hi), boxes = [];
   const T = (i, j) => baseAt(m, field, i, j, 0);
   paintField(ctx, { x: F.X(0), y: F.Y(m.W), w: m.L * F.s, h: m.W * F.s }, m.xb, m.yb, T, rgb);
   for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {

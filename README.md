@@ -121,7 +121,8 @@ The Thermal page shows:
 - The headline numbers: the hottest source against its limit, thermal resistance, pressure drop, flow, the coolant's
   rise and the fin efficiency.
 - **Temperature field**: the sink in 3D (orbit and zoom; the solid, the coolant or both), a section across the flow,
-  or the base's underside, on one temperature scale or one fitted to the view. Pointing at a part reads its
+  or the base's underside, on one temperature scale or one fitted to the view. On a wide screen all three show at
+  once, the underside over the chart along the flow on one length scale. Pointing at a part reads its
   temperature. Probes and marks at the hottest and coolest points can be placed on it. Clicking a fin follows it in
   the charts of temperature along the flow and up the fin.
 - **Warm-up**: the transient from cold for a step, a pulse or a cycle, on one time axis: the hottest source, the

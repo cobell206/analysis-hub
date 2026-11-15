@@ -15,3 +15,5 @@
 .viewport__chip { position: absolute; top: 8px; left: 8px; padding: var(--space-2) var(--space-5); border-radius: var(--radius-md); font: 600 var(--fs-ui) var(--body); font-variant-numeric: tabular-nums; }
 .viewport__read { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; max-width: 60%; padding: var(--space-3) var(--space-5); border-radius: var(--radius-md); pointer-events: none; font-size: var(--fs-small); color: var(--ink-2); }
 .viewport__read b { font: 600 var(--fs-title)/1.1 var(--display); color: var(--ink); font-variant-numeric: tabular-nums; }
+/* a drawing as tall as its width needs (a flat view beside the 3D one), in the flow, not filling a set height */
+.viewport--auto .viewport__canvas { position: static; height: auto; cursor: default; }

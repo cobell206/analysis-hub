@@ -21,6 +21,11 @@
 .field-view.is-stale { opacity: .82; }
 /* the viewport keeps its proportions as the tile narrows (beside the open drawer, on a phone): cqi is the tile's width */
 .field-view .viewport { flex: 1 1 auto; height: clamp(320px, 62cqi, 600px); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.field-view .viewport--auto { flex: none; height: auto; }
+/* the flat views beside the 3D one, each over the chart that shares an axis with it (the underside's length, the
+   section's fin): as tall as they need, the chart under them taking the rest of the column */
+.field-tile--flat { flex: none; }
+.field-col > .tile:last-child { flex: 1 1 auto; }
 /* under it: the scale (and the section's cut) on the left, the view's controls together on the right */
 .field-view__foot { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-5) var(--space-10); }
 .field-view__cut { flex: 1 1 260px; max-width: 420px; }
@@ -138,7 +143,9 @@ p.sensitivity__none { margin: 0; padding: var(--tile-pad); }
 /* the CFD check's pictures: the channel's (CfdVisuals) drawings on the left, charts on the right; the duct's
    (DuctVisuals) two views, kept to a size the eye takes in, with their scale and readout beside them; one column when
    narrow */
-.cfd-visuals { display: grid; grid-template-columns: minmax(260px, 5fr) minmax(0, 7fr); gap: var(--space-8); align-items: start; }
+.cfd-visuals { display: grid; grid-template-columns: minmax(260px, 480px) minmax(0, 1fr); gap: var(--space-8); align-items: start; }
+/* the channel's two charts side by side when the tile has the room */
+@container (min-width: 1200px) { .cfd-visuals:not(.cfd-visuals--duct) > .cfd-visuals__col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .cfd-visuals--duct { grid-template-columns: minmax(0, 1100px) minmax(180px, 240px); }
 .cfd-visuals__aside { gap: var(--space-6); }
 .cfd-visuals__col { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
