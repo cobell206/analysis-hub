@@ -17,6 +17,7 @@ import { useCfd } from '../../state/cfd.js';
 import { SPEED_GRADIENT } from '../../lib/heat.js';
 import { fieldAt, fieldRange } from '../../lib/thermal/mesh.js';
 import { cellWhere, extremes } from '../../lib/thermal/probe.js';
+import { followed } from '../../lib/thermal/series.js';
 import { cx, fmt } from '../../lib/format.js';
 import { HeatLegend } from '../../components/charts/HeatLegend.jsx';
 import { timeText } from './format.js';
@@ -93,7 +94,7 @@ export function FieldView({ result, stale }) {
   const drawn = useRef([]), picker = useRef(null);
   const ref = useCanvas((cv) => {
     if (view === '3d') drawn.current = drawSink(cv, { patches, mesh: m, field, scale, show, cam, zoom, C, pick, flow, marks: marks3d });
-    else if (view === 'section') picker.current = drawSection(cv, { mesh: m, field, scale, xmm: xs, C, pick, marks: marks2d });
+    else if (view === 'section') picker.current = drawSection(cv, { mesh: m, field, scale, xmm: xs, C, follow: followed(m, field, pick), marks: marks2d });
     else picker.current = drawUnderside(cv, { mesh: m, field, scale, C, marks: marks2d });
   }, [view, patches, m, field, scale, show, cam, zoom, C, pick, xs, flow, marks3d, marks2d]);
 
