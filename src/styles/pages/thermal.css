@@ -1,6 +1,6 @@
 /* The thermal page: the title row with the solve line, the stat row, the temperature field tile, the charts beside
    it, the warm-up readout, the flow tiles, the sensitivity table, its curves and the fin types against this design,
-   the accuracy tiles (the solver's, the CFD check and its pictures) and the fin type picker in Settings. */
+   the CFD check's results and pictures, and the fin type picker in Settings. */
 
 /* ---- title row: the title, then what is solved and the solver's state ---- */
 .thermal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-10); margin-bottom: calc(var(--space-8) - var(--page-gap, 0px)); }
@@ -9,6 +9,9 @@
 .solve-line__what { color: var(--ink); font-weight: 500; }
 .solve-line__status { display: inline-flex; align-items: center; gap: var(--space-3); }
 .solve-line__status .status { margin: 0; }
+/* the CFD check's run, in place of its button while it runs */
+.cfd-run { display: inline-flex; align-items: center; gap: var(--space-3); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.solve-line .status-note { font-size: var(--fs-ui); }
 
 /* ---- the headline numbers: six across on a wide screen, three on a tablet ---- */
 .stat-row { margin-bottom: calc(var(--space-12) - var(--page-gap, 0px)); }
@@ -59,14 +62,6 @@
 .flow-regime b { color: var(--ink); font-weight: 600; }
 .flow-numbers .kv { grid-template-columns: minmax(0, 1fr); }
 
-/* Accuracy, the solver's: a strip over the CFD check, its numbers in columns and the flags beside them, each kept to
-   a readable measure */
-.trust { display: grid; gap: var(--space-6) var(--space-12); align-items: start; }
-@container (min-width: 900px) { .trust { grid-template-columns: minmax(0, 480px) minmax(0, 70ch); } }
-@container (min-width: 1500px) { .trust { grid-template-columns: minmax(0, 860px) minmax(0, 70ch); } }
-.trust .kv { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); align-content: start; }
-.trust .kv dd { white-space: normal; text-align: right; }
-.trust__flags { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-4); max-width: 70ch; }
 
 /* ---- Settings, Designs: the name and its button on one row, then the saved designs, one to a row ---- */
 .save-design { display: flex; gap: var(--space-4); }
@@ -140,16 +135,15 @@ p.sensitivity__none { margin: 0; padding: var(--tile-pad); }
 .sensitivity__pick:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--radius-xs); }
 #th-sensitivity tr.is-current th[scope=row] { color: var(--ink); font-weight: 500; }
 
-/* the CFD check, beside the solver's accuracy: its table kept to the width of its numbers, each label on one line */
-.cfd-check__progress { display: flex; align-items: center; gap: var(--space-4); font-size: var(--fs-ui); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* the CFD check's results: the comparison in a column as tall as the pictures beside it; its table kept to the width
+   of its numbers, each label on one line */
+.cfd-col > .tile:last-child { flex: 1 1 auto; }
 .cfd-check .table-wrap { max-width: 640px; }
 .cfd-check .table thead th:first-child { width: 46%; }
 /* the CFD check's pictures: the channel's (CfdVisuals) drawings on the left, charts on the right; the duct's
    (DuctVisuals) two views, kept to a size the eye takes in, with their scale and readout beside them; one column when
    narrow */
 .cfd-visuals { display: grid; grid-template-columns: minmax(260px, 480px) minmax(0, 1fr); gap: var(--space-8); align-items: start; }
-/* the channel's two charts side by side when the tile has the room */
-@container (min-width: 1200px) { .cfd-visuals:not(.cfd-visuals--duct) > .cfd-visuals__col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .cfd-visuals--duct { grid-template-columns: minmax(0, 1100px) minmax(180px, 240px); }
 .cfd-visuals__aside { gap: var(--space-6); }
 .cfd-visuals__col { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
