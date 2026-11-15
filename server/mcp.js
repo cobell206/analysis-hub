@@ -73,7 +73,7 @@ const searching = {
 };
 
 export function mcpServer(screen, h = studyHandlers(screen), cfd = null) {
-  const server = new McpServer({ name: 'laptop-analysis', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'heat-sink-designer', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   server.registerTool('describe_model', {
     title: 'Describe the heat sink model',
     description: 'Every setting an agent may change (path, unit, limits), the choices (fin types, materials, coolants, flow and duct options), the metrics returned and which way is better, and the solver\'s method and accuracy.',

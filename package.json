@@ -1,5 +1,5 @@
 {
-  "name": "laptop-analysis",
+  "name": "heat-sink-designer",
   "version": "0.1.0",
   "description": "Heat sink designer: how much thermal analysis a laptop can do. A browser solver, an MCP server for agents and an OpenFOAM check.",
   "private": true,

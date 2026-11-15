@@ -23,7 +23,6 @@
 }
 .navbar__brand { display: flex; align-items: center; gap: var(--space-4); color: var(--ink); text-decoration: none; white-space: nowrap; }
 .navbar__brand span { font: 700 var(--fs-title)/1 var(--display); letter-spacing: .01em; }
-.navbar__brand small { font: 500 var(--fs-ui) var(--body); color: var(--muted); padding-left: var(--space-4); border-left: 1px solid var(--glass-border); }
 .navbar__mark { width: 24px; height: 24px; color: var(--accent); flex: none; }
 .navbar__links { flex: 1 1 0; display: flex; gap: var(--space-1); min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .navbar__links::-webkit-scrollbar { display: none; }
@@ -37,7 +36,6 @@
 .seg.navbar__theme button { width: calc(var(--ctl-h) - 6px); padding: 0; display: grid; place-items: center; }  /* square buttons */
 .navbar__theme svg { width: 16px; height: 16px; display: block; }
 /* a narrow bar (beside an open drawer, a tablet): no tagline */
-@container navbar (max-width: 860px) { .navbar__brand small { display: none; } }
 /* phones: the section links take a row of their own under the brand and the controls */
 @media (max-width: 620px) {
   .navbar-wrap { padding-top: var(--space-4); }

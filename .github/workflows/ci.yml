@@ -36,4 +36,4 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -t laptop-analysis .
+      - run: docker build -t heat-sink-designer .

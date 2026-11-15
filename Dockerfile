@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Laptop analysis: the React app built by Vite, served with /api and /mcp by Express. The solvers are the same pure
+# Heat sink designer: the React app built by Vite, served with /api and /mcp by Express. The solvers are the same pure
 # modules the browser runs (src/engine, src/lib). The CFD check starts OpenFOAM in a container of its own through the
 # host's Docker (the client is installed here; docker-compose.yml mounts the socket), against the image and volume
 # built on the host first (cfd/openfoam/README.md), with the cases on the analysis-cfd-runs volume (server/cfd/run.js).

@@ -27,10 +27,9 @@ export function Navbar({ children }) {
   return (
     <div className="navbar-wrap">
       <header className="navbar glass">
-        <a className="navbar__brand" href="#" aria-label="Laptop analysis: back to the top">
+        <a className="navbar__brand" href="#" aria-label="Heat sink designer: back to the top">
           <BrandMark />
-          <span>Laptop analysis</span>
-          <small>Heat sink design</small>
+          <span>Heat sink designer</span>
         </a>
         {children}
         <div className="navbar__end">

@@ -1,4 +1,4 @@
-// Express server for the laptop analysis tools.
+// Express server for the heat sink designer.
 // Development (default): Vite runs as middleware on the same port, with hot reload for the React app.
 // Production (--production, which `npm start` passes): serves the Vite build in dist/ (run `npm run build` first).
 // The solvers run in the browser (src/engine, in a web worker) and here, for agents: /mcp (server/mcp.js) runs the
@@ -49,7 +49,7 @@ if (isProd) {
 }
 
 server.listen(PORT, HOST, () => {
-  console.log(`Laptop analysis (${isProd ? 'production' : 'dev'}) at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  console.log(`Heat sink designer (${isProd ? 'production' : 'dev'}) at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
 });
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.once(sig, () => {
