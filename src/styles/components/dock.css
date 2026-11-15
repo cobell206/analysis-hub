@@ -1,0 +1,19 @@
+/* ---- floating dock: the run's playback (components/layout/Dock) ---- */
+.dock {
+  position: fixed; z-index: 30; left: 50%; bottom: 16px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: var(--space-5);
+  width: min(720px, calc(100vw - 2 * var(--page-pad)));
+  padding: var(--space-4);
+  border-radius: var(--tile-r);
+}
+.dock__actions { display: flex; align-items: center; gap: var(--space-4); flex: none; }
+.dock__playback { flex: 1 1 auto; display: flex; align-items: center; gap: var(--space-5); min-width: 0; }
+.dock__playback .seg { flex-wrap: nowrap; flex: none; }
+.dock__playback .seg button { padding-inline: var(--space-4); }
+.dock__range { flex: 1 1 120px; min-width: 60px; }
+.dock__playback output { min-width: 44px; text-align: right; font: 500 var(--fs-ui) var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 620px) {
+  .dock { gap: var(--space-4); }
+  .dock__playback { gap: var(--space-4); }
+  .dock__playback .seg button { padding-inline: var(--space-3); }
+}

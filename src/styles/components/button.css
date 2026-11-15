@@ -1,0 +1,25 @@
+/* ---- buttons ---- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: var(--ctl-h); padding: 0 var(--space-7);
+  border: 1px solid var(--axis); border-radius: var(--ctl-r);
+  background: var(--surface); color: var(--ink);
+  font: 600 var(--fs-ui) var(--body); white-space: nowrap; cursor: pointer;
+  transition: background-color .12s, border-color .12s;
+}
+.btn:hover { border-color: var(--ink-2); background: var(--field); }
+.btn svg { width: 16px; height: 16px; flex: none; display: block; }
+.btn--primary { background: var(--accent); border-color: var(--accent-d); color: var(--on-accent); }
+.btn--primary:hover { background: color-mix(in srgb, var(--accent) 86%, var(--ink)); border-color: var(--accent-d); }
+.btn--sm { height: var(--ctl-h-sm); padding: 0 var(--space-5); font-size: var(--fs-small); }
+.btn--icon { width: var(--ctl-h); padding: 0; }
+.btn--icon.btn--sm { width: var(--ctl-h-sm); }
+/* a toggle that is on (aria-pressed) */
+.btn[aria-pressed="true"], .btn[aria-pressed="true"]:hover { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); border-color: var(--accent); }
+.btn:disabled, .btn:disabled:hover { opacity: .45; cursor: default; background: var(--surface); border-color: var(--axis); }
+.btn--primary:disabled, .btn--primary:disabled:hover { background: var(--accent); border-color: var(--accent-d); }
+
+/* an icon that turns while something runs (Icon name="spinner") */
+.icon-spin { flex: none; width: 14px; height: 14px; animation: icon-spin .9s linear infinite; }
+@keyframes icon-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .icon-spin { animation: none; } }

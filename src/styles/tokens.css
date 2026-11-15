@@ -1,0 +1,147 @@
+/* Design tokens.
+   A telemetry screen: dark first, like a data logger's display, with a light mode built from the same steps.
+   Neutrals are one cool slate hue (OKLCH h 245) from page to ink; the chrome stays quiet so color means data. One
+   accent, violet, marks what you act on (primary actions, focus, selection, the playback cursor). Status green /
+   amber / red always comes with its icon and label. Barlow Semi Condensed for headings, IBM Plex Sans for everything
+   else. Sentence case everywhere. The app opens dark unless the user picks light or the system's setting.
+   Thermal: temperature fields use one semantic-heat ramp (lib/heat, with its scale legend everywhere it is drawn);
+   the time-series lines are categorical, in this fixed order (validated with the dataviz skill's script, light and
+   dark): fluid outlet blue, fin tip lime, base mean amber, source peak rose. */
+:root {
+  /* surfaces and ink */
+  --paper: #eef2f5; --sheet: #ffffff; --ink: #19232c; --ink-2: #4f5b65; --muted: #6b7680;
+  --rule: #d4dadf; --line: #e4e8ec; --axis: #c6cdd4; --frame: #adb5bd;
+  /* accent */
+  --accent: #6741ca; --accent-d: #5530b4; --on-accent: #ffffff;
+  /* status */
+  --good: #0ca30c; --warn: #fab219; --crit: #d03b3b;
+  /* data series, in this order */
+  --t-fluid: #156cdd; --t-fin: #578c19; --t-base: #864f04; --t-peak: #bd5b7d;
+  --t-power: var(--ink-2);
+  /* the probes, in order (checked with the dataviz palette validator; on white two fall under 3:1, so each line is
+     labeled and numbered) */
+  --probe-1: #2a78d6; --probe-2: #eb6834; --probe-3: #1baf7a; --probe-4: #eda100;
+  /* roles */
+  --bg: var(--paper); --surface: var(--sheet);
+  --field: color-mix(in srgb, var(--bg) 60%, var(--surface));
+  --focus: color-mix(in srgb, var(--accent) 45%, transparent);
+  --on-status: #fff; --on-warn: #0b0b0b;                /* text on a pass / fail badge, and on a warn badge */
+
+  /* type: one family per role, and the sizes the app uses. Canvas and SVG drawings read --body and the sizes too
+     (hooks/useTheme), so a change here changes every label. Weights stay with each rule. */
+  --display: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --fs-tag: 10px;      /* status badges */
+  --fs-caption: 11px;  /* chart ticks, small tags, deltas under a value */
+  --fs-small: 12px;    /* table headers, units, field labels, small buttons, drawing labels */
+  --fs-ui: 13px;       /* controls, row labels, compact tables, navigation */
+  --fs-text: 14px;     /* tables and running notes */
+  --fs-body: 15px;     /* body text, readouts, card names */
+  --fs-title: 18px;    /* setting group titles, the brand */
+  --fs-heading: 21px;  /* large tile titles, the drawer's title */
+  --fs-h2: 25px;       /* section titles */
+  --fs-stat: 26px;     /* a stat's value */
+  --fs-h1: 32px;       /* the page title */
+
+  /* space: --space-N is N × 2 px. Margins, padding and gaps use these; an odd pixel left in a rule is an optical
+     nudge (a control's inner padding, a 1 px offset), not a step of the scale. */
+  --space-1: 2px; --space-2: 4px; --space-3: 6px; --space-4: 8px; --space-5: 10px; --space-6: 12px;
+  --space-7: 14px; --space-8: 16px; --space-9: 18px; --space-10: 20px; --space-12: 24px; --space-14: 28px;
+
+  /* corner radius, smallest to largest; a circle is 50% */
+  --radius-xs: 2px; --radius-sm: 6px; --radius-md: 8px; --radius-lg: 10px; --radius-xl: 12px;
+  --radius-2xl: 14px; --radius-3xl: 16px; --radius-pill: 999px;
+
+  /* shadows outside the glass (which has its own below) */
+  --shadow-raised: 0 1px 2px rgba(20, 30, 40, .12);      /* the chosen segment of a selector */
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, .25);           /* a switch's knob */
+  --shadow-thumb: 0 1px 3px rgba(0, 0, 0, .18);          /* a slider's thumb */
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, .18);          /* the agent's proposal */
+
+  /* layout */
+  --nav-h: 52px;                  /* the navbar's height: sections scroll to just under it */
+  --page-max: 1440px;
+  --page-pad: var(--space-14);
+  --gap: var(--space-7);          /* between tiles */
+  --tile-pad: var(--space-8);
+  --tile-r: var(--radius-3xl);
+  --card-r: var(--radius-xl);
+  --section-gap: 44px;
+  --tile-shadow: 0 1px 2px rgba(20, 30, 40, .04), 0 4px 16px rgba(20, 30, 40, .04);
+
+  /* controls */
+  --ctl-h: 36px; --ctl-h-sm: 30px; --ctl-r: var(--radius-md);
+
+  /* glass: only for surfaces that float over content (dock, top bar, viewport buttons, tooltips) */
+  --glass-tint: color-mix(in srgb, var(--sheet) 58%, transparent);
+  --glass-tint-strong: color-mix(in srgb, var(--sheet) 80%, transparent);   /* text-heavy: tooltips */
+  --glass-blur: 18px;
+  --glass-saturate: 1.7;
+  --glass-border: rgba(255, 255, 255, .7);
+  --glass-edge: rgba(255, 255, 255, .85);    /* top highlight */
+  --glass-sheen: rgba(255, 255, 255, .45);   /* light falling on the upper half */
+  --glass-shadow: 0 12px 32px rgba(20, 30, 40, .14), 0 2px 6px rgba(20, 30, 40, .06);
+  --glass-fill: color-mix(in srgb, var(--ink) 7%, transparent);  /* controls sitting on glass */
+  /* tiles are glass too, tinted more heavily than floating bars so tables and drawings keep their contrast */
+  --tile-tint: color-mix(in srgb, var(--sheet) 74%, transparent);
+  --tile-blur: 14px;
+  /* behind the glass, fixed to the window: a soft wash of the accent and the coolant blue (the drawer uses it too),
+     and on the page a faint plot grid, as on a logger's trace screen */
+  --backdrop:
+    radial-gradient(70vw 60vh at 0% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
+    radial-gradient(60vw 60vh at 100% 100%, color-mix(in srgb, var(--t-fluid) 9%, transparent), transparent 70%);
+  --grid-line: color-mix(in srgb, var(--ink) 5%, transparent);
+  --grid:
+    linear-gradient(var(--grid-line) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 32px 32px;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e151b; --sheet: #171f26; --ink: #e9edf2; --ink-2: #aeb9c2; --muted: #818c96;
+    --rule: #2e373e; --line: #252c33; --axis: #3c454d; --frame: #545c63;
+    --accent: #a991f9; --accent-d: #c3b3fb; --on-accent: #0e151b;
+    --t-fluid: #3f93f7; --t-fin: #79a431; --t-base: #a0600b; --t-peak: #ce6a8c;
+    --probe-1: #3987e5; --probe-2: #d95926; --probe-3: #199e70; --probe-4: #c98500;
+    --tile-shadow: none;
+    --glass-tint: color-mix(in srgb, var(--sheet) 55%, transparent);
+    --glass-tint-strong: color-mix(in srgb, var(--sheet) 82%, transparent);
+    --glass-border: rgba(255, 255, 255, .1);
+    --glass-edge: rgba(255, 255, 255, .14);
+    --glass-sheen: rgba(255, 255, 255, .04);
+    --glass-shadow: 0 12px 32px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3);
+    --glass-fill: rgba(255, 255, 255, .07);
+    --tile-tint: color-mix(in srgb, var(--sheet) 72%, transparent);
+    --grid-line: color-mix(in srgb, var(--ink) 4%, transparent);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e151b; --sheet: #171f26; --ink: #e9edf2; --ink-2: #aeb9c2; --muted: #818c96;
+  --rule: #2e373e; --line: #252c33; --axis: #3c454d; --frame: #545c63;
+  --accent: #a991f9; --accent-d: #c3b3fb; --on-accent: #0e151b;
+  --t-fluid: #3f93f7; --t-fin: #79a431; --t-base: #a0600b; --t-peak: #ce6a8c;
+  --probe-1: #3987e5; --probe-2: #d95926; --probe-3: #199e70; --probe-4: #c98500;
+  --tile-shadow: none;
+  --glass-tint: color-mix(in srgb, var(--sheet) 55%, transparent);
+  --glass-tint-strong: color-mix(in srgb, var(--sheet) 82%, transparent);
+  --glass-border: rgba(255, 255, 255, .1);
+  --glass-edge: rgba(255, 255, 255, .14);
+  --glass-sheen: rgba(255, 255, 255, .04);
+  --glass-shadow: 0 12px 32px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3);
+  --glass-fill: rgba(255, 255, 255, .07);
+  --tile-tint: color-mix(in srgb, var(--sheet) 72%, transparent);
+  --grid-line: color-mix(in srgb, var(--ink) 4%, transparent);
+  color-scheme: dark;
+}
+
+@media (max-width: 620px) {
+  :root {
+    --page-pad: var(--space-8); --gap: var(--space-6); --tile-pad: var(--space-7); --section-gap: 32px;
+    --fs-h1: 26px; --fs-h2: 21px;
+    --nav-h: 92px;                /* two rows: the section links under the brand */
+  }
+}

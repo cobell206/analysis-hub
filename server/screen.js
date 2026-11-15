@@ -1,0 +1,58 @@
+// The link between the open Thermal page and the server: the page sends its design whenever it changes (so an agent
+// can read what the user is looking at), and the server sends the page an agent's proposals (which the user loads or
+// dismisses; only their click changes the design). Both are kept in the store (server/db.js), so an agent reads the
+// last design shown with no page open, and a proposal still waiting is shown again after a restart.
+//   PUT  /api/screen            the page's design
+//   GET  /api/events            server-sent events: proposal
+//   POST /api/proposals/:id     the user's answer: { status: 'loaded' | 'dismissed' }
+import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import express from 'express';
+import { openStore } from './db.js';
+
+export function createScreen(store = openStore()) {
+  const events = new EventEmitter();
+  events.setMaxListeners(50);
+  const state = { pages: 0 };
+
+  const router = express.Router();
+  router.use(express.json({ limit: '1mb' }));
+  router.put('/screen', (req, res) => {
+    if (!req.body || typeof req.body !== 'object' || !req.body.design) return res.status(400).json({ error: 'Send { design }.' });
+    store.putScreen(req.body.design);
+    res.json({ ok: true });
+  });
+  router.get('/events', (req, res) => {
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.flushHeaders();
+    state.pages++;
+    const send = (p) => res.write(`event: proposal\ndata: ${JSON.stringify(p)}\n\n`);
+    // a proposal still waiting when the page opens
+    for (const p of store.pendingProposals()) send(p);
+    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+    events.on('proposal', send);
+    const end = () => { clearInterval(ping); events.off('proposal', send); state.pages--; };
+    req.on('close', end);
+    events.once('shutdown', () => res.end());
+  });
+  router.post('/proposals/:id', (req, res) => {
+    const p = store.proposal(req.params.id);
+    if (!p) return res.status(404).json({ error: 'No such proposal.' });
+    if (!['loaded', 'dismissed'].includes(req.body?.status)) return res.status(400).json({ error: 'status: loaded | dismissed' });
+    store.putProposal({ ...p, status: req.body.status, answeredAt: new Date().toISOString() });
+    res.json({ ok: true });
+  });
+
+  return {
+    router, events, store,
+    current: () => store.screen(),
+    pagesOpen: () => state.pages,
+    propose(p) {
+      const id = randomUUID().slice(0, 8), proposal = { id, status: 'pending', at: new Date().toISOString(), ...p };
+      store.putProposal(proposal);
+      events.emit('proposal', proposal);
+      return proposal;
+    },
+    proposal: (id) => store.proposal(id),
+  };
+}

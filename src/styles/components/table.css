@@ -1,0 +1,26 @@
+/* ---- tables ---- */
+.table-wrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--fs-text); }
+.table th, .table td { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+.table thead th { font: 600 var(--fs-small) var(--body); color: var(--ink-2); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--axis); }
+.table tbody tr:last-child > * { border-bottom: 0; }
+.table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* flush tiles: line the first and last columns up with the tile padding */
+.tile--flush .table th:first-child, .tile--flush .table td:first-child { padding-left: var(--tile-pad); }
+.tile--flush .table th:last-child, .tile--flush .table td:last-child { padding-right: var(--tile-pad); }
+
+/* readout: label column, then numbers */
+.table--readout { table-layout: fixed; }
+.table--readout thead th { text-align: right; }
+.table--readout thead th:first-child { text-align: left; }
+.table--readout th[scope=row] { font-weight: 400; color: var(--ink-2); text-align: left; }
+.table--readout td { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* numeric: every column right-aligned */
+.table--numeric th, .table--numeric td { text-align: right; }
+.table--numeric td { font: 500 var(--fs-ui) var(--body); font-variant-numeric: tabular-nums; }
+
+@container (max-width: 520px) {
+  .table--readout { font-size: var(--fs-ui); }
+  .table--readout th, .table--readout td { padding: 5px var(--space-2); }
+}

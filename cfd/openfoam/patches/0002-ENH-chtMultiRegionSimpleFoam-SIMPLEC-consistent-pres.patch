@@ -1,0 +1,100 @@
+From aa4574514f9e53d42d6043df0cad47ac108b2cc8 Mon Sep 17 00:00:00 2001
+From: laptop-analysis <noreply@localhost>
+Date: Fri, 13 Nov 2026 17:20:50 +0000
+Subject: [PATCH] ENH: chtMultiRegionSimpleFoam: SIMPLEC (consistent)
+ pressure-velocity coupling for fluid regions
+
+---
+ .../chtMultiRegionSimpleFoam/fluid/pEqn.H     | 33 ++++++++++---------
+ 1 file changed, 18 insertions(+), 15 deletions(-)
+
+diff --git a/applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/fluid/pEqn.H b/applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/fluid/pEqn.H
+index d4dd47300e..816be12d08 100644
+--- a/applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/fluid/pEqn.H
++++ b/applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/fluid/pEqn.H
+@@ -1,10 +1,16 @@
+ {
++    const bool consistent = mesh.solutionDict().subDict("SIMPLE").getOrDefault("consistent", false);
+     volScalarField rAU("rAU", 1.0/UEqn.A());
++    volScalarField rAtU("rAtU", rAU);
++    if (consistent)
++    {
++        rAtU = 1.0/(1.0/rAU - UEqn.H1());
++    }
+     surfaceScalarField rhorAUf("rhorAUf", fvc::interpolate(rho*rAU));
++    surfaceScalarField rhorAtUf("rhorAtUf", fvc::interpolate(rho*rAtU));
+     volVectorField HbyA(constrainHbyA(rAU*UEqn.H(), U, p_rgh));
+-    //tUEqn.clear();
+ 
+-    surfaceScalarField phig(-rhorAUf*ghf*fvc::snGrad(rho)*mesh.magSf());
++    surfaceScalarField phig(-rhorAtUf*ghf*fvc::snGrad(rho)*mesh.magSf());
+ 
+     surfaceScalarField phiHbyA
+     (
+@@ -16,20 +22,26 @@
+ 
+     bool closedVolume = adjustPhi(phiHbyA, U, p_rgh);
+ 
++    if (consistent)
++    {
++        phiHbyA += (rhorAtUf - rhorAUf)*fvc::snGrad(p_rgh)*mesh.magSf();
++        // the same face-to-cell reconstruction the velocity correction below uses, so the two cancel at convergence
++        HbyA -= (rAU - rAtU)*fvc::reconstruct(fvc::snGrad(p_rgh)*mesh.magSf());
++    }
++
+     phiHbyA += phig;
+ 
+     // Update the pressure BCs to ensure flux consistency
+-    constrainPressure(p_rgh, rho, U, phiHbyA, rhorAUf, MRF);
++    constrainPressure(p_rgh, rho, U, phiHbyA, rhorAtUf, MRF);
+ 
+     dimensionedScalar compressibility = fvc::domainIntegrate(psi);
+     bool compressible = (compressibility.value() > SMALL);
+ 
+-    // Solve pressure
+     for (int nonOrth=0; nonOrth<=nNonOrthCorr; nonOrth++)
+     {
+         fvScalarMatrix p_rghEqn
+         (
+-            fvm::laplacian(rhorAUf, p_rgh) == fvc::div(phiHbyA)
++            fvm::laplacian(rhorAtUf, p_rgh) == fvc::div(phiHbyA)
+         );
+ 
+         p_rghEqn.setReference(pRefCell, getRefCellValue(p_rgh, pRefCell));
+@@ -38,15 +50,9 @@
+ 
+         if (nonOrth == nNonOrthCorr)
+         {
+-            // Calculate the conservative fluxes
+             phi = phiHbyA - p_rghEqn.flux();
+-
+-            // Explicitly relax pressure for momentum corrector
+             p_rgh.relax();
+-
+-            // Correct the momentum source with the pressure gradient flux
+-            // calculated from the relaxed pressure
+-            U = HbyA + rAU*fvc::reconstruct((phig - p_rghEqn.flux())/rhorAUf);
++            U = HbyA + rAtU*fvc::reconstruct((phig - p_rghEqn.flux())/rhorAtUf);
+             U.correctBoundaryConditions();
+             fvOptions.correct(U);
+         }
+@@ -56,8 +62,6 @@
+ 
+     #include "continuityErrs.H"
+ 
+-    // For closed-volume cases adjust the pressure level
+-    // to obey overall mass continuity
+     if (closedVolume)
+     {
+         if (!compressible)
+@@ -78,7 +82,6 @@
+     }
+ 
+     rho = thermo.rho();
+-
+     rho.clamp_range(rhoMin[i], rhoMax[i]);
+     rho.relax();
+ 
+-- 
+2.43.0
+

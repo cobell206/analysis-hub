@@ -1,0 +1,17 @@
+# only what the image needs: package files, index.html, vite.config.js, src/, server.js, server/
+# (cfd/ holds the CFD runs, GBs, and the solvers' own Dockerfiles)
+node_modules
+dist
+data
+cfd
+validation
+tools
+docs
+test
+.git
+*.md
+.env
+.env.*
+.DS_Store
+npm-debug.log*
+.mcp.json

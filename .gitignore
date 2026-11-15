@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.env
+.env.*
+.DS_Store
+npm-debug.log*
+test-results/
+playwright-report/
+data/
+.e2e-data/
+# the CFD runs themselves (GBs); their reduced results stay, so the calibration reproduces without rerunning CFD
+cfd/runs/*
+!cfd/runs/calibrate/
+cfd/runs/calibrate/*
+!cfd/runs/calibrate/*.json
+# SU2's source (cloned by tag, cfd/su2/Dockerfile) and its build log
+cfd/su2/src/
+cfd/su2/build.log

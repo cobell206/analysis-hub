@@ -1,0 +1,16 @@
+/* ---- info button and popover (subtitles behind an "i") ---- */
+.info { display: inline-flex; flex: none; }
+.info__button {
+  display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
+  border: 1px solid var(--glass-border); border-radius: 50%;
+  background: var(--glass-fill); color: var(--ink-2); cursor: pointer;
+}
+.info__button svg { display: block; width: 14px; height: 14px; }
+.info__button:hover, .info__button:focus-visible { color: var(--ink); border-color: var(--ink-2); }
+.info__panel {
+  position: fixed; inset: auto; margin: 0;
+  width: min(340px, calc(100vw - 32px)); max-height: 60vh; overflow: auto;
+  padding: var(--space-6) var(--space-7); border-radius: var(--radius-xl); color: var(--ink);
+  font: 400 var(--fs-text)/1.5 var(--body); letter-spacing: normal; text-align: left; z-index: 100;
+}
+.info__panel p { margin: 0; }

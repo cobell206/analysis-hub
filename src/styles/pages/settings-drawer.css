@@ -1,0 +1,66 @@
+/* Settings drawer: a floating glass panel (.glass) at the right edge, in line with the navbar's top and the motion
+   dock's bottom. It is built like the page: the paper background with the palette washes (frosted, so the page still
+   shows through), and each group of settings (SettingGroup) a raised tile on it, with the tile's tint, sheen, top
+   edge and shadow. Its header and tabs stay put; the body scrolls. A group is a list of label / control rows
+   (.field--row), with derived values as a key / value list under them. */
+.settings-drawer {
+  --setting-rule: color-mix(in srgb, var(--ink) 14%, transparent);
+  position: fixed; top: 10px; right: 12px; bottom: 16px; z-index: 100;
+  width: 420px; max-width: calc(100vw - 24px);
+  display: flex; flex-direction: column; overflow: hidden;
+  border-radius: var(--tile-r); color: var(--ink);
+  animation: drawer-enter .18s ease-out;
+}
+.settings-drawer.glass {
+  background: linear-gradient(180deg, var(--glass-sheen), transparent 25%), var(--backdrop), color-mix(in srgb, var(--bg) 78%, transparent);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .settings-drawer.glass { background: var(--backdrop), var(--bg); }
+  .settings-drawer .setting-group { background: var(--surface); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .settings-drawer.glass { background: var(--backdrop), var(--bg); }
+  .settings-drawer .setting-group { background: var(--surface); }
+}
+.settings-drawer__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); padding: var(--space-6) var(--space-6) var(--space-5) var(--space-9); }
+.settings-drawer__title { display: flex; align-items: center; gap: var(--space-4); }
+.settings-drawer__title h2 { font-size: var(--fs-heading); }
+.settings-drawer__sections { padding: 0 var(--space-7) var(--space-6); border-bottom: 1px solid var(--setting-rule); }
+.settings-drawer__sections .seg { display: flex; flex-wrap: nowrap; }
+.settings-drawer__sections .seg button { flex: 1; padding: 0 var(--space-3); }
+/* a choice inside a group fills the group's width, its options sharing it */
+.setting-group .seg { display: flex; flex-wrap: nowrap; }
+.setting-group .seg button { flex: 1 1 0; min-width: 0; padding: 0 var(--space-3); overflow: hidden; text-overflow: ellipsis; }
+.settings-drawer__body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-7); display: flex; flex-direction: column; gap: var(--space-6); }
+.settings-drawer__foot { display: flex; justify-content: flex-end; }
+
+/* one group of settings: a tile (same recipe as .tile, without its own blur: the panel already blurs) */
+.settings-drawer .setting-group {
+  gap: var(--space-3); padding: var(--space-7) var(--space-8) var(--space-8);
+  background: linear-gradient(180deg, var(--glass-sheen), transparent 40%), var(--tile-tint);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-edge), var(--tile-shadow);
+}
+.setting-group__head { display: flex; align-items: center; gap: var(--space-4); min-height: 26px; margin-bottom: var(--space-1); }
+.setting-group__head h3 { display: flex; align-items: center; font: 600 var(--fs-title)/1.2 var(--display); letter-spacing: .005em; }
+.setting-group__tag { margin-left: auto; font: 500 var(--fs-small) var(--body); color: var(--ink-2); text-align: right; }
+.setting-group .switch { flex-direction: row-reverse; justify-content: space-between; gap: var(--space-6); min-height: var(--ctl-h); font: 500 var(--fs-ui)/1.3 var(--body); color: var(--ink); }
+/* derived values: read-only rows under a rule, so they don't read as inputs or as help text */
+.setting-group .kv { grid-template-columns: minmax(0, 1fr); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--setting-rule); }
+.setting-group .kv > div { border-bottom: 0; }
+.setting-group .status-note { margin-top: var(--space-2); }
+
+
+/* wide windows: the page makes room for the drawer, and the dock centers on the page, not the window */
+@media (min-width: 1100px) {
+  .workspace--open { margin-right: var(--drawer-w, 420px); }
+  .workspace--open .dock { left: calc(50% - var(--drawer-w, 420px) / 2); max-width: calc(100vw - var(--drawer-w, 420px) - 2 * var(--page-pad)); }
+}
+@media (max-width: 760px) {
+  .settings-drawer { top: 8px; right: 8px; bottom: 8px; max-width: calc(100vw - 16px); }
+}
+@keyframes drawer-enter { from { transform: translateX(calc(100% + 12px)); } to { transform: translateX(0); } }
+/* closing slides it back out the way it came (useDrawer keeps it shown for the 180 ms) */
+.settings-drawer.is-closing { animation: drawer-leave .18s ease-in forwards; pointer-events: none; }
+@keyframes drawer-leave { from { transform: translateX(0); } to { transform: translateX(calc(100% + 12px)); } }
+@media (prefers-reduced-motion: reduce) { .settings-drawer, .settings-drawer.is-closing { animation: none; } .settings-drawer.is-closing { visibility: hidden; } }

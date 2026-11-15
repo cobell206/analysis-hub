@@ -1,0 +1,162 @@
+From 5b95f6c0176976c56f8052a2ae4b7d04e2581271 Mon Sep 17 00:00:00 2001
+From: laptop-analysis <noreply@localhost>
+Date: Fri, 13 Nov 2026 17:20:50 +0000
+Subject: [PATCH] ENH: chtMultiRegionSimpleFoam: residualControl across all
+ regions (#3555)
+
+---
+ .../chtMultiRegionSimpleFoam.C                |   6 +
+ .../multiRegionResidualControl.H              | 114 ++++++++++++++++++
+ 2 files changed, 120 insertions(+)
+ create mode 100644 applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/multiRegionResidualControl.H
+
+diff --git a/applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/chtMultiRegionSimpleFoam.C b/applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/chtMultiRegionSimpleFoam.C
+index 4c558d43a5..4e8ab286f3 100644
+--- a/applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/chtMultiRegionSimpleFoam.C
++++ b/applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/chtMultiRegionSimpleFoam.C
+@@ -34,9 +34,13 @@ Description
+     Steady-state solver for buoyant, turbulent fluid flow and solid heat
+     conduction with conjugate heat transfer between solid and fluid regions.
+ 
++    Stops when every region meets the residualControl of its SIMPLE
++    dictionary, if any region gives one (multiRegionResidualControl.H).
++
+ \*---------------------------------------------------------------------------*/
+ 
+ #include "fvCFD.H"
++#include "solutionControl.H"
+ #include "rhoThermo.H"
+ #include "turbulentFluidThermoModel.H"
+ #include "fixedGradientFvPatchFields.H"
+@@ -158,6 +162,8 @@ int main(int argc, char *argv[])
+             }
+         }
+ 
++        #include "multiRegionResidualControl.H"
++
+         runTime.write();
+ 
+         runTime.printExecutionTime(Info);
+diff --git a/applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/multiRegionResidualControl.H b/applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/multiRegionResidualControl.H
+new file mode 100644
+index 0000000000..5341490115
+--- /dev/null
++++ b/applications/solvers/heatTransfer/chtMultiRegionFoam/chtMultiRegionSimpleFoam/multiRegionResidualControl.H
+@@ -0,0 +1,114 @@
++/*---------------------------------------------------------------------------*\
++  =========                 |
++  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
++   \\    /   O peration     |
++    \\  /    A nd           | www.openfoam.com
++     \\/     M anipulation  |
++-------------------------------------------------------------------------------
++    Copyright (C) 2026 CONTRIBUTOR-NAME (set before submitting)
++-------------------------------------------------------------------------------
++License
++    This file is part of OpenFOAM.
++
++    OpenFOAM is free software: you can redistribute it and/or modify it
++    under the terms of the GNU General Public License as published by
++    the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    OpenFOAM is distributed in the hope that it will be useful, but WITHOUT
++    ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++    FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
++    for more details.
++
++    You should have received a copy of the GNU General Public License
++    along with OpenFOAM.  If not, see <http://www.gnu.org/licenses/>.
++
++Description
++    Residual control across all regions of chtMultiRegionSimpleFoam.
++
++    Each region may give a residualControl sub-dictionary in its SIMPLE
++    dictionary, with the same syntax simpleFoam reads, e.g. in
++    system/<region>/fvSolution:
++
++        SIMPLE
++        {
++            residualControl
++            {
++                p_rgh   1e-5;
++                U       1e-5;
++                h       1e-6;
++            }
++        }
++
++    After every iteration, the first initial residual of each listed field
++    is compared with its tolerance (solutionControl::maxResidual, as
++    simpleControl does). When every listed field of every region is below
++    its tolerance, the case is written and the run ends. Regions without
++    residualControl are not checked; with none anywhere, the run continues
++    to endTime as before.
++
++\*---------------------------------------------------------------------------*/
++
++{
++    bool checked = false;
++    bool achieved = true;
++
++    auto checkRegion = [&](const fvMesh& regionMesh)
++    {
++        const dictionary* controlsPtr =
++            regionMesh.solutionDict().subDict("SIMPLE")
++           .findDict("residualControl");
++
++        if (!controlsPtr)
++        {
++            return;
++        }
++
++        const dictionary& solverDict =
++            regionMesh.data().solverPerformanceDict();
++
++        for (const entry& solverPerfDictEntry : solverDict)
++        {
++            scalar tolerance;
++            if
++            (
++                controlsPtr->readIfPresent
++                (
++                    solverPerfDictEntry.keyword(),
++                    tolerance
++                )
++            )
++            {
++                checked = true;
++
++                const scalar residual = solutionControl::maxResidual
++                (
++                    regionMesh,
++                    solverPerfDictEntry
++                ).first();
++
++                achieved = achieved && (residual < tolerance);
++            }
++        }
++    };
++
++    forAll(fluidRegions, i)
++    {
++        checkRegion(fluidRegions[i]);
++    }
++    forAll(solidRegions, i)
++    {
++        checkRegion(solidRegions[i]);
++    }
++
++    if (checked && achieved)
++    {
++        Info<< nl << "SIMPLE solution converged in all regions in "
++            << runTime.timeName() << " iterations" << nl << endl;
++
++        runTime.writeAndEnd();
++    }
++}
++
++
++// ************************************************************************* //
+-- 
+2.43.0
+

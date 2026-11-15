@@ -1,0 +1,28 @@
+# docker compose up -d --build   then open http://localhost:3100 (stop `npm run dev` first, or set PORT=…)
+# The MCP endpoint is http://127.0.0.1:3100/mcp, as .mcp.json has it.
+#
+# The CFD check runs OpenFOAM through the host's Docker: build its image and volume first (cfd/openfoam/README.md).
+# The Docker socket gives this container control of the host's Docker, so the app is published on this machine only;
+# group 0 lets the app's unprivileged user reach the socket (Docker Desktop makes it root:root, 660). Without the
+# socket mount everything but the CFD check still works.
+services:
+  app:
+    build: .
+    image: laptop-analysis
+    ports:
+      # this machine only: keep the "127.0.0.1:" while the Docker socket is mounted
+      - "127.0.0.1:${PORT:-3100}:3100"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - cfd-runs:/app/cfd/runs
+      - data:/data
+    group_add: ["0"]
+    restart: unless-stopped
+
+volumes:
+  # the SQLite file (server/db.js): saved designs, finished CFD checks and optimizations, proposals
+  data:
+    name: analysis-data
+  # the CFD check's cases (about 80 MB each; the last 5, CFD_KEEP): the solver's containers mount it by this name
+  cfd-runs:
+    name: analysis-cfd-runs

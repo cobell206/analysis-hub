@@ -1,0 +1,199 @@
+{
+ "pin-staggered-a2.5-Re100": {
+  "type": "pin-staggered",
+  "a": 2.5,
+  "Re": 100,
+  "seconds": 47,
+  "xi": 0.5785,
+  "Nu": 5.68,
+  "pins": [
+   5.709,
+   5.651
+  ],
+  "massflowError": -0.0000025,
+  "rmsP": -11
+ },
+ "pin-staggered-a3-Re100": {
+  "type": "pin-staggered",
+  "a": 3,
+  "Re": 100,
+  "seconds": 54,
+  "xi": 0.4542,
+  "Nu": 5.257,
+  "pins": [
+   5.267,
+   5.247
+  ],
+  "massflowError": -6.7e-7,
+  "rmsP": -11
+ },
+ "pin-staggered-a2.5-Re50": {
+  "type": "pin-staggered",
+  "a": 2.5,
+  "Re": 50,
+  "seconds": 28,
+  "xi": 0.7935,
+  "Nu": 4.756,
+  "pins": [
+   4.771,
+   4.741
+  ],
+  "massflowError": -0.00015,
+  "rmsP": -11
+ },
+ "pin-staggered-a2.5-Re150": {
+  "type": "pin-staggered",
+  "a": 2.5,
+  "Re": 150,
+  "seconds": 48,
+  "xi": 0.5311,
+  "Nu": 6.884,
+  "pins": [
+   6.898,
+   6.871
+  ],
+  "massflowError": 1e-7,
+  "rmsP": -11
+ },
+ "pin-staggered-a2.5-Re1000": {
+  "type": "pin-staggered",
+  "a": 2.5,
+  "Re": 1000,
+  "provisional": "time-accurate; SU2s mass-flow controller let the flow pulse ±34% about a mean 5% low (docs/pins.md)",
+  "seconds": 22656,
+  "xi": 0.318,
+  "Nu": 16.568,
+  "pins": [
+   16.713,
+   16.422
+  ],
+  "steps": 2500,
+  "snapshots": 100
+ },
+ "pin-staggered-a2.5-Re1000-unsteady": {
+  "type": "pin-staggered",
+  "a": 2.5,
+  "Re": 1129,
+  "unsteady": {
+   "dpCell": 5.5,
+   "steps": 4000,
+   "from": 1500,
+   "dt": 0.00005333333333333332
+  },
+  "seconds": 22874,
+  "xi": 0.2555,
+  "Nu": 16.908,
+  "pins": [
+   16.785,
+   17.031
+  ],
+  "massflowSd": 0.0733
+ },
+ "pin-inline-a2.5-Re100": {
+  "type": "pin-inline",
+  "a": 2.5,
+  "Re": 100,
+  "seconds": 97,
+  "xi": 0.2265,
+  "Nu": 2.77,
+  "pins": [
+   2.77
+  ],
+  "massflowError": 0.0089,
+  "rmsP": -5.6,
+  "provisional": "did not settle (rms[P] -5.6 after 4000 iterations): the flow likely unsteady"
+ },
+ "pin-inline-a2.5-Re50": {
+  "type": "pin-inline",
+  "a": 2.5,
+  "Re": 50,
+  "seconds": 11,
+  "xi": 0.3563,
+  "Nu": 2.642,
+  "pins": [
+   2.642
+  ],
+  "massflowError": 0.000063,
+  "rmsP": -11
+ },
+ "pin-inline-a2.5-Re150": {
+  "type": "pin-inline",
+  "a": 2.5,
+  "Re": 150,
+  "seconds": 130,
+  "xi": 0.3265,
+  "Nu": 3.496,
+  "pins": [
+   3.496
+  ],
+  "massflowError": 0.013,
+  "rmsP": -5.11,
+  "provisional": "did not settle (rms[P] -5.1 after 4000 iterations): the flow likely unsteady"
+ },
+ "pin-inline-a3-Re100": {
+  "type": "pin-inline",
+  "a": 3,
+  "Re": 100,
+  "seconds": 102,
+  "xi": 0.2388,
+  "Nu": 2.792,
+  "pins": [
+   2.792
+  ],
+  "massflowError": 0.017,
+  "rmsP": -5.26,
+  "provisional": "did not settle (rms[P] -5.3 after 4000 iterations): the flow likely unsteady"
+ },
+ "pin-inline-a2.5-Re20": {
+  "type": "pin-inline",
+  "a": 2.5,
+  "Re": 20,
+  "seconds": 9,
+  "xi": 0.8131,
+  "Nu": 2.605,
+  "pins": [
+   2.605
+  ],
+  "massflowError": 0.00043,
+  "rmsP": -11.01
+ },
+ "pin-inline-a2.5-Re30": {
+  "type": "pin-inline",
+  "a": 2.5,
+  "Re": 30,
+  "seconds": 10,
+  "xi": 0.5629,
+  "Nu": 2.62,
+  "pins": [
+   2.62
+  ],
+  "massflowError": -0.00021,
+  "rmsP": -11.02
+ },
+ "pin-inline-a2-Re50": {
+  "type": "pin-inline",
+  "a": 2,
+  "Re": 50,
+  "seconds": 12,
+  "xi": 0.5946,
+  "Nu": 3.083,
+  "pins": [
+   3.083
+  ],
+  "massflowError": -0.00017,
+  "rmsP": -11.02
+ },
+ "pin-inline-a3-Re50": {
+  "type": "pin-inline",
+  "a": 3,
+  "Re": 50,
+  "seconds": 17,
+  "xi": 0.2506,
+  "Nu": 2.391,
+  "pins": [
+   2.391
+  ],
+  "massflowError": 1.6e-8,
+  "rmsP": -11.02
+ }
+}

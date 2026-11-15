@@ -1,0 +1,116 @@
+/* The thermal page: the title row with the solve line, the stat row, the temperature field tile, the charts beside
+   it, the flow and trust tiles, the CFD check and its pictures, the fin type picker in Settings and the fin types
+   table. */
+
+/* ---- title row: the title, then what is solved and the solver's state ---- */
+.thermal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-10); margin-bottom: calc(var(--space-8) - var(--page-gap, 0px)); }
+.thermal-head .page__head { margin-bottom: 0; }
+.solve-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-7); font-size: var(--fs-ui); color: var(--ink-2); }
+.solve-line__what { color: var(--ink); font-weight: 500; }
+.solve-line__status { display: inline-flex; align-items: center; gap: var(--space-3); }
+.solve-line__status .status { margin: 0; }
+
+/* ---- the headline numbers: six across on a wide screen, three on a tablet ---- */
+.stat-row { margin-bottom: calc(var(--space-12) - var(--page-gap, 0px)); }
+.stat-tile { justify-content: space-between; }
+@container workspace (max-width: 1299px) { .stat-row > .span-2 { grid-column: span 4; } }
+@container workspace (max-width: 699px) { .stat-row > .span-2 { grid-column: span 6; } }
+
+/* ---- the temperature field ---- */
+.field-view { display: flex; flex-direction: column; gap: var(--space-6); flex: 1 1 auto; transition: opacity .15s; }
+.field-view.is-stale { opacity: .82; }
+/* the viewport keeps its proportions as the tile narrows (beside the open drawer, on a phone): cqi is the tile's width */
+.field-view .viewport { flex: 1 1 auto; height: clamp(320px, 62cqi, 600px); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--ink) 3%, transparent); }
+/* under it: the scale (and the section's cut) on the left, the view's controls together on the right */
+.field-view__foot { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-5) var(--space-10); }
+.field-view__cut { flex: 1 1 260px; max-width: 420px; }
+.field-view__controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-5); margin-left: auto; }
+.field-tile .tile__actions { flex-wrap: wrap; justify-content: flex-end; }
+/* the probes under it: a chip each with its number in its color, its temperature and where it is */
+.probe-list { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.probe-chip { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: var(--fs-small); color: var(--ink-2); }
+.probe-chip b { font: 600 var(--fs-ui) var(--body); color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.probe-chip .btn { border-color: transparent; background: transparent; border-radius: var(--radius-pill); }
+.probe-chip .btn:hover { background: var(--glass-fill); }
+.probe-tag { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border: 2.5px solid var(--probe); border-radius: 50%; background: var(--surface); font: 700 var(--fs-caption)/1 var(--body); color: var(--ink); }
+.probe-tag[data-n="1"] { --probe: var(--probe-1); }
+.probe-tag[data-n="2"] { --probe: var(--probe-2); }
+.probe-tag[data-n="3"] { --probe: var(--probe-3); }
+.probe-tag[data-n="4"] { --probe: var(--probe-4); }
+.probe-hint { margin: 0; font-size: var(--fs-small); color: var(--muted); }
+
+/* the charts beside the field share its height; under it (a tablet, or beside the open drawer) they sit side by side */
+.profile-stack > .tile { flex: 1 1 0; }
+@container workspace (min-width: 700px) and (max-width: 1099px) { .profile-stack { flex-direction: row; } }
+.read-at { grid-template-columns: minmax(0, 1fr); margin-top: auto; }
+
+/* the flow's regime line over its numbers, one to a row */
+.flow-regime { font-size: var(--fs-ui); color: var(--ink-2); }
+.flow-regime b { color: var(--ink); font-weight: 600; }
+.flow-tile .kv { grid-template-columns: minmax(0, 1fr); }
+
+/* how far to trust it: the numbers, then the flags */
+.trust { display: grid; gap: var(--space-6) var(--space-12); }
+@container (min-width: 900px) { .trust { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.trust .kv { grid-template-columns: minmax(0, 1fr); align-content: start; }
+.trust .kv dd { white-space: normal; text-align: right; }
+.trust__flags { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-4); }
+
+/* ---- Settings, Designs: the name and its button on one row, then the saved designs, one to a row ---- */
+.save-design { display: flex; gap: var(--space-4); }
+.save-design .ctl-wrap { flex: 1; min-width: 0; }
+.save-design__note { margin: 0; font-size: var(--fs-small); color: var(--muted); }
+.saved-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.saved-row { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-4) 0; border-top: 1px solid var(--line); }
+.saved-row:first-child { border-top: 0; padding-top: 0; }
+.saved-row__text { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; min-width: 0; }
+.saved-row__name { display: flex; align-items: center; gap: var(--space-4); font: 600 var(--fs-ui) var(--body); color: var(--ink); overflow-wrap: anywhere; }
+.saved-row__meta { font-size: var(--fs-small); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.saved-row__actions { display: flex; gap: var(--space-3); flex: none; }
+
+/* ---- the fin type picker (Settings, Heat sink) ---- */
+.fin-types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
+.fin-type {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-2) var(--space-3);
+  border: 1px solid var(--glass-border); border-radius: var(--radius-lg); background: var(--glass-fill);
+  font: 500 var(--fs-small)/1.2 var(--body); color: var(--ink-2); text-align: center; cursor: pointer;
+}
+.fin-type:hover { color: var(--ink); border-color: var(--ink-2); }
+.fin-type.is-on { color: var(--ink); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.fin-type:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.fin-type__icon { width: 100%; max-width: 64px; height: auto; }
+.fin-type__base { fill: color-mix(in srgb, var(--ink) 6%, transparent); stroke: var(--frame); stroke-width: 1; }
+.fin-type__fins { fill: var(--ink-2); }
+.fin-type.is-on .fin-type__fins { fill: var(--accent); }
+.fin-type__flow { display: none; }
+@media (max-width: 420px) { .fin-types { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.source-name { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-2); }
+.source-name .ctl-wrap { flex: 1; }
+
+/* ---- the fin types table: the name column takes the room the numbers leave; narrower than its columns need, it
+   scrolls sideways in its wrap ---- */
+.fin-compare__name { display: inline-flex; align-items: center; gap: var(--space-5); color: var(--ink); white-space: nowrap; }
+.fin-compare__name .fin-type__icon { width: 34px; flex: none; }
+.fin-compare__tag { display: inline-block; margin-right: var(--space-3); padding: 1px var(--space-3); border-radius: var(--radius-pill); background: var(--glass-fill); font: 500 var(--fs-caption) var(--body); color: var(--ink-2); }
+.fin-compare__name .fin-compare__tag { margin-right: 0; }
+#th-compare .table { min-width: 700px; }
+#th-compare .table thead th:first-child { width: 30%; }
+#th-compare tr.is-current > * { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+#th-compare .table--readout td .status { margin: 0 var(--space-2) 0 0; }
+
+/* the CFD check under the trust panel */
+.cfd-check { display: flex; flex-direction: column; gap: var(--space-5); padding-top: var(--space-6); border-top: 1px solid var(--line); }
+.cfd-check__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-6); }
+.cfd-check__head h4 { margin: 0; }
+.cfd-check__head .btn { margin-left: auto; }
+.cfd-check__progress { display: flex; align-items: center; gap: var(--space-4); font-size: var(--fs-ui); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.cfd-check .table-wrap { max-width: 640px; }
+/* the CFD check's pictures (CfdVisuals, DuctVisuals): drawings on the left, charts on the right; one column when narrow */
+.cfd-visuals { display: grid; grid-template-columns: minmax(260px, 5fr) minmax(0, 7fr); gap: var(--space-8); align-items: start; }
+.cfd-visuals--duct { grid-template-columns: minmax(0, 8fr) minmax(240px, 4fr); }
+.cfd-visuals__col { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.cfd-visuals--duct .cfd-visuals__col:first-child { gap: var(--space-6); }
+.cfd-visuals .heat-legend { flex: none; }
+.cfd-visuals .figure__read--2 { min-height: 2.6em; }
+@media (max-width: 900px) { .cfd-visuals, .cfd-visuals--duct { grid-template-columns: minmax(0, 1fr); } }

@@ -1,0 +1,44 @@
+/* ---- status, swatch, legend, text ---- */
+.status {
+  display: inline-grid; place-items: center; flex: none;
+  width: 16px; height: 16px; margin-right: var(--space-3); border-radius: 50%;
+  color: var(--on-status); vertical-align: -3px;
+}
+/* the mark fills most of its disc, drawn heavier than a button's icon so it reads at this size */
+.status svg { display: block; width: 76%; height: 76%; }
+.status svg path { stroke-width: 2.2; }
+.status--good { background: var(--good); }
+.status--warn { background: var(--warn); color: var(--on-warn); }
+.status--crit { background: var(--crit); }
+.status--sm { width: 14px; height: 14px; margin: 0 var(--space-3) 0 0; vertical-align: -2px; }
+
+.swatch { display: inline-block; flex: none; width: 10px; height: 3px; margin-right: var(--space-3); border-radius: var(--radius-xs); vertical-align: middle; }
+
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-7); font-size: var(--fs-ui); color: var(--ink-2); }
+.legend--sm { font-size: var(--fs-small); gap: var(--space-3) var(--space-6); }
+.legend__item { display: inline-flex; align-items: center; gap: var(--space-3); }
+.legend__line { display: inline-block; width: 18px; height: 2px; border-radius: 1px; }
+.legend__dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--ink-2); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--axis); }
+.legend__dash { display: inline-block; width: 18px; height: 0; border-top: 2px dashed var(--muted); }
+.legend__dots { display: inline-block; width: 18px; height: 0; border-top: 2px dotted var(--muted); }
+.legend__ring { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--ink-2); }
+.legend__arrow { position: relative; display: inline-block; width: 18px; height: 2px; background: var(--ink); }
+.legend__arrow::after { content: ""; position: absolute; right: -1px; top: -3px; border-left: 6px solid var(--ink); border-top: 4px solid transparent; border-bottom: 4px solid transparent; }
+
+.note { font-size: var(--fs-ui); color: var(--muted); }
+/* a line led by its status marker (StatusNote) */
+.status-note { display: flex; align-items: flex-start; gap: var(--space-4); margin: 0; font-size: var(--fs-ui); line-height: 1.45; color: var(--ink-2); }
+.status-note .status { flex: none; margin: 2px 0 0; }
+
+/* ---- stat tile content ---- */
+.stat { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.stat__label { display: flex; align-items: center; font-size: var(--fs-small); color: var(--ink-2); }
+.stat__value { display: flex; align-items: center; font: 600 var(--fs-stat)/1.1 var(--display); letter-spacing: .005em; font-variant-numeric: tabular-nums; }
+.stat__value .status { width: 18px; height: 18px; margin-right: var(--space-4); }
+.stat__sub { font-size: var(--fs-small); color: var(--muted); }
+
+/* ---- label / value list ---- */
+.kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 var(--space-9); margin: 0; font-size: var(--fs-ui); }
+.kv > div { display: flex; justify-content: space-between; gap: var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.kv dt { display: flex; align-items: center; color: var(--ink-2); }
+.kv dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }

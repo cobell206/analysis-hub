@@ -1,0 +1,152 @@
+// The design study handlers behind the MCP tools (server/mcp.js): each takes a design (the one on the user's screen,
+// the default, or an object), applies changes, runs the same solver the page runs (src/engine/thermal, on the thread
+// pool) and returns server/report.js's report.
+import { FIN_TYPES, FIN_DEFAULTS, FLUIDS, MATERIALS, LOADS } from '../src/lib/thermal/design.js';
+import { CHOICES, NUMBERS, SOURCE_NUMBERS, applyChanges, checkDesign, completeDesign } from '../src/lib/thermal/settings.js';
+import { METRICS, RUN_METRICS } from './report.js';
+import { poolSize, run } from './pool.js';
+import { OPTIMIZE, createOptimizer } from './optimize.js';
+
+const bad = (message) => Object.assign(new Error(message), { expose: true });
+
+export function studyHandlers(screen, cfd) {
+  const store = screen.store;
+  // 'current' (the user's screen), 'default', 'saved:<name>' (the user's library), or a design object (missing
+  // fields from the defaults)
+  const resolve = (spec = 'current') => {
+    if (spec === 'default') return completeDesign();
+    if (typeof spec === 'string' && spec.startsWith('saved:')) {
+      const s = store.designNamed(spec.slice(6).trim());
+      if (!s) throw bad(`No saved design named "${spec.slice(6).trim()}": list_designs has their names.`);
+      return completeDesign(s.design);
+    }
+    if (spec === 'current') {
+      const c = screen.current();
+      if (!c) throw bad('No Thermal page has sent its design yet: open http://localhost:3100, or pass design "default" or a design object.');
+      return completeDesign(c.design);
+    }
+    if (typeof spec === 'object') return completeDesign(spec);
+    throw bad('design: "current", "default", "saved:<name>" or a design object.');
+  };
+  const prepare = ({ design, changes, grid }) => {
+    let d = applyChanges(resolve(design), changes || []);
+    if (grid) d = { ...d, solver: { res: grid } };
+    return checkDesign(d);
+  };
+  const optimizer = createOptimizer(resolve, store);
+
+  return {
+    describe: () => ({
+      units: 'Lengths mm, temperatures °C, power W, pressure Pa (pump kPa), air flow CFM, liquid flow L/min.',
+      coordinates: 'x along the flow from the inlet edge, y across it, z up from the base underside (the sources sit at z = 0). The base fills z 0 to base.t, the fins base.t to base.t + fin.H. evaluate_design\'s extremes and probes give points in these, mm, at the centre of the solver\'s cell.',
+      settings: NUMBERS.map(([path, label, unit, min, max, int]) => ({ path, label, unit, min, max, ...(int ? { integer: true } : {}) })),
+      sourceSettings: SOURCE_NUMBERS.map(([key, label, unit, min, max]) => ({ path: `sources.<i>.${key}`, label, unit, min, max })),
+      choices: CHOICES,
+      finTypes: FIN_TYPES.map((t) => ({ value: t.value, label: t.label, about: t.hint, defaults: FIN_DEFAULTS[t.value] })),
+      materials: Object.entries(MATERIALS).map(([value, m]) => ({ value, ...m })),
+      fluids: Object.entries(FLUIDS).map(([value, f]) => ({ value, ...f })),
+      loads: LOADS.map((l) => l.value),
+      metrics: METRICS.map(([id, unit, better, meaning]) => ({ id, unit, better, meaning })),
+      // the transient run's numbers: evaluate_design's run block (with transient: true), and quantities to optimize
+      runMetrics: RUN_METRICS.map(([id, unit, better, meaning]) => ({ id, unit, better, meaning })),
+      solver: 'Reduced-order conjugate heat transfer (docs/thermal-solver.md): 3D conduction in the base and fins, the coolant marched along the flow, h and pressure drop from published correlations. Steady solves take 0.05–0.3 s; grid "coarse" is about 3× faster than "normal" and within ~1%.',
+      accuracy: 'Against a careful experiment: ±10% on thermal resistance for a ducted laminar plate sink, ±15–25% for pins, strips and open (bypassed) sinks, ±25% in transitional flow. Each result carries its own trust block: expected error, the spread between the model\'s alternatives, the closed-form check where it applies, and flags for any correlation out of range. Calibrated against OpenFOAM and checked on held-out cases (docs/calibration.md): laminar ducted plate fins within −3.3% to +1.2% of 35 conjugate CFD channels (air to a Pr 50 glycol), every independent reference within 1.7%.',
+      parallel: `Batches and sweeps run on ${poolSize()} solver threads.`,
+      // how to pose a problem to optimize_design and pareto_front (docs/optimization.md)
+      optimization: {
+        variables: `Up to ${OPTIMIZE.variables}, each { path, min?, max?, step? } for a number setting (bounds default to its limits above: narrow them to what can be built; a whole-number setting moves in ones; step puts a size on stock steps, without it the resolution is about 1/200 of the range), { path, values: [numbers] } for a list of allowed sizes, or { path, values? } for a choice (fin.type, material, coolant.fluid, …). A fin type other than the design's comes at its default sizes; the variables then set the sizes they name.`,
+        quantity: 'A metric id, a runMetrics id, a number setting\'s path, or arithmetic on them: + - * / ^, parentheses, min max abs sqrt exp log log10 pow. E.g. "Rth", "Rth * mass", "limit - run.peak", "fin.N * fin.t / base.W".',
+        transient: 'Naming a runMetrics id (run.peak, run.atTime, run.end.Tpeak, run.tau63, …) anywhere makes every solve also run the design\'s load from cold: a step (run.tau63 needs one), a pulse (load.tOn, load.idle) or a cycle (load.period, load.duty, load.idle); set load.kind and the rest in changes, or make them variables. A solve with its run takes 2–10× a steady one (0.1–0.6 s on the coarse grid, 0.4–3 s on normal), so the default time limit is 600 s and most runs return an id to poll. The result\'s transient field says how far to believe a transient temperature: the steady thermal-resistance band on its rise over the inlet at the most, a few percent when the peak comes well inside the time constant.',
+        paretoFront: 'pareto_front takes objective and against, each { minimize | maximize: quantity }: one against for a curve (points along it, default 5), a list of two for three objectives (points is then the levels of each of the second and third, default 4, up to 3 + levels² searches sharing their solves). Three objectives return front, dominated (with dominatedBy), ranges and a count of every solved design on the front.',
+        objective: '{ minimize: quantity } or { maximize: quantity }; or a weighted sum, { minimize: [{ quantity, weight, scale? }, …] }, each term divided by its value at the starting design (or its scale) so the weights compare like with like.',
+        constraints: '[{ quantity, max?, min? }, …]: limits on metrics (dp ≤ 30, margin ≥ 5, mass ≤ 150) or on settings alone (fin.N * fin.t ≤ 60), which are checked without a solve. A design the solver refuses (the fins touch, a source off the base) is simply not a candidate.',
+        robust: 'false (the default) holds each limit at the solver\'s own value and reports whether it also holds at the bad end of the expected error; true makes the search hold it there.',
+        run: `Searches on grid "coarse" and confirms the winner on "normal". budget is the most solves (default 150 per variable, at most ${OPTIMIZE.budget}); the time limit seconds defaults to ${OPTIMIZE.seconds} (${OPTIMIZE.secondsTransient} with a transient); ${OPTIMIZE.concurrency} solves at a time (concurrency, at most ${OPTIMIZE.maxConcurrency}), one run at a time, so a search leaves the machine cool: a two-variable problem takes a few seconds. The call waits up to wait seconds (default ${OPTIMIZE.wait}) and otherwise returns an id for check_optimization; cancel_optimization keeps the best so far.`,
+        method: 'A mixed-variable pattern search on the variables\' lattice: a space-filling sample, then polls around the best point guided by quadratics fitted through the points already solved, the frame halving to one lattice step, from up to 5 starts. It converges to a design no adjoining design beats; it does not prove a global optimum (a lattice smaller than the budget is solved at every point, which does).',
+        reading: 'best (values, changes to pass to evaluate_design or propose_design with the same design, metrics, trust), limits (value, slack, active, and whether each holds across the expected error), improvement (a gain inside the expected error is a tie), ties (other designs solved that are as good within the expected error), history and evaluations.',
+      },
+    }),
+
+    evaluate: async ({ design, changes, transient, grid, probes }) => run({ design: prepare({ design, changes, grid }), transient: !!transient, detail: true, probes }),
+
+    evaluateMany: async ({ designs, grid }) => {
+      if (!designs?.length) throw bad('designs: at least one.');
+      if (designs.length > 64) throw bad('At most 64 designs per call.');
+      const jobs = designs.map((x, i) => {
+        try { return run({ design: prepare({ design: x.design, changes: x.changes, grid: grid || x.grid }) }).then((r) => ({ i, label: x.label, ...r }), (e) => ({ i, label: x.label, error: e.message })); }
+        catch (e) { return Promise.resolve({ i, label: x.label, error: e.message }); }
+      });
+      return Promise.all(jobs);
+    },
+
+    sweep: async ({ design, changes, path, values, from, to, steps, grid }) => {
+      let vals = values;
+      if (!vals) {
+        if (![from, to].every(Number.isFinite)) throw bad('Give values, or from and to (and steps).');
+        const n = Math.max(2, Math.min(41, steps || 9));
+        vals = Array.from({ length: n }, (_, i) => +(from + ((to - from) * i) / (n - 1)).toPrecision(6));
+        if (NUMBERS.find((x) => x[0] === path)?.[5]) vals = [...new Set(vals.map(Math.round))];
+      }
+      if (vals.length > 41) throw bad('At most 41 values.');
+      const base = applyChanges(resolve(design), changes || []);
+      const rows = await Promise.all(vals.map(async (value) => {
+        try { const r = await run({ design: checkDesign({ ...applyChanges(base, [{ path, value }]), ...(grid ? { solver: { res: grid } } : {}) }) }); return { value, metrics: r.metrics, status: r.status, flags: r.trust.flags.length }; }
+        catch (e) { return { value, error: e.message }; }
+      }));
+      return { path, rows };
+    },
+
+    compareFinTypes: async ({ design, changes }) => {
+      const d = prepare({ design, changes });
+      const rows = await run({ kind: 'compare', design: d });
+      return rows.map((r) => (r.ok ? { type: r.type, Tpeak: +r.Tpeak.toPrecision(4), Rth: +r.Rth.toPrecision(4), dp: +r.dp.toPrecision(4), mass: Math.round(r.mass * 1000) } : { type: r.type, error: r.error }));
+    },
+
+    optimize: (a) => optimizer.start(a),
+    paretoFront: (a) => optimizer.tradeOff(a),
+    optimizationStatus: (a) => optimizer.check(a),
+    cancelOptimization: (a) => optimizer.cancel(a),
+
+    // the user's library: names, when saved, and the metrics as solved then (the design itself: "saved:<name>")
+    designs: () => store.designs().map((s) => ({ name: s.name, savedAt: s.savedAt, note: s.note || undefined, metrics: s.metrics || undefined, design: `saved:${s.name}` })),
+
+    current: () => {
+      const c = screen.current();
+      if (!c) throw bad('No Thermal page has sent its design yet: open http://localhost:3100.');
+      return { design: completeDesign(c.design), sentAt: c.at, pagesOpen: screen.pagesOpen() };
+    },
+
+    propose: async ({ name, note, design, changes }) => {
+      const d = prepare({ design, changes });
+      const r = await run({ design: d });
+      if (!screen.pagesOpen()) throw bad('No Thermal page is open to show it on: ask the user to open http://localhost:3100.');
+      const p = screen.propose({ name, note, design: d, changes: changes || [], metrics: r.metrics, status: r.status });
+      return { id: p.id, status: p.status, metrics: r.metrics, shownOn: `${screen.pagesOpen()} open page(s)` };
+    },
+
+    cfdCheck: ({ design, changes, mesh }) => {
+      if (!cfd) throw bad('CFD is not available on this server.');
+      return cfd.submit(applyChanges(resolve(design), changes || []), mesh);
+    },
+    cfdStatus: ({ id }) => {
+      if (!cfd) throw bad('CFD is not available on this server.');
+      const j = cfd.get(id);
+      const r = j.result, c = r?.cfd, num = (v, n) => (Number.isFinite(v) ? +v.toFixed(n) : null);
+      // the channel check's (temperatures, laminar CHT) or an open sink's (the flow in its duct, k-ω SST)
+      return { ...j, design: undefined, result: r && {
+        kind: r.kind || 'channel',
+        rows: r.rows.map((x) => ({ label: x.label, unit: x.unit, tier1: num(x.tier1, 4), cfd: num(x.cfd, 4), diffPct: num(x.diff * 100, 1) })),
+        cfd: r.kind === 'duct'
+          ? { cells: c.cells, minutes: num(c.minutes, 2), iterations: c.iterations, converged: c.converged, continuity: num(c.continuity, 5), drift: num(c.drift, 5) }
+          : { cells: c.cells, minutes: num(c.minutes, 2), energyBalance: num(c.balance, 4), drift: c.drift },
+        tier1: r.kind === 'duct' ? { ms: r.tier1.ms } : { ms: r.tier1.ms, Re: r.tier1.Re, regime: r.tier1.regime },
+      } };
+    },
+
+    checkProposal: ({ id }) => {
+      const p = screen.proposal(id);
+      if (!p) throw bad('No such proposal.');
+      return { id: p.id, name: p.name, status: p.status, answeredAt: p.answeredAt || null };
+    },
+  };
+}

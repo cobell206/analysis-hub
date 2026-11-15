@@ -1,0 +1,10 @@
+/* ---- a titled figure in a tile (components/ui/Figure): the caption row, then the drawing or chart ---- */
+.figure { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.figure__caption { display: flex; align-items: center; gap: var(--space-3); min-height: 30px; }
+.figure__caption h4 { margin: 0; }
+.figure__actions { display: flex; align-items: center; gap: var(--space-4); margin-left: auto; }
+/* a 2D drawing to point at: full width on a faint ground of its own */
+.figure__canvas { display: block; width: 100%; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--ink) 3%, transparent); cursor: crosshair; touch-action: none; }
+/* what the pointer reads off the drawing, under it */
+.figure__read { margin: 0; min-height: 1.4em; font-size: var(--fs-small); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.figure__read b { color: var(--ink); font-weight: 600; }

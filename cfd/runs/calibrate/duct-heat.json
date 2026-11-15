@@ -1,0 +1,242 @@
+{
+ "Butter 46x53@2": {
+  "point": "Butter 46x53@2",
+  "cells": 140112,
+  "iterations": 1000,
+  "seconds": 439,
+  "cfd": {
+   "G": 2.3845,
+   "drift200": -0.00126,
+   "share": 1,
+   "dpMixed": 8.618
+  }
+ },
+ "Butter 46x91@2": {
+  "point": "Butter 46x91@2",
+  "cells": 220632,
+  "iterations": 1000,
+  "seconds": 686,
+  "cfd": {
+   "G": 2.0771,
+   "drift200": 0.00354,
+   "share": 0.3938,
+   "dpMixed": 2.747
+  }
+ },
+ "Butter 148x53@2": {
+  "point": "Butter 148x53@2",
+  "cells": 223888,
+  "iterations": 1000,
+  "seconds": 675,
+  "cfd": {
+   "G": 1.8495,
+   "drift200": 0.000216,
+   "share": 0.1539,
+   "dpMixed": 1.026
+  }
+ },
+ "Butter 59x53@2": {
+  "point": "Butter 59x53@2",
+  "cells": 149968,
+  "iterations": 1000,
+  "seconds": 439,
+  "cfd": {
+   "G": 2.2997,
+   "drift200": 0.00254,
+   "share": 0.6242,
+   "dpMixed": 4.983
+  }
+ },
+ "Butter 97x78@2": {
+  "point": "Butter 97x78@2",
+  "cells": 250640,
+  "iterations": 1000,
+  "seconds": 722,
+  "cfd": {
+   "G": 1.9709,
+   "drift200": 0.000745,
+   "share": 0.1624,
+   "dpMixed": 1.045
+  }
+ },
+ "Butter 198x53@2": {
+  "point": "Butter 198x53@2",
+  "cells": 265776,
+  "iterations": 1000,
+  "seconds": 740,
+  "cfd": {
+   "G": 1.8145,
+   "drift200": -0.000263,
+   "share": 0.1106,
+   "dpMixed": 0.732
+  }
+ },
+ "Butter 46x155@2": {
+  "point": "Butter 46x155@2",
+  "cells": 360200,
+  "iterations": 1000,
+  "seconds": 543,
+  "cfd": {
+   "G": 1.9804,
+   "drift200": 0.00359,
+   "share": 0.2043,
+   "dpMixed": 1.338
+  }
+ },
+ "Butter 46x53@1": {
+  "point": "Butter 46x53@1",
+  "cells": 140112,
+  "iterations": 1000,
+  "seconds": 171,
+  "cfd": {
+   "G": 1.7491,
+   "drift200": -5.09e-8,
+   "share": 1,
+   "dpMixed": 3.437
+  }
+ },
+ "Butter 46x53@3": {
+  "point": "Butter 46x53@3",
+  "cells": 140112,
+  "iterations": 1000,
+  "seconds": 160,
+  "cfd": {
+   "G": 2.8709,
+   "drift200": 0.0000376,
+   "share": 0.9999,
+   "dpMixed": 15.459
+  }
+ },
+ "Butter 46x155@1": {
+  "point": "Butter 46x155@1",
+  "cells": 360200,
+  "iterations": 3000,
+  "seconds": 3609,
+  "cfd": {
+   "G": 1.3186,
+   "drift200": 0.000172,
+   "share": 0.1729,
+   "dpMixed": 0.486
+  }
+ },
+ "Butter 46x155@3": {
+  "point": "Butter 46x155@3",
+  "cells": 360200,
+  "iterations": 1000,
+  "seconds": 415,
+  "cfd": {
+   "G": 2.4048,
+   "drift200": 0.000695,
+   "share": 0.2173,
+   "dpMixed": 2.49
+  }
+ },
+ "Butter 97x78@3": {
+  "point": "Butter 97x78@3",
+  "cells": 250640,
+  "iterations": 1000,
+  "seconds": 722,
+  "cfd": {
+   "G": 2.4287,
+   "drift200": 0.000105,
+   "share": 0.1758,
+   "dpMixed": 1.951
+  }
+ },
+ "Hossain 108x54@2": {
+  "point": "Hossain 108x54@2",
+  "cells": 372288,
+  "iterations": 1500,
+  "seconds": 1500,
+  "cfd": {
+   "G": 7.7091,
+   "drift200": 0.0000604,
+   "share": 0.8337,
+   "dpMixed": 8.554
+  }
+ },
+ "Hossain 178x89@2": {
+  "point": "Hossain 178x89@2",
+  "cells": 587272,
+  "iterations": 3000,
+  "seconds": 5123,
+  "cfd": {
+   "G": 5.7324,
+   "drift200": 0.00134,
+   "share": 0.1546,
+   "dpMixed": 1.323
+  }
+ },
+ "Butter 97x78@1": {
+  "point": "Butter 97x78@1",
+  "cells": 250640,
+  "iterations": 3000,
+  "seconds": 2229,
+  "cfd": {
+   "G": 1.2334,
+   "drift200": -3.1e-7,
+   "share": 0.1312,
+   "dpMixed": 0.368
+  }
+ },
+ "Butter 198x53@1": {
+  "point": "Butter 198x53@1",
+  "cells": 265776,
+  "iterations": 3000,
+  "seconds": 2224,
+  "cfd": {
+   "G": 1.0586,
+   "drift200": 0.000909,
+   "share": 0.0906,
+   "dpMixed": 0.256
+  }
+ },
+ "Butter 148x53@1": {
+  "point": "Butter 148x53@1",
+  "cells": 223888,
+  "iterations": 3000,
+  "seconds": 1963,
+  "cfd": {
+   "G": 1.1201,
+   "drift200": 0.00104,
+   "share": 0.1256,
+   "dpMixed": 0.358
+  }
+ },
+ "Butter 46x91@1": {
+  "point": "Butter 46x91@1",
+  "cells": 220632,
+  "iterations": 3000,
+  "seconds": 1645,
+  "cfd": {
+   "G": 1.4399,
+   "drift200": -1.96e-7,
+   "share": 0.3553,
+   "dpMixed": 1.043
+  }
+ },
+ "Hossain 108x54@1": {
+  "point": "Hossain 108x54@1",
+  "cells": 372288,
+  "iterations": 3000,
+  "seconds": 1240,
+  "cfd": {
+   "G": 5.1896,
+   "drift200": 0,
+   "share": 0.822,
+   "dpMixed": 3.761
+  }
+ },
+ "Hossain 178x89@1": {
+  "point": "Hossain 178x89@1",
+  "cells": 587272,
+  "iterations": 7000,
+  "seconds": 3645,
+  "cfd": {
+   "G": 3.0274,
+   "drift200": 0.0000126,
+   "share": 0.112,
+   "dpMixed": 0.475
+  }
+ }
+}
