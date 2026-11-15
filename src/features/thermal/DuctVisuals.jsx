@@ -9,24 +9,24 @@ import { fmt } from '../../lib/format.js';
 import { SPEED_GRADIENT } from '../../lib/heat.js';
 import { HeatLegend } from '../../components/charts/HeatLegend.jsx';
 
-function View({ v, view, label, onRead, at }) {
+function View({ v, view, label, onRead, at, axis }) {
   const C = usePalette(), picker = useRef(null);
-  const ref = useCanvas((cv) => { picker.current = drawDuctView(cv, { v, view, C, uMax: v.uMax, at: at?.view === view ? at : null }); }, [v, view, C, at]);
+  const ref = useCanvas((cv) => { picker.current = drawDuctView(cv, { v, view, C, uMax: v.uMax, at: at?.view === view ? at : null, axis }); }, [v, view, C, at, axis]);
   const onMove = (e) => { const r = e.currentTarget.getBoundingClientRect(), p = picker.current?.(e.clientX - r.left, e.clientY - r.top); onRead(p ? { ...p, view } : null); };
   return <canvas ref={ref} className="figure__canvas" role="img" aria-label={label} onPointerMove={onMove} onPointerLeave={() => onRead(null)} />;
 }
 
 export function DuctVisuals({ v }) {
-  const [at, setAt] = useState(null);
+  const [at, setAt] = useState(null), g = v.geo;
   const where = (p) => (p.view === 'side' ? `${fmt(p.h, 0)} mm above the floor` : `${fmt(Math.abs(p.h), 0)} mm from the centreline`);
   return (
     <div className="cfd-visuals cfd-visuals--duct">
       <div className="cfd-visuals__col">
-        <Figure title="The air from the side" hintLabel="the flow from the side" hint="A vertical plane through one channel at true scale, flow left to right; color is air speed.">
+        <Figure title="The air from the side" hintLabel="the flow from the side" hint={`A vertical plane through the channel ${fmt(g.yPlane, 1)} mm from the centreline, the flow left to right; the fins stand either side of it. Color is the air's speed.`}>
           <View v={v} view="side" label="The air's speed and streamlines from the side" onRead={setAt} at={at} />
         </Figure>
-        <Figure title="The air from above" hintLabel="the flow from above" hint="A plane at the fins' mid-height across the whole duct. The CFD solved one half; the other is its mirror.">
-          <View v={v} view="top" label="The air's speed and streamlines from above" onRead={setAt} at={at} />
+        <Figure title="The air from above" hintLabel="the flow from above" hint={`A plane ${fmt(g.zPlane, 0)} mm above the floor, the fins' mid-height, across the whole duct. The CFD solved one half; the other is its mirror.`}>
+          <View v={v} view="top" label="The air's speed and streamlines from above" onRead={setAt} at={at} axis />
         </Figure>
       </div>
       <div className="cfd-visuals__col cfd-visuals__aside">

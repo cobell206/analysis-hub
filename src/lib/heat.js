@@ -39,11 +39,13 @@ export const heatCss = (T, lo, hi) => CSS[heatIndex(T, lo, hi)];
 // The ramp as a CSS gradient, for the legend.
 export const HEAT_GRADIENT = gradient(HEAT_STOPS);
 
-// The flow speed colormap: one hue (blue), dark and still to pale and fast, OKLab lightness rising monotonically, so
-// it can't be read as a temperature. For the CFD's velocity fields.
-export const SPEED_STOPS = ['#0c2140', '#123a66', '#1a5a8c', '#2a7fb0', '#4ea4cc', '#88c8e2', '#cdeaf4'];
-const SPEED_CSS = makeLut(SPEED_STOPS).map(([r, g, b]) => `rgb(${r},${g},${b})`);
+// The flow speed colormap: slate blue (still) through teal to a pale green (fast), OKLab lightness rising
+// monotonically from 0.39 to 0.86 so both ends stand off a dark and a light page, and the hues (253° to 128°) stay
+// clear of the temperature ramp's indigo, red and yellow. For the CFD's velocity fields.
+export const SPEED_STOPS = ['#24476e', '#1f6390', '#1a80a8', '#1e9db3', '#3cb7ac', '#78cc98', '#bbe08c'];
+const SPEED_LUT = makeLut(SPEED_STOPS), SPEED_CSS = SPEED_LUT.map(([r, g, b]) => `rgb(${r},${g},${b})`);
 export const speedCss = (v, lo, hi) => SPEED_CSS[heatIndex(v, lo, hi)];
+export const speedRgb = (v, lo, hi) => SPEED_LUT[heatIndex(v, lo, hi)];
 export const SPEED_GRADIENT = gradient(SPEED_STOPS);
 // A shaded color: rgb times a light factor (0..1.2), for the 3D view's faces.
 export const shade = ([r, g, b], f) => `rgb(${Math.min(255, r * f) | 0},${Math.min(255, g * f) | 0},${Math.min(255, b * f) | 0})`;

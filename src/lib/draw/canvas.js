@@ -3,13 +3,14 @@
 // A canvas font from the type tokens the palette carries (hooks/useTheme): size 'small' (labels) or 'caption'.
 export const font = (C, size = 'small', weight = 400) => `${weight} ${C.fs[size]}px ${C.family}`;
 
-// Sizes the canvas to its CSS width and a height of width × ratio (taller on narrow screens). A canvas the stylesheet
-// positions absolutely (in a .viewport--fill box, wide screens) takes the box's height instead, so the tile sets it.
-export function fitCanvas(cv, ratio, mobileRatio) {
+// Sizes the canvas to its CSS width and a height of width × ratio (taller on narrow screens), or exactly height when
+// given (a drawing at a set scale). A canvas the stylesheet positions absolutely (in a .viewport--fill box, wide
+// screens) takes the box's height instead, so the tile sets it.
+export function fitCanvas(cv, ratio, mobileRatio, height) {
   const w = cv.clientWidth || cv.parentElement.clientWidth;
   const r = w < 520 ? Math.max(ratio, mobileRatio || ratio) : ratio;
   const fill = getComputedStyle(cv).position === 'absolute' && cv.clientHeight > 0;
-  const h = fill ? cv.clientHeight : Math.max(180, Math.min(460, Math.round(w * r)));
+  const h = fill ? cv.clientHeight : height ? Math.round(height) : Math.max(180, Math.min(460, Math.round(w * r)));
   const dpr = window.devicePixelRatio || 1;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
