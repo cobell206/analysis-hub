@@ -22,15 +22,15 @@ export function DuctVisuals({ v }) {
   return (
     <div className="cfd-visuals cfd-visuals--duct">
       <div className="cfd-visuals__col">
-        <Figure title="The air from the side" hintLabel="the flow from the side" hint={`A vertical plane through the channel ${fmt(g.yPlane, 1)} mm from the centreline, the flow left to right; the fins stand either side of it. Color is the air's speed.`}>
+        <Figure title={`Velocity magnitude, side plane y = ${fmt(g.yPlane, 1)} mm`} hintLabel="the side plane" hint={`A vertical plane through the channel ${fmt(g.yPlane, 1)} mm from the centreline, the flow left to right; the fins stand either side of it. Color is the air's speed.`}>
           <View v={v} view="side" label="The air's speed and streamlines from the side" onRead={setAt} at={at} />
         </Figure>
-        <Figure title="The air from above" hintLabel="the flow from above" hint={`A plane ${fmt(g.zPlane, 0)} mm above the floor, the fins' mid-height, across the whole duct. The CFD solved one half; the other is its mirror.`}>
+        <Figure title={`Velocity magnitude, mid-height plane z = ${fmt(g.zPlane, 0)} mm`} hintLabel="the mid-height plane" hint={`A plane ${fmt(g.zPlane, 0)} mm above the floor, the fins' mid-height, across the whole duct. The CFD solved one half; the other is its mirror.`}>
           <View v={v} view="top" label="The air's speed and streamlines from above" onRead={setAt} at={at} axis />
         </Figure>
       </div>
       <div className="cfd-visuals__col cfd-visuals__aside">
-        <HeatLegend lo={0} hi={v.uMax} mark={at?.speed} label="Speed, m/s" gradient={SPEED_GRADIENT} />
+        <HeatLegend lo={0} hi={v.uMax} mark={at?.speed} label="Velocity magnitude, m/s" gradient={SPEED_GRADIENT} />
         <p className="figure__read" aria-live="polite">
           {at && Number.isFinite(at.speed) ? <><b>{fmt(at.speed, 2)} m/s</b><br />{fmt(Math.abs(at.x), 0)} mm {at.x < 0 ? 'before the sink' : 'from the sink\'s front'}<br />{where(at)}</> : at ? 'A fin' : <>Inlet <b>{fmt(v.V, 2)} m/s</b></>}
         </p>

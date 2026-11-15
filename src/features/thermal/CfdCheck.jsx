@@ -68,20 +68,20 @@ export function CfdSection() {
   const { r, duct, current } = useCheck();
   if (!current) return null;
   return (
-    <Section id="th-cfd" title="CFD check" hint={HINT}>
+    <Section id="th-cfd" title="CFD validation" hint={HINT}>
       <Bento>
         <Stack span={12} spanXl={r.visual ? 4 : 12} className="cfd-col">
           <Tile className="cfd-check">
-            <Note>{duct ? 'OpenFOAM solved the air around this sink in its duct. Flow only, no heat.' : 'OpenFOAM solved one channel of this sink, heated evenly over its base.'}</Note>
+            <Note>{duct ? 'OpenFOAM simpleFoam · k-ω SST · whole sink in its duct · flow only' : 'OpenFOAM chtMultiRegionSimpleFoam · laminar · one channel · uniform base heat flux'}</Note>
             <Table variant={['readout', 'numeric']} aria-label="The solver against CFD">
-              <thead><tr><th scope="col">{duct ? 'The flow' : 'Rise above the inlet'}</th><th scope="col">Solver</th><th scope="col">CFD</th><th scope="col">Difference</th></tr></thead>
+              <thead><tr><th scope="col">{duct ? 'Quantity' : 'Rise above inlet'}</th><th scope="col">Solver</th><th scope="col">CFD</th><th scope="col">Difference</th></tr></thead>
               <tbody>{r.rows.map((x) => (
                 <tr key={x.label}><th scope="row">{x.label.replace(' rise', '')}, {x.unit}</th><td>{fmt(x.tier1, x.dec ?? 2)}</td><td>{fmt(x.cfd, x.dec ?? 2)}</td><td>{fmt(x.diff * 100, 1, true)}%</td></tr>
               ))}</tbody>
             </Table>
             {duct
-              ? <Note>{cells(r.cfd.cells)} cells · k-ω SST · {r.cfd.iterations} iterations{r.cfd.converged ? '' : ' (not converged)'} · {fmt(r.cfd.minutes * 60, 0)} s</Note>
-              : <Note>{cells(r.cfd.cells)} cells · laminar · {fmt(r.cfd.minutes * 60, 0)} s · energy balance {fmt(r.cfd.balance * 100, 2, true)}%</Note>}
+              ? <Note>{cells(r.cfd.cells)} cells · {r.cfd.iterations} iterations{r.cfd.converged ? '' : ' (not converged)'} · {fmt(r.cfd.minutes * 60, 0)} s</Note>
+              : <Note>{cells(r.cfd.cells)} cells · {fmt(r.cfd.minutes * 60, 0)} s · energy balance {fmt(r.cfd.balance * 100, 2, true)}%</Note>}
             {!r.visual && <Note>No pictures for this run.{r.visualError ? ` ${r.visualError}` : ''}</Note>}
           </Tile>
         </Stack>

@@ -18,19 +18,19 @@ export function FlowSection({ result, design }) {
   if (hy.supply) series.push({ name: liquid ? 'Pump' : 'Fan', color: C['ink-2'], dash: true, pts: hy.supply.map(([Q, dp]) => [q(Q), p(dp)]) });
   // the operating point carries its own label, so the legend names only the curves
   const plot = { dec: unit === 'kPa' ? 2 : 1, sfx: ` ${unit}`, yUnit: unit, zero: true, series, marks: [{ x: q(hy.op.Q), y: p(hy.op.dp), color: C.accent, label: 'Operating point' }] };
-  const legend = [{ kind: 'line', color: C['t-fluid'], label: design.coolant.duct === 'open' && !liquid ? 'Sink, with the bypass' : 'Sink' }];
-  if (hy.supply) legend.push({ kind: 'dash', color: C['ink-2'], label: liquid ? 'Pump' : 'Fan' });
+  const legend = [{ kind: 'line', color: C['t-fluid'], label: design.coolant.duct === 'open' && !liquid ? 'Sink curve (incl. bypass)' : 'Sink curve' }];
+  if (hy.supply) legend.push({ kind: 'dash', color: C['ink-2'], label: liquid ? 'Pump curve' : 'Fan curve' });
   const parts = s.dpParts || {};
   return (
-    <Section id="th-flow" title="Flow" hint={`The sink runs where its pressure drop meets the ${liquid ? 'pump' : 'fan'} curve. With a set velocity or flow, the point sits on the sink's own curve.`}>
+    <Section id="th-flow" title="Hydraulics" hint={`Operating point: where the sink curve meets the ${liquid ? 'pump' : 'fan'} curve; with a set velocity or flow, a point on the sink curve.`}>
       <Bento>
-        <Tile span={6} title="Pressure drop against flow">
+        <Tile span={6} title="Pressure drop vs. volume flow">
           <Legend small items={legend} />
-          <Chart plot={plot} label="Pressure drop against flow" xLabel="Flow" xUnit={flowUnit(liquid)} height={160} />
+          <Chart plot={plot} label="Pressure drop vs. volume flow" xLabel="Volume flow" xUnit={flowUnit(liquid)} height={160} />
         </Tile>
         <Tile span={6} className="flow-numbers">
           <div>
-            <h4>Heat transfer<InfoTip label="Heat transfer">{`h from ${s.corr}, the mean over the wetted area. Spreading and interface are the temperature rises between the hottest source and the base.`}</InfoTip></h4>
+            <h4>Convection<InfoTip label="Convection">{`h from ${s.corr}, the mean over the wetted area. Spreading and interface are the temperature rises between the hottest source and the base.`}</InfoTip></h4>
             <p className="flow-regime"><b>{s.regime}</b> · Re {fmt(s.Re, 0)}</p>
             <KeyValues items={[
               ['Mean h', `${fmt(s.h, 0)} W/m²·K`],
@@ -39,7 +39,7 @@ export function FlowSection({ result, design }) {
             ]} />
           </div>
           <div>
-            <h4>Pressure drop</h4>
+            <h4>Pressure drop breakdown</h4>
             <KeyValues items={[
               [s.dpCoreLabel || 'Through the fins', dpText(parts.core ?? NaN, s.dp)],
               ['Entry and exit', dpText(parts.minor ?? NaN, s.dp)],

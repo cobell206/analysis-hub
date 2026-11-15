@@ -37,9 +37,9 @@ export function CfdVisuals({ v }) {
   const onMove = (e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(picker.current?.(e.clientX - r.left, e.clientY - r.top) ?? null); };
 
   const keys = [
-    { kind: 'line', color: C['t-fluid'], label: 'Coolant' },
+    { kind: 'line', color: C['t-fluid'], label: 'Coolant bulk' },
     { kind: 'line', color: C['t-fin'], label: 'Fin tip' },
-    { kind: 'line', color: C['t-base'], label: 'Base, mean' },
+    { kind: 'line', color: C['t-base'], label: 'Base mean' },
   ];
   const style = [{ kind: 'line', color: C['ink-2'], label: 'Solver' }, { kind: 'dash', color: C['ink-2'], label: 'CFD' }];
   const along = useMemo(() => ({
@@ -58,14 +58,14 @@ export function CfdVisuals({ v }) {
     series: [
       { name: 'Fin, solver', color: C['t-fin'], pts: v.up.solver.fin },
       { name: 'Fin, CFD', color: C['t-fin'], dash: true, pts: v.up.cfd.fin },
-      { name: 'Coolant across the gap, CFD', color: C['t-fluid'], dash: true, pts: v.up.cfd.cool },
+      { name: 'Coolant gap mean, CFD', color: C['t-fluid'], dash: true, pts: v.up.cfd.cool },
     ],
     refs: [{ y: v.up.solver.cool, color: C['t-fluid'], label: 'Solver coolant, bulk', end: true }],
   }), [v, C]);
 
   return (
     <div className="cfd-visuals">
-      <Figure title="Across one channel" hintLabel="the channel section"
+      <Figure title={`Channel cross-section, x = ${fmt(s.x, 0)} mm`} hintLabel="the channel section"
         actions={v.flow && <Segmented label="Color by" value={mode} onChange={(k) => { setMode(k); setAt(null); }} options={[{ value: 'T', label: 'Temperature' }, { value: 'U', label: 'Flow speed' }]} />}
         hint="Looking downstream, the solver on the left and the CFD on the right, on one scale. The solver holds one bulk coolant value per cut; the CFD resolves the gap.">
         <canvas ref={ref} className="figure__canvas" role="img" aria-label={`Channel section at ${fmt(s.x, 0)} mm from the inlet: the solver beside the CFD`} onPointerMove={onMove} onPointerLeave={() => setAt(null)} />
@@ -76,13 +76,13 @@ export function CfdVisuals({ v }) {
         <RangeField label="Cut at" min={0} max={v.sections.length - 1} step={1} value={n} onChange={(k) => setN(+k)} output={`${fmt(s.x, 0)} mm from the inlet`} color="var(--accent)" />
       </Figure>
       <div className="cfd-visuals__col">
-        <Figure title="Along the flow" hintLabel="the temperatures along the flow" hint="Solid lines are the solver, dashed the CFD. Drag along the chart to move the section's cut.">
+        <Figure title="Axial temperature profile" hintLabel="the axial temperature profile" hint="Solid lines are the solver, dashed the CFD. Drag along the chart to move the section's cut.">
           <Legend small items={[...keys, ...style]} />
-          <Chart plot={along} label="Temperatures along the flow, the solver against the CFD" xLabel="From the inlet" xUnit="mm" height={170} cursorX={s.x} onScrub={(x) => setN(nearest(v.sections, x))} />
+          <Chart plot={along} label="Axial temperature profile, the solver against the CFD" xLabel="x from inlet" xUnit="mm" height={170} cursorX={s.x} onScrub={(x) => setN(nearest(v.sections, x))} />
         </Figure>
-        <Figure title={`Up the fin, ${fmt(v.up.x, 0)} mm from the inlet`} hintLabel="the fin's temperature up its height" hint="Root (0) to tip. The CFD's coolant is averaged across the gap at each height; the solver's is one bulk value.">
+        <Figure title={`Fin temperature profile, x = ${fmt(v.up.x, 0)} mm`} hintLabel="the fin temperature profile" hint="Root (0) to tip. The CFD's coolant is averaged across the gap at each height; the solver's is one bulk value.">
           <Legend small items={[{ kind: 'line', color: C['t-fin'], label: 'Fin' }, { kind: 'line', color: C['t-fluid'], label: 'Coolant' }, ...style]} />
-          <Chart plot={up} label="Temperature up the fin, the solver against the CFD" xLabel="Height above the base" xUnit="mm" height={150} />
+          <Chart plot={up} label="Fin temperature profile, the solver against the CFD" xLabel="z above base" xUnit="mm" height={150} />
         </Figure>
       </div>
     </div>

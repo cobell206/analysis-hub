@@ -18,7 +18,7 @@ import { ResultStats } from './ResultStats.jsx';
 import { Sensitivity } from './Sensitivity.jsx';
 import { ThermalDock, WarmUp } from './WarmUp.jsx';
 
-export const SECTIONS = [['th-field', 'Temperature'], ['th-warmup', 'Warm-up'], ['th-flow', 'Flow'], ['th-sensitivity', 'Sensitivity'], ['th-cfd', 'CFD check']];
+export const SECTIONS = [['th-field', 'Temperature field'], ['th-warmup', 'Transient'], ['th-flow', 'Hydraulics'], ['th-sensitivity', 'Sensitivity'], ['th-cfd', 'CFD validation']];
 
 // The section links, in the navbar: the one way to move around the page. Warm-up is there while there is a run, the
 // CFD check while its results are for the design on screen.
@@ -40,7 +40,7 @@ const FIELD_HINT = 'Every view shares one temperature scale. In 3D, drag to orbi
 function Temperature({ result, stale }) {
   const wide = useWide();
   return (
-    <Section id="th-field" title="Temperature" hint={FIELD_HINT} className={stale ? 'is-stale' : undefined}>
+    <Section id="th-field" title="Temperature field" hint={FIELD_HINT} className={stale ? 'is-stale' : undefined}>
       <Bento>
         {wide ? <>
           <FieldView result={result} stale={stale} only="3d" />
