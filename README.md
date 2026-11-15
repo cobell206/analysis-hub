@@ -135,7 +135,11 @@ The Thermal page shows:
   Beside it, the selected row's setting from half to double its value (the hottest source, pressure drop and mass on
   one axis) shows where the gains fade and the costs climb. Then each other fin type at its default sizes, as the
   change from this design.
-- **Accuracy**: the [trust block](#the-trust-block) and the "Check with CFD" button with its comparison and pictures.
+- How far to trust it: the expected error for this kind of sink under the thermal resistance, a caution mark when the
+  design is outside what the solver was checked against, and the rest of the [trust block](#the-trust-block) behind
+  its info button.
+- **CFD check**: a "Check with CFD" button in the title row runs OpenFOAM on this design; its comparison with the
+  solver and its pictures show as a section while they are for the design on screen.
 - Saved designs (Settings, Designs). From agents: proposed designs, which the user loads or dismisses, and notes
   pointing at part of the page, which the page scrolls to and sets up when the user clicks Show me.
 

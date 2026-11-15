@@ -32,7 +32,9 @@
 
 /* ---- stat tile content ---- */
 .stat { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.stat__label { display: flex; align-items: center; font-size: var(--fs-small); color: var(--ink-2); }
+.stat__label { display: flex; align-items: center; gap: var(--space-3); font-size: var(--fs-small); color: var(--ink-2); }
+/* how far to trust the numbers, behind the thermal resistance's info button: a few short lines, then any cautions */
+.trust-tip { display: flex; flex-direction: column; gap: var(--space-4); max-width: 46ch; }
 .stat__value { display: flex; align-items: center; font: 600 var(--fs-stat)/1.1 var(--display); letter-spacing: .005em; font-variant-numeric: tabular-nums; }
 .stat__value .status { width: 18px; height: 18px; margin-right: var(--space-4); }
 .stat__sub { font-size: var(--fs-small); color: var(--muted); }

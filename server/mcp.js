@@ -192,8 +192,8 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null) {
     description: 'Shows your note on the user\'s open Thermal page, pointing at one part of it; when they click Show me the page scrolls there and sets it up as you ask: a section; the sensitivity curve of one setting (its row picked, the setting from half to double its value); the temperature view (3D, a section across the flow at a distance along it, the underside) and what the 3D view shows; probes at points; a moment of the warm-up run. Checked against the design on screen; it doesn\'t change the design (that is propose_design). A newer note replaces one not yet answered.',
     inputSchema: {
       note: z.string().min(1).max(400).describe('What to look at and why, with the numbers, e.g. "Fin height\'s gains fade above 45 mm: from 45 to 70 mm it cools under 3 °C."'),
-      section: z.enum(['temperature', 'warm-up', 'flow', 'sensitivity', 'accuracy']).optional()
-        .describe('Where on the page; default the one the rest implies (setting: sensitivity; view, cut, show, probes: temperature; time: warm-up). Sensitivity also holds the fin types against this design; accuracy the expected error and the CFD check.'),
+      section: z.enum(['temperature', 'warm-up', 'flow', 'sensitivity', 'cfd check']).optional()
+        .describe('Where on the page; default the one the rest implies (setting: sensitivity; view, cut, show, probes: temperature; time: warm-up). Sensitivity also holds the fin types against this design; the cfd check is on the page only while its results are for the design on screen.'),
       setting: z.string().optional().describe('A row of the sensitivity table (sensitivity\'s setting paths for the design on screen, e.g. fin.H): picks it and draws its curve'),
       view: z.enum(['3d', 'section', 'underside']).optional().describe('The temperature view'),
       cut: z.number().optional().describe('The section view\'s cut, mm along the flow from the inlet (implies view "section")'),

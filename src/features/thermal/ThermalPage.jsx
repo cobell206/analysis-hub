@@ -1,8 +1,8 @@
 // The thermal page: a heat sink design tool. The headline numbers, the temperature field (3D, section, underside)
 // with lines through it, the warm-up run, the flow's operating point, which change helps most (a setting moved either
-// way, one over a wider range, the other fin types) and how far to trust it all (the solver's expected error, the CFD
-// check). Every input is in the Settings drawer (the navbar's gear); the solver (engine/thermal) runs in a worker on
-// every change.
+// way, one over a wider range, the other fin types) and, once run for this design, the CFD check against the solver.
+// How far to trust the numbers is with the thermal resistance (ResultStats). Every input is in the Settings drawer
+// (the navbar's gear); the solver (engine/thermal) runs in a worker on every change.
 import { Bento, PageHeader, Section, Stack } from '../../components/layout/Bento.jsx';
 import { Status } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
@@ -10,7 +10,7 @@ import { useWide } from '../../hooks/useElementWidth.js';
 import { useThermal } from '../../state/thermal.js';
 import { FIN_TYPES, FLUIDS, totalPower } from '../../lib/thermal/design.js';
 import { fmt } from '../../lib/format.js';
-import { Accuracy } from './Accuracy.jsx';
+import { CfdButton, CfdSection, useCfdCurrent } from './CfdCheck.jsx';
 import { FieldView } from './FieldView.jsx';
 import { FlowSection } from './FlowSection.jsx';
 import { AlongTile, ProfileCharts, UpTile } from './ProfileCharts.jsx';
@@ -18,14 +18,16 @@ import { ResultStats } from './ResultStats.jsx';
 import { Sensitivity } from './Sensitivity.jsx';
 import { ThermalDock, WarmUp } from './WarmUp.jsx';
 
-export const SECTIONS = [['th-field', 'Temperature'], ['th-warmup', 'Warm-up'], ['th-flow', 'Flow'], ['th-sensitivity', 'Sensitivity'], ['th-accuracy', 'Accuracy']];
+export const SECTIONS = [['th-field', 'Temperature'], ['th-warmup', 'Warm-up'], ['th-flow', 'Flow'], ['th-sensitivity', 'Sensitivity'], ['th-cfd', 'CFD check']];
 
-// The section links, in the navbar: the one way to move around the page. Warm-up is there while there is a run.
+// The section links, in the navbar: the one way to move around the page. Warm-up is there while there is a run, the
+// CFD check while its results are for the design on screen.
 export function ThermalNav() {
-  const run = useThermal((s) => s.solve.result?.series.t.length > 0);
+  const run = useThermal((s) => s.solve.result?.series.t.length > 0), cfd = useCfdCurrent();
+  const shown = { 'th-warmup': run, 'th-cfd': cfd };
   return (
     <nav className="navbar__links" aria-label="Sections">
-      {SECTIONS.filter(([id]) => run || id !== 'th-warmup').map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
+      {SECTIONS.filter(([id]) => shown[id] ?? true).map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
     </nav>
   );
 }
@@ -53,8 +55,8 @@ function Temperature({ result, stale }) {
   );
 }
 
-// The line beside the title: what is being solved, and the solver's state while it works or when it can't. The
-// solve's size and timings are in Settings, Solver.
+// The line beside the title: what is being solved, the solver's state while it works or when it can't, and the CFD
+// check's button (or its run's progress). The solve's size and timings are in Settings, Solver.
 function SolveLine({ solve, design }) {
   const ft = FIN_TYPES.find((t) => t.value === design.fin.type);
   const what = `${ft.label}, ${fmt(totalPower(design), 0)} W into ${FLUIDS[design.coolant.fluid].label.toLowerCase()} at ${fmt(design.coolant.Tin, 0)} °C`;
@@ -65,6 +67,7 @@ function SolveLine({ solve, design }) {
     <div className="solve-line">
       <span className="solve-line__what">{what}</span>
       <span className="solve-line__status" aria-live="polite">{status}</span>
+      <CfdButton />
     </div>
   );
 }
@@ -87,7 +90,7 @@ export function ThermalPage() {
             ? <div className="section-pair"><WarmUp result={r} design={design} /><FlowSection result={r} design={design} /></div>
             : <FlowSection result={r} design={design} />}
           <Sensitivity solve={solve} design={design} />
-          <Accuracy result={r} />
+          <CfdSection />
         </>}
       </main>
       <ThermalDock result={r} />
