@@ -12,6 +12,9 @@ The comparison with commercial software, and what still needs it, is in
 Status: version 0.1.0, a single-user tool for one machine. Every timing in this README was measured on an Apple M5
 laptop (10 cores, 16 GB, arm64).
 
+![The Thermal page: the headline numbers, the sink's temperature field in 3D with its hottest and coolest points
+marked, and the temperatures along the flow and up a fin](docs/images/thermal-page.jpg)
+
 ## Contents
 
 - [Quick start](#quick-start)
@@ -436,6 +439,7 @@ cfd/
 docs/                     Method, calibration, validation and measurements
 data/, dist/              The SQLite file and the Vite build (both ignored by git)
 Dockerfile, docker-compose.yml   The app's image and deployment
+.github/workflows/ci.yml  Lint, tests, build and the image on every push and pull request
 ```
 
 ## Testing
@@ -456,8 +460,9 @@ whose longest test takes about 54 s.
 | `test/local.test.js` | The local-only guard on `/api` and `/mcp` |
 | `test/duct.test.js`, `test/foamField.test.js` | The open-sink CFD mesh definition and the OpenFOAM field reader, without running CFD |
 
-The React components have no automated tests, and the routes under `/api` are tested only through the store and the
-guard, not over HTTP.
+CI (`.github/workflows/ci.yml`) runs lint, the suite and the production build on Node 24 for every push to `main` and
+every pull request, and builds the Docker image. The React components have no automated tests, and the routes under
+`/api` are tested only through the store and the guard, not over HTTP.
 
 ### Validation scripts
 
@@ -522,12 +527,11 @@ CFD check:
 Engineering:
 
 - No LICENSE file. `package.json` marks the package private.
-- No continuous integration. Tests and lint run by hand.
 - No contribution guide and no changelog.
 - No tests for the React components, no HTTP tests of the `/api` routes, and no end-to-end test of the page.
 - No authentication ([Security model](#security-model)).
-- Untested on any other machine or architecture. The OpenFOAM and SU2 images are set up as arm64 builds.
-- No screenshots in this README.
+- The suite and the app's image are checked on Linux x86-64 in CI; the CFD runs only on the arm64 M5. The OpenFOAM
+  and SU2 images are set up as arm64 builds.
 
 ## Further documentation
 
