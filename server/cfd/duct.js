@@ -21,6 +21,10 @@
 // fins' small trailing-edge wakes while their answers wobble by ±0.2% about a steady mean; so the pressure drop is read
 // as the mean over the last 200.
 //
+// Offset strip fins: the box's lines fall on both rows' fin faces and on every row's ends, and each strip is cut out
+// as its own box; the rows sit symmetric about the centreline as the plates do (odd rows half a pitch across, their
+// last strip dropped where it would hang off the base), so the half domain holds.
+//
 // tune.heat: a passive temperature carried with the flow (scalarTransport, the laminar and turbulent diffusivities
 // ν/Pr + ν_t/Pr_t), the fins and the base's top between them held at 1, the inlet air at 0, every other wall
 // adiabatic: the sink's conductance to the air with ideal (isothermal) fins, ρc_p∫φT over the outlet, to set beside the
@@ -31,6 +35,7 @@
 // server/cfd/ductFields.js.
 import { props } from '../../src/engine/thermal/properties.js';
 import { dict, head } from './common.js';
+import { finPitch } from '../../src/lib/thermal/design.js';
 
 export const DUCT_MESHES = {
   // cells per section: gap halves, fin, edge half-gap, the sink's halves along the flow, upstream, downstream, the
@@ -63,8 +68,19 @@ export function finsAcross(d, layout = 'pitch') {
   return out;
 }
 
+// Offset strips in the half domain: the even rows' fins and the odd rows' (half a pitch across), [y0, y1] mm each,
+// as finsAcross; and the rows along the sink.
+export function stripsAcross(d, layout = 'pitch') {
+  const W = d.base.W, t = d.fin.t, { pitch: p, first } = finPitch({ ...d, fin: { ...d.fin, layout } });
+  // the fins' centres across the base (lib/thermal/geometry stripSegments: an odd row's last dropped where it would
+  // hang off the base), then those reaching into the half from the centreline
+  const half = (cs) => cs.filter((c) => c + t / 2 <= W + 1e-9).map((c) => c - W / 2).filter((c) => c + t / 2 > 1e-9).map((c) => [Math.max(0, c - t / 2), c + t / 2]);
+  const even = Array.from({ length: d.fin.N }, (_, i) => first + i * p), rows = Math.max(1, Math.round(d.base.L / d.fin.Ls));
+  return { even: half(even), odd: half(even.map((c) => c + p / 2)), rows, len: d.base.L / rows };
+}
+
 export function ductCase(d, which = 'base', tune = {}) {
-  if (d.fin.type !== 'plate') throw new Error('The duct case is for plate fins.');
+  if (d.fin.type !== 'plate' && d.fin.type !== 'strip') throw new Error('The duct case is for plate and offset strip fins.');
   const M = DUCT_MESHES[which], L = d.base.L, W = d.base.W, H = d.fin.H, c = d.coolant;
   const side = c.duct === 'open' ? Math.max(0, c.side) : 0, tip = c.duct === 'open' ? Math.max(0, c.tip) : 0;
   // the duct velocity: as set, or the volume set (CFM) over the whole duct
@@ -72,8 +88,11 @@ export function ductCase(d, which = 'base', tune = {}) {
   if (!(V > 0)) throw new Error('Set the flow by velocity or volume for the duct case.');
   const Lu = Math.round(1.5 * Math.max(L, H)), Ld = Math.round(5 * Math.max(L, Hd));
 
-  // across: the fins and gaps from the centreline out, then the base's edge, then the side clearance
-  const fins = finsAcross(d, tune.layout ?? d.fin.layout ?? 'pitch'), ys = [];
+  // across: the fins and gaps from the centreline out, then the base's edge, then the side clearance; strips: both
+  // rows' fins (fins: the row at mid-length's, for the flow there and the side view)
+  const layout = tune.layout ?? d.fin.layout ?? 'pitch', strip = d.fin.type === 'strip', sr = strip ? stripsAcross(d, layout) : null;
+  const rowFins = (r) => (r % 2 ? sr.odd : sr.even), midRow = strip ? Math.min(sr.rows - 1, Math.floor(sr.rows / 2)) : 0;
+  const fins = strip ? rowFins(midRow) : finsAcross(d, layout), faces = strip ? [...sr.even, ...sr.odd].sort((a, b) => a[0] - b[0]) : fins, ys = [];
   let y = 0;
   const gap = (a, b, toA, toB) => {
     // a gap between y = a and b: graded to the walls named (toA: a is a wall, toB: b is a wall)
@@ -82,7 +101,7 @@ export function ductCase(d, which = 'base', tune = {}) {
     if (toA && toB) { ys.push({ len: len / 2, n: M.gapHalf, ratio: 2.5 }, { len: len / 2, n: M.gapHalf, ratio: 0.4 }); return; }
     ys.push({ len, n: M.gapHalf, ratio: toA ? 2.5 : 0.4 });
   };
-  for (const [y0, y1] of fins) {
+  for (const [y0, y1] of faces) {
     if (y0 > y + 1e-9) gap(y, y0, y > 0, true);
     ys.push({ len: y1 - y0, n: y0 < 1e-9 ? Math.max(1, Math.round(M.fin / 2)) : M.fin, ratio: 1 });
     y = y1;
@@ -99,8 +118,17 @@ export function ductCase(d, which = 'base', tune = {}) {
   if (tip > 1e-6) zs.push({ len: tip, n: clamp(Math.round(tip / M.tip), 4, 60), ratio: 10 });
   const az = axis(zs);
 
-  // along: upstream (fine at the leading edge), the sink (fine at both ends), the wake (fine at the trailing edge)
-  const ax = axis([{ len: Lu, n: M.up, ratio: 0.12 }, { len: L / 2, n: M.sinkHalf, ratio: 3 }, { len: L / 2, n: M.sinkHalf, ratio: 1 / 3 }, { len: Ld, n: M.down, ratio: 15 }], -Lu);
+  // along: upstream (fine at the leading edge), the sink (fine at both ends; strips: each row fine at its leading edge,
+  // where the boundary layer starts again), the wake (fine at the trailing edge)
+  const sink = strip
+    ? Array.from({ length: sr.rows }, () => ({ len: sr.len, n: Math.max(16, Math.round((8 * M.sinkHalf) / sr.rows)), ratio: 3 }))
+    : [{ len: L / 2, n: M.sinkHalf, ratio: 3 }, { len: L / 2, n: M.sinkHalf, ratio: 1 / 3 }];
+  const xs = [{ len: Lu, n: M.up, ratio: 0.12 }, ...sink, { len: Ld, n: M.down, ratio: 15 }], ax = axis(xs, -Lu);
+  // the solid boxes, [x0, x1, y0, y1] mm: a fin the sink's length, or a strip its row's
+  const boxes = strip
+    ? Array.from({ length: sr.rows }, (_, r) => rowFins(r).map(([a, b]) => [r * sr.len, (r + 1) * sr.len, a, b])).flat()
+    : fins.map(([a, b]) => [0, L, a, b]);
+  const sideY = faces.length > 1 ? (faces[0][1] + faces[1][0]) / 2 : faces.length ? (faces[0][1] + W / 2) / 2 : W / 4;
 
   const x0 = -Lu, x1 = L + Ld;
   const P = (x, yy, z) => `(${x} ${yy} ${z})`;
@@ -130,11 +158,11 @@ boundary
 `, 'system');
 
   // the fins, cut out: every cell whose centre lies inside one (metres)
-  const box = ([a, b]) => `(${0} ${(a - (a < 1e-9 ? 1 : 0)) * 1e-3} ${-1e-3}) (${L * 1e-3} ${b * 1e-3} ${(H + (tip > 1e-6 ? 0 : 1)) * 1e-3})`;
+  const box = ([xa, xb, a, b]) => `(${xa * 1e-3} ${(a - (a < 1e-9 ? 1 : 0)) * 1e-3} ${-1e-3}) (${xb * 1e-3} ${b * 1e-3} ${(H + (tip > 1e-6 ? 0 : 1)) * 1e-3})`;
   const topoSetDict = dict('topoSetDict', `actions
 (
     { name fluid; type cellSet; action new; source boxToCell; box (-1e3 -1e3 -1e3) (1e3 1e3 1e3); }
-    { name fluid; type cellSet; action subtract; source boxToCell; boxes (${fins.map(box).join(' ')}); }
+    { name fluid; type cellSet; action subtract; source boxToCell; boxes (${boxes.map(box).join(' ')}); }
 );
 `, 'system');
 
@@ -142,7 +170,7 @@ boundary
   const k0 = 1.5 * (0.01 * V) ** 2, w0 = Math.sqrt(k0) / (0.09 ** 0.25 * 0.005);
   // the floor taps 5 mm before and after the sink (Butterbaugh & Kang's, Hossain's), just off the floor on the
   // centreline; and the middle channel at mid-length, to watch the run settle
-  const tapZ = 0.1e-3, tapY = 0.05e-3, midY = ((fins[0]?.[1] ?? 0) + (fins[1]?.[0] ?? W / 2)) / 2;
+  const tapZ = 0.1e-3, tapY = 0.05e-3, midY = sideY;
   const files = {
     'system/blockMeshDict': blockMeshDict,
     'system/topoSetDict': topoSetDict,
@@ -301,9 +329,10 @@ runApplication postProcess -latestTime -func writeCellCentres || true
 echo done > DONE
 `,
   };
-  const cellsBox = ax.N * ay.N * az.N, finCells = fins.reduce((a, [y0, y1]) => a + ys.filter((_, i) => ay.ends[i] >= y0 - 1e-9 && ay.ends[i + 1] <= y1 + 1e-9).reduce((b, s) => b + s.n, 0), 0) * (2 * M.sinkHalf) * (2 * M.finHalf);
+  const within = (secs, ends, a, b) => secs.reduce((n, sec, i) => n + (ends[i] >= a - 1e-9 && ends[i + 1] <= b + 1e-9 ? sec.n : 0), 0);
+  const cellsBox = ax.N * ay.N * az.N, finCells = boxes.reduce((n, [xa, xb, a, b]) => n + within(xs, ax.ends, xa, xb) * within(ys, ay.ends, a, b), 0) * (2 * M.finHalf);
   const meta = {
-    mesh: which, cells: cellsBox - finCells, V, rho: pr.rho, cp: pr.cp, nu, heat, L, W, H, side, tip, Wd, Hd, Lu, Ld, fins,
+    mesh: which, cells: cellsBox - finCells, V, rho: pr.rho, cp: pr.cp, nu, heat, L, W, H, side, tip, Wd, Hd, Lu, Ld, fins, sideY, ...(strip ? { strips: boxes } : {}),
     // the domain's start on each axis (mm), for laying the cells on their grid
     start: [x0, 0, 0], end: [x1, Wd, Hd], taps: [-5, L + 5],
   };

@@ -1,5 +1,5 @@
-// The page's CFD check (server/cfd/jobs.js): the job it started (or, on opening, the last one the server kept), polled
-// until it ends, and the design it was for (a result for another design is shown as such).
+// The page's CFD check (server/cfd/jobs.js): the job it started, polled until it ends, or the newest the server kept
+// for the design on screen (looked up whenever the design changes), and the design it was for.
 import { create } from 'zustand';
 import { useThermal } from './thermal.js';
 
@@ -14,13 +14,27 @@ async function poll(id) {
   } catch { timer = setTimeout(() => poll(id), 3000); }
 }
 
-// The last check that finished (kept on the server), when the page opens: shown as for an earlier design unless it
-// was run on this one.
-export async function restoreCfd() {
+// The newest check the server kept for this design (or, an open sink's, for its flow), while no check is running
+let asked = 0, findTimer = null;
+async function find(design) {
+  const me = ++asked, st = useCfd.getState();
+  if (st.job && (st.job.status === 'queued' || st.job.status === 'running')) return;
   try {
-    const last = await (await fetch('/api/cfd/latest')).json();
-    if (last?.job && !useCfd.getState().job) useCfd.setState({ job: last.job, forDesign: JSON.stringify(last.forDesign) });
+    const res = await fetch('/api/cfd/find', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ design }) });
+    const hit = res.ok ? await res.json() : null, now = useCfd.getState();
+    if (me !== asked || (now.job && (now.job.status === 'queued' || now.job.status === 'running'))) return;
+    if (hit?.job) useCfd.setState({ job: hit.job, forDesign: JSON.stringify(hit.forDesign), error: null });
   } catch { /* no server: a static build */ }
+}
+
+// When the page opens, and after every change of design (a burst of edits once, as it settles)
+export function restoreCfd() {
+  find(useThermal.getState().design);
+  useThermal.subscribe((s, prev) => {
+    if (s.design === prev.design) return;
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => find(useThermal.getState().design), 150);
+  });
 }
 
 export async function startCfd(mesh = 'base') {

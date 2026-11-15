@@ -17,12 +17,14 @@ import { heatCss, heatRgb, speedCss, speedRgb } from '../heat.js';
 import { fmt, niceTicks, tickFmt } from '../format.js';
 import { cellOf } from '../thermal/mesh.js';
 
-const partOf = (g, y, z) => (z < g.tb ? 'Base' : y < g.half ? 'Fin' : 'Coolant');
+// the fin's span across the cell at a section: offset strips have it where that row's strip is (server/cfd/channelFields)
+const finSpan = (g, s) => s.solver.finY || [0, g.half];
+const partOf = (g, s, y, z) => { const [a, b] = finSpan(g, s); return z < g.tb ? 'Base' : y >= a - 1e-9 && y <= b + 1e-9 ? 'Fin' : 'Coolant'; };
 
 export function channelAt(v, s, y, z, mode = 'T') {
-  const g = v.geo, part = partOf(g, y, z), ny = g.ye.length - 1;
+  const g = v.geo, part = partOf(g, s, y, z), ny = g.ye.length - 1;
   const j = Math.min(ny - 1, cellOf(g.ye, y)), k = Math.min(g.ze.length - 2, cellOf(g.ze, z));
-  if (mode === 'U') return { part, solver: part === 'Coolant' ? v.flow.solver : NaN, cfd: part === 'Coolant' ? s.u[k * ny + j] : NaN };
+  if (mode === 'U') return { part, solver: part === 'Coolant' ? v.flow.solver : NaN, cfd: part === 'Coolant' ? s.u[k * ny + j] ?? NaN : NaN };
   const cfd = s.cfd[k * ny + j];
   const solver = part === 'Base' ? s.solver.base.find((b) => y >= b[0] && y <= b[1] && z >= b[2] && z <= b[3])?.[4] ?? NaN
     : part === 'Fin' ? s.solver.fin.find((b) => z >= b[0] && z <= b[1])?.[2] ?? NaN
@@ -48,24 +50,23 @@ export function drawChannelPair(cv, { v, section: s, scale, C, at, mode = 'T' })
     ctx.fillRect(px + (Wmm - y1) * sy, top, (y1 - y0) * sy + 0.5, ht);
   };
   // the solver: its base cells, the fin's nodes up its height, the coolant stream as one temperature
-  const sv = s.solver, pL = panels[0];
-  box(pL, g.half, g.y2, g.tb, Hmm, sv.cool, v.flow?.solver);
+  const sv = s.solver, pL = panels[0], [fa, fb] = finSpan(g, s);
+  box(pL, 0, g.y2, g.tb, Hmm, sv.cool, v.flow?.solver);
   for (const [y0, y1, z0, z1, T] of sv.base) box(pL, y0, y1, z0, z1, T);
-  for (const [z0, z1, T] of sv.fin) box(pL, 0, g.half, z0, z1, T);
+  for (const [z0, z1, T] of sv.fin) box(pL, fa, fb, z0, z1, T);
   // the CFD: its cells shaded smoothly, the half cell and its mirror (by speed: the solid plain)
   const ny = g.ye.length - 1, pR = panels[1];
+  // (the solid: null in the section's velocities; results from before strips have 0 there and the fin's cells first)
   const val = speed ? (j, k) => (j >= g.jFin && k >= g.kBase ? s.u[k * ny + j] : null) : (j, k) => s.cfd[k * ny + j];
   const rgb = speed ? (u) => speedRgb(u, 0, uMax) : (T) => heatRgb(T, lo, hi), solid = hexRgb(C.line);
   paintField(ctx, { x: pR, y: Y(Hmm), w: g.y2 * sy, h: Hmm * sz }, g.ye, g.ze, val, rgb, { solid, res: 1 });
   paintField(ctx, { x: pR + g.y2 * sy - 0.5, y: Y(Hmm), w: g.y2 * sy + 0.5, h: Hmm * sz }, g.ye, g.ze, val, rgb, { solid, res: 1, mirror: true });
 
-  // the solid's outline: the base, and the fin either side
+  // the solid's outline: the base, and the fin and its mirror (a plate's either side; an odd row's strip in the middle)
   ctx.strokeStyle = C['ink-2']; ctx.lineWidth = 1;
   for (const px of panels) {
-    ctx.beginPath();
-    ctx.moveTo(px, Y(Hmm)); ctx.lineTo(px + g.half * sy, Y(Hmm)); ctx.lineTo(px + g.half * sy, Y(g.tb));
-    ctx.lineTo(px + (Wmm - g.half) * sy, Y(g.tb)); ctx.lineTo(px + (Wmm - g.half) * sy, Y(Hmm)); ctx.lineTo(px + Wmm * sy, Y(Hmm));
-    ctx.lineTo(px + Wmm * sy, Y(0)); ctx.lineTo(px, Y(0)); ctx.closePath(); ctx.stroke();
+    ctx.strokeRect(px, Y(g.tb), Wmm * sy, g.tb * sz);
+    for (const [a, b] of [[fa, fb], [Wmm - fb, Wmm - fa]]) ctx.strokeRect(px + a * sy, Y(Hmm), (b - a) * sy, (Hmm - g.tb) * sz);
     // the shroud over the tips
     ctx.beginPath(); ctx.moveTo(px, Y(Hmm) + 0.5); ctx.lineTo(px + Wmm * sy, Y(Hmm) + 0.5); ctx.stroke();
   }

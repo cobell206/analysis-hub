@@ -118,15 +118,6 @@ p.sensitivity__none { margin: 0; padding: var(--tile-pad); }
 
 /* the CFD validation: the verdict, the comparison and the run in a column, the pictures beside it (under it when
    narrow); a row outside the expected error marked */
-.cfd-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-10) var(--space-14); align-items: start; }
-@container (min-width: 1100px) { .cfd-panel { grid-template-columns: minmax(420px, 600px) minmax(0, 1fr); } }
-@container workspace (min-width: 1800px) {
-  .cfd-panel { grid-template-columns: minmax(340px, 420px) minmax(440px, 560px) minmax(0, 1fr); }
-  .cfd-panel .cfd-panel__compare { display: contents; }
-}
-.cfd-panel__compare, .cfd-panel__summary { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
-/* what the CFD makes of the design: two stats side by side */
-.cfd-effect { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); padding-block: var(--space-2); }
 /* the solver's difference from the CFD per quantity: name and values | a track with the expected band, 0, the dot */
 .diff-bars { display: grid; grid-template-columns: minmax(150px, 0.9fr) minmax(200px, 1.1fr); column-gap: var(--space-8); }
 .diff-bars > div { display: contents; }
@@ -159,8 +150,8 @@ p.sensitivity__none { margin: 0; padding: var(--tile-pad); }
 .delta--worse { color: var(--worse); }
 /* the CFD section before a result for this design: what the check does and its button, its progress, or why not */
 .cfd-start { gap: var(--space-6); }
-.cfd-start__go { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-6) var(--space-12); }
-.cfd-start__go p { margin: 0; max-width: 72ch; color: var(--ink-2); }
+.cfd-start__go { display: flex; align-items: center; gap: var(--space-6); }
+.cfd-start__time { font-size: var(--fs-small); color: var(--muted); font-variant-numeric: tabular-nums; }
 .cfd-start__why { display: flex; align-items: flex-start; gap: var(--space-4); margin: 0; max-width: 80ch; color: var(--ink-2); }
 .cfd-start__why svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--ink-2); }
 .cfd-start__run { display: flex; flex-direction: column; gap: var(--space-4); max-width: 640px; }
@@ -168,3 +159,17 @@ p.sensitivity__none { margin: 0; padding: var(--tile-pad); }
 .cfd-start__bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .cfd-start__bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
 .navbar__links a .icon-spin { margin-left: var(--space-3); }
+/* the main plot's CFD view: the Show control, then the pictures or the button that runs the check */
+.cfd-view { display: flex; flex-direction: column; gap: var(--space-8); min-height: clamp(360px, 62cqi, 680px); }
+.cfd-view > .seg { align-self: flex-start; }
+.cfd-view__body { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+.cfd-view .diff-bars { max-width: 720px; }
+.cfd-view .cfd-start { flex: 1; display: grid; place-content: center; gap: var(--space-6); }
+/* the CFD view's controls: what the plot shows, and an open sink's streamlines or planes */
+.cfd-view__bar { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+/* how the air divides around an open sink */
+.air-split { border-collapse: collapse; font-size: var(--fs-small); font-variant-numeric: tabular-nums; align-self: flex-start; }
+.air-split th, .air-split td { padding: var(--space-2) var(--space-6) var(--space-2) 0; text-align: right; font-weight: 400; color: var(--ink-2); }
+.air-split th:first-child { text-align: left; color: var(--ink); }
+.air-split thead th { color: var(--muted); border-bottom: 1px solid var(--rule); }
+.air-split td { color: var(--ink); font-weight: 600; }

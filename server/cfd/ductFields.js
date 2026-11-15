@@ -1,6 +1,6 @@
 // Reading the open-sink duct case (server/cfd/duct.js): the numbers it is run for, and the pictures of the flow.
 //
-//   ductResult(dir, meta) → { dp, dpMixed, share, Ufin, along, … }: the floor taps' static pressure difference
+//   ductResult(dir, meta) → { dp, dpMixed, share, tipShare, sideShare, Ufin, along, … }: the floor taps' static pressure difference
 //     (Pa), the sink's drag over the duct's area (the static drop once the streams have mixed, Pa), the share of the
 //     duct's flow passing between the fins (through the footprint W × H) at mid-length and along the sink, the mean
 //     velocity there
@@ -64,17 +64,20 @@ export function readDuctGrid(dir, meta) {
 
 const nearest = (c, v) => c.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(c[b] - v) ? i : b), 0);
 
-// The flow through the footprint (y < W/2, z < H) at x cell i, and through the whole half duct (m³/s).
+// The flow at x cell i (m³/s): through the footprint (y < W/2, z < H), over the tips (y < W/2, z ≥ H), past the side
+// (y ≥ W/2), and through the whole half duct.
 function flowAt(g, meta, i) {
-  let fin = 0, all = 0;
+  let fin = 0, all = 0, tip = 0, side = 0;
   for (let k = 0; k < g.nz; k++) for (let j = 0; j < g.ny; j++) {
     const ux = g.u[3 * ((k * g.ny + j) * g.nx + i)];
     if (!Number.isFinite(ux)) continue;
     const a = (g.ye[j + 1] - g.ye[j]) * (g.ze[k + 1] - g.ze[k]) * 1e-6;
     all += ux * a;
-    if (g.yc[j] < meta.W / 2 && g.zc[k] < meta.H) fin += ux * a;
+    if (g.yc[j] >= meta.W / 2) side += ux * a;
+    else if (g.zc[k] < meta.H) fin += ux * a;
+    else tip += ux * a;
   }
-  return { fin, all };
+  return { fin, all, tip, side };
 }
 
 export function ductResult(dir, meta, g = readDuctGrid(dir, meta)) {
@@ -92,7 +95,7 @@ export function ductResult(dir, meta, g = readDuctGrid(dir, meta)) {
   // heated (tune.heat): the conductance of ideal fins at 1 K above the inlet, W/K, the whole sink: ρc_p·2∫φT, outlet
   const Hq = Object.entries(mon).find(([k]) => /heatOut.*\.dat$/.test(k))?.[1]?.slice(-20) || [];
   const G = Hq.length ? (2 * meta.rho * meta.cp * Hq.reduce((a, r) => a + r[1], 0)) / Hq.length : null;
-  return { dp, dpMixed, G, drift, share: mid.fin / Q, Ufin: mid.fin / Afin, continuity: mid.all / Q - 1, along, Q: 2 * Q };
+  return { dp, dpMixed, G, drift, share: mid.fin / Q, tipShare: mid.tip / Q, sideShare: mid.side / Q, Ufin: mid.fin / Afin, continuity: mid.all / Q - 1, along, Q: 2 * Q };
 }
 
 // ---- the pictures ----
@@ -143,7 +146,7 @@ export function ductVisual(dir, meta, g = readDuctGrid(dir, meta)) {
   const speed = (q) => (Number.isFinite(g.u[3 * q]) ? r3(Math.hypot(g.u[3 * q], g.u[3 * q + 1], g.u[3 * q + 2])) : null);
   let uMax = 0;
   // the side view: the plane through the middle of the channel next to the centreline
-  const f = meta.fins, midY = f.length > 1 ? (f[0][1] + f[1][0]) / 2 : f.length ? (f[0][1] + W / 2) / 2 : W / 4;
+  const f = meta.fins, midY = meta.sideY ?? (f.length > 1 ? (f[0][1] + f[1][0]) / 2 : f.length ? (f[0][1] + W / 2) / 2 : W / 4);
   const j0 = nearest(g.yc, midY), side = [];
   for (let k = 0; k < g.nz; k++) for (const i of is) { const v = speed((k * g.ny + j0) * g.nx + i); side.push(v); if (v > uMax) uMax = v; }
   // the top view: the plane at the fins' mid-height

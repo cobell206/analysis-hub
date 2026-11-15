@@ -9,10 +9,10 @@ import { useThermal } from '../../state/thermal.js';
 import { SECTIONS } from '../thermal/ThermalPage.jsx';
 
 // the agent's names for the sections and views, to the page's
-const IDS = { temperature: 'th-field', 'warm-up': 'th-field', flow: 'th-field', sensitivity: 'th-sensitivity', 'cfd check': 'th-cfd' };
+const IDS = { temperature: 'th-field', 'warm-up': 'th-field', flow: 'th-field', sensitivity: 'th-sensitivity', 'cfd check': 'th-field' };
 // the tiles to ring for each: in the results, the one the agent means
-const RING = { temperature: '.field-tile', 'warm-up': '.time-tile', flow: '.op-tile' };
-const TILES = { temperature: 'Temperature field', 'warm-up': 'Temperature vs. time', flow: 'Pressure drop vs. volume flow' };
+const RING = { temperature: '.field-tile', 'warm-up': '.time-tile', flow: '.op-tile', 'cfd check': '.field-tile' };
+const TILES = { temperature: 'Temperature field', 'warm-up': 'Temperature vs. time', flow: 'Pressure drop vs. volume flow', 'cfd check': 'CFD view' };
 
 export function PointerCard() {
   const p = useLive((s) => s.pointer), design = useThermal((s) => s.design);
@@ -39,6 +39,7 @@ function follow() {
   if (p.setting) st.setSensPick(p.setting);
   if (p.slice) st.setField({ slice: { axis: p.slice.axis, at: p.slice.at ?? null } });
   if (p.show) st.setShow(p.show === 'coolant' ? 'fluid' : p.show);
+  if (p.section === 'cfd check') st.setShow('cfd');
   if (r) for (const at of p.probes || []) { const src = partAt(r.mesh, at); if (src) st.addProbe(src, at); }
   if (p.time !== undefined && r?.series.t.length) st.setPb({ t: Math.min(p.time, r.series.t[r.series.t.length - 1]), playing: false });
   // once the page has drawn what was set (a new view, the probes' list): scroll there and ring the tiles to look at

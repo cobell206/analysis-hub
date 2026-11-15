@@ -13,6 +13,7 @@ import { Table } from '../../components/ui/Table.jsx';
 import { usePalette } from '../../hooks/useTheme.js';
 import { STEP } from '../../lib/thermal/sensitivity.js';
 import { useThermal } from '../../state/thermal.js';
+import { flowIsSet } from '../../lib/thermal/design.js';
 import { fmt } from '../../lib/format.js';
 import { dpOut, dpUnit } from './format.js';
 import { Delta } from './Delta.jsx';
@@ -34,7 +35,8 @@ export function Sensitivity({ solve, design }) {
   const max = list ? Math.max(0, ...list.map((x) => (x.verdict === 'better' ? x.gain : 0))) : 0;
   // the row the curve is for: the one picked, else the top one
   const chosen = list ? (list.some((x) => x.path === pick) ? pick : list[0]?.path) : null;
-  const curve = solve.curve;
+  // the pressure drop: shown while the flow is set; on a fan or pump curve the temperatures already carry it
+  const curve = solve.curve, dpShown = flowIsSet(design);
   return (
     <Section id="th-sensitivity" title="Sensitivity" hint={HINT}>
       <Bento>
@@ -43,10 +45,10 @@ export function Sensitivity({ solve, design }) {
             ? <p className="sensitivity__none">Couldn't move the settings: {rows.error}</p>
             : (
               <Table variant="readout" aria-label="Each setting moved either way">
-                <thead><tr><th scope="col">Parameter</th><th scope="col">Step</th><th scope="col">ΔT peak source</th><th scope="col">Δp</th><th scope="col">Δ mass</th><th scope="col">Δ W/(K·kg)</th></tr></thead>
+                <thead><tr><th scope="col">Parameter</th><th scope="col">Step</th><th scope="col">ΔT peak source</th>{dpShown && <th scope="col">Δp</th>}<th scope="col">Δ mass</th><th scope="col">Δ W/(K·kg)</th></tr></thead>
                 <tbody>
-                  {!rows && <tr><th scope="row">…</th><td /><td /><td /><td /><td /></tr>}
-                  {list?.map((x) => <Row key={x.path} r={x} on={x.path === chosen} max={max} dp={r.summary.dp} />)}
+                  {!rows && <tr><th scope="row">…</th><td colSpan={dpShown ? 5 : 4} /></tr>}
+                  {list?.map((x) => <Row key={x.path} r={x} on={x.path === chosen} max={max} dp={dpShown ? r.summary.dp : null} />)}
                 </tbody>
               </Table>
             )}
@@ -59,7 +61,8 @@ export function Sensitivity({ solve, design }) {
 }
 
 // One setting moved either way: the better way and what it costs. The whole row picks it for the curve; its name is
-// the button for the keyboard (a click on it reaches the row).
+// the button for the keyboard (a click on it reaches the row). dp: the design's pressure drop, null to leave its column
+// out.
 function Row({ r, on, max, dp }) {
   const s = r.sides.find((x) => x.dir === r.better);
   return (
@@ -79,13 +82,13 @@ function Row({ r, on, max, dp }) {
             <Delta text={`${fmt(s.delta.Tpeak, 2, true)} °C`} v={s.delta.Tpeak} />
           </span>
         </td>
-        <td><Delta text={dpDelta(s.delta.dp, dp)} v={s.delta.dp} /></td>
+        {dp !== null && <td><Delta text={dpDelta(s.delta.dp, dp)} v={s.delta.dp} /></td>}
         <td><Delta text={gDelta(s.delta.mass)} v={s.delta.mass} /></td>
         <td><Delta text={gkDelta(s.delta.perMass)} v={s.delta.perMass} better={1} /></td>
       </> : <>
         <td>{val(r.value, r.unit)}</td>
         <td className="sensitivity__none">{r.verdict === 'best' ? 'Best as is' : 'At a limit'}</td>
-        <td /><td /><td />
+        <td colSpan={dp !== null ? 3 : 2} />
       </>}
     </tr>
   );
@@ -116,11 +119,11 @@ function Curves({ curve, design, busy }) {
     return [
       { key: 'T', name: 'Peak source temperature', height: 110, plot: { dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 1, series: [{ name: 'Peak source temperature', color: C['t-peak'], pts: at(Tf) }], marks: mark(Tf),
         limits: limitShown ? [{ y: design.limit, side: 'above', state: 'crit', label: `Limit ${design.limit} °C` }] : [] } },
-      { key: 'P', name: 'Pressure drop', height: 80, plot: { dec: du === 'kPa' ? 2 : 1, sfx: ` ${du}`, yUnit: du, zero: true, minSpan: 1, series: [{ name: 'Pressure drop', color: C['t-fluid'], pts: at(Pf) }], marks: mark(Pf) } },
+      flowIsSet(design) && { key: 'P', name: 'Pressure drop', height: 80, plot: { dec: du === 'kPa' ? 2 : 1, sfx: ` ${du}`, yUnit: du, zero: true, minSpan: 1, series: [{ name: 'Pressure drop', color: C['t-fluid'], pts: at(Pf) }], marks: mark(Pf) } },
       { key: 'M', name: 'Mass', height: 80, plot: { dec: 0, sfx: ' g', yUnit: 'g', zero: true, minSpan: 1, series: [{ name: 'Mass', color: C['t-base'], pts: at(Mf) }], marks: mark(Mf) } },
       { key: 'G', name: 'Conductance per mass', height: 80, plot: { dec: 1, sfx: ' W/(K·kg)', yUnit: 'W/(K·kg)', minSpan: 0.5, series: [{ name: 'Conductance per mass', color: C['t-fin'], pts: at(Gf) }], marks: mark(Gf) } },
-    ];
-  }, [curve, value, design.limit, C]);
+    ].filter(Boolean);
+  }, [curve, value, design, C]);
   const { below, above } = trimmed(curve.points);
   const ends = [below, above].filter(Boolean).map((p) => `At ${val(p.value, unit)}, ${p.why}.`).join(' ');
   return (

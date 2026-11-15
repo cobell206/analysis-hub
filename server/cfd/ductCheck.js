@@ -22,9 +22,10 @@ export function solverFlow(design) {
 
 // Runs the duct case for a design in dir; onProgress({ stage, iteration, of }). Resolves with the CFD's numbers and
 // the pictures.
-export async function cfdDuct(design, mesh, dir, onProgress) {
-  // 4 processes: as fast per iteration as 8 on this laptop (the efficiency cores add nothing), on half the machine
-  const { files, meta } = ductCase(design, mesh, { procs: 4 }), endTime = +/endTime (\d+)/.exec(files['system/controlDict'])[1];
+// tune (server/cfd/duct.js): procs 4 by default, as fast per iteration as 8 on this laptop (the efficiency cores add
+// nothing), on half the machine; validation runs in the background take fewer
+export async function cfdDuct(design, mesh, dir, onProgress, tune = {}) {
+  const { files, meta } = ductCase(design, mesh, { procs: 4, ...tune }), endTime = +/endTime (\d+)/.exec(files['system/controlDict'])[1];
   writeCase(dir, files);
   const run = await runCase(dir, {
     solver: 'simpleFoam', settle: ductSettle,
@@ -37,7 +38,7 @@ export async function cfdDuct(design, mesh, dir, onProgress) {
   let visual = null, visualError = null;
   try { visual = ductVisual(dir, meta, g); } catch (e) { visualError = e.message; }
   for (const f of fs.readdirSync(dir)) if (/^processor\d+$/.test(f)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
-  return { cfd: { mesh, cells: meta.cells, minutes: run.ms / 60000, iterations, converged: iterations < endTime, drift: r.drift, continuity: r.continuity, dp: r.dp, dpMixed: r.dpMixed, share: r.share, Ufin: r.Ufin, along: r.along }, visual, visualError };
+  return { cfd: { mesh, cells: meta.cells, minutes: run.ms / 60000, iterations, converged: iterations < endTime, drift: r.drift, continuity: r.continuity, dp: r.dp, dpMixed: r.dpMixed, share: r.share, tipShare: r.tipShare, sideShare: r.sideShare, Ufin: r.Ufin, along: r.along }, visual, visualError };
 }
 
 // [{ label, unit, dec, tier1, cfd, diff }]

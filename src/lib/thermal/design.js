@@ -11,6 +11,9 @@ export const FIN_TYPES = [
   { value: 'pin-staggered', label: 'Pin fins, staggered', short: 'Pins, staggered', hint: 'Round pins with every other row shifted half a pitch, so each pin meets fresh flow: more heat transfer and more pressure drop than in line.' },
 ];
 export const isPin = (type) => type === 'pin-inline' || type === 'pin-staggered';
+// the flow is set (by velocity or volume) rather than found on a fan or pump curve: then a pressure drop is a cost the
+// temperatures don't show; on a curve, more drop already means less flow and a hotter sink
+export const flowIsSet = (d) => d.coolant.spec === 'velocity' || d.coolant.spec === 'flow';
 
 // Solids: conductivity k (W/m·K), density rho (kg/m³), specific heat cp (J/kg·K), at room temperature
 // (docs/thermal-solver.md §4.5.2; an aluminium's k moves ±5% with temper).

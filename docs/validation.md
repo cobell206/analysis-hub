@@ -144,3 +144,80 @@ bias (−6%) is diluted by the spreading rise it gets right. Its 11k unknowns to
 
 **Not covered yet by CFD:** pins and strips (snappyHexMesh), open sinks with bypass (the duct and plenums around the
 sink; checked against wind tunnel measurements instead, docs/bypass.md), and a transient case.
+
+### Offset strip fins
+
+**One channel** (`server/cfd/channel.js`, strips): the cell runs from one fin's middle plane to the half-pitch line,
+which holds half of that fin's strip in the even rows and half of the next fin's in the odd rows (each odd row half a
+pitch across), symmetry planes on both sides. One block per row, three bands across, each block solid or fluid by
+whose strip it holds: all hex, conformal, cells fine at each strip's leading edge, where its boundary layer starts
+again. The default strip sink (100 × 100 mm base 6 mm, 20 fins 30 × 0.5 mm in 7 rows of 14.3 mm, 3 m/s, 60 W,
+25 °C inlet; Re_Dh 1595, transitional), heated evenly:
+
+| Quantity | Solver | CFD, 60k cells | CFD, 191k cells | Solver vs CFD (191k) |
+|---|---|---|---|---|
+| Base underside, mean rise (°C) | 13.50 | 13.48 | 13.50 | −0.0% |
+| Base underside, hottest rise (°C) | 14.20 | 14.51 | 14.54 | −2.4% |
+| Coolant rise (°C) | 5.65 | 5.66 | 5.66 | −0.3% |
+| Fin tip rise, mid-length (°C) | 9.46 | 9.26 | 9.32 | +1.5% |
+| Fin root rise, mid-length (°C) | 12.71 | 13.13 | 13.22 | −3.9% |
+| Fin tip rise, outlet end (°C) | 10.74 | 10.94 | 11.02 | −2.5% |
+| Pressure drop along the channel (Pa) | 14.96 | 13.30 | 13.64 | +9.6% |
+
+14 s and 62 s on 2 cores; each settled by its residual targets in about 250 iterations, the laminar solve steady at
+this Re. Manglik & Bergles' j and f hold here: every temperature within 4%, the pressure drop 10% high, inside the
+solver's ±20% for strips. (A first mesh fine at each strip's trailing edge instead read the drop at
+15.9 Pa: the leading edge is where the resolution matters.)
+
+**In an open duct** (`server/cfd/duct.js`, strips: the box's lines on both rows' fin faces and every row's ends, each
+strip cut out as its own box). The same sink with 5 mm side and tip clearances, flow only:
+
+| Quantity | Solver | CFD k-ω SST, 704k (8 cells a strip) | SST, 1.03M (16 a strip) | Laminar, 1.03M | Solver vs SST 1.03M |
+|---|---|---|---|---|---|
+| Share of the air through the fins (%) | 72.7 | 71.3 | 71.3 | 70.3 | +2.0% |
+| Velocity between the fins, mid-length (m/s) | 3.11 | 3.03 | 3.03 | 2.99 | +2.5% |
+| Pressure drop, floor 5 mm before to after (Pa) | 14.27 | 9.46 | 9.38 | 8.95 | +52% |
+| Pressure drop, mixed out (Pa) | 11.21 | 7.08 | 6.99 | 6.78 | +60% |
+
+276 s, 439 s and 265 s on 2 cores. The split holds. The pressure drop doesn't, and not for the CFD's want of cells or
+its turbulence model: doubling the cells along each strip moves it 1%, laminar 5%. Nor is the strips' friction the
+cause: the enclosed channel above agrees within 10% inlet to outlet, and once the momentum the developing profile
+takes up there (about 0.2·ρU², not drag) is set aside, the channel's drag and the duct's agree within about 8%. So the
+gap is in how the solver turns an open sink's split into its pressure drop (the exit-plane and mixed-out forms,
+`split` in engine/thermal/correlations.js), which for plates reads +34% and +17% on the default open sink. Open: no
+measured open strip sink to settle it; until then the CFD check flags it on the page.
+
+### Pin fins
+
+**One column of half-pin cells** (`server/cfd/pinMesh.js`, `channel.js`): from the line through a row's pin centres
+to the line half a pitch across, symmetry planes on both (in line, every pin on the first; staggered, the odd rows' on
+the second), the base under them and the shroud on the tips, heated evenly. Each cell is ten blocks: an O-grid of
+four fluid blocks around the half pin, fine at its wall, and six solid inside; mirrored or without a pin the cell
+keeps the same splits on its edges, so the bank is all hex and conformal. The default pin sinks (10 × 10 pins 4 mm,
+35 mm tall, on the default base, 3 m/s, 60 W; Re_D 1266), staggered:
+
+| Quantity | Solver | CFD laminar, 136k | CFD k-ω SST, 136k | Solver vs SST |
+|---|---|---|---|---|
+| Base underside, mean rise (°C) | 12.94 | 13.87 | 13.93 | −7.1% |
+| Base underside, hottest rise (°C) | 13.49 | 14.35 | 14.42 | −6.5% |
+| Coolant rise (°C) | 4.83 | 4.83 | 4.84 | −0.0% |
+| Pin tip rise, mid-length (°C) | 9.42 | 10.00 | 10.12 | −6.9% |
+| Pin root rise, mid-length (°C) | 12.20 | 13.49 | 13.57 | −10.1% |
+| Pin tip rise, outlet end (°C) | 10.35 | 10.54 | 10.60 | −2.4% |
+| Pressure drop along the cell (Pa) | 62.39 | 84.51 | 80.93 | −22.9% |
+
+226 s and 200 s on 2 cores, energy balance −0.4%. Laminar and SST agree within 1% on the temperatures: the symmetry
+planes through the pins hold each wake steady and symmetric, so the turbulence model adds little; SST settles more
+cleanly (its last 200 iterations move 0.13% against laminar's 0.65%), and the check uses it. The CFD runs 6–10%
+hotter than the solver (the solver's Žukauskas Nu about 15% above the cell's h), inside its ±15–20% for pins, and
+reads the drop 23% above Gaddis & Gnielinski's, inside its ±25–30%. Part of that is the base and the shroud, whose friction a tube-bank
+correlation leaves out; the 2D cell of docs/pins.md (no end walls) read the friction 39% under at this Re. A steady,
+symmetric cell can't have the shedding a real bank has at Re_D ~1300, so for pins the check is evidence, not a verdict.
+
+On a mesh three times finer (416k cells, 704 s) the CFD's rises move 1–2% and its drop 0.5%, so the 136k mesh the
+check uses stands. **In line**, the same pins (Re_D 1266, k-ω SST, 136k, 242 s): the CFD runs 23–28% hotter than the
+solver on the base and the pins and reads the drop 16% above it. That isn't taken as the solver's error: a steady,
+symmetric cell holds each pin's wake still and shields the pin behind it, where a real in-line bank at this Re sheds
+and mixes (the reason the solver moved to Martin & Gnielinski's Lévêque route, docs/pins.md); in line, the cell
+understates the heat transfer more than staggered. The pin check is evidence for staggered banks and a lower bound
+for in-line ones; a time-accurate 3D cell would settle it, at hours a run.

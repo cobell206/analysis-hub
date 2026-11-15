@@ -44,3 +44,42 @@ for (const [name, d] of [
     assert.ok(meta.cells > 50e3 && meta.cells < 600e3, `${meta.cells} cells`);
   });
 }
+
+// Offset strips: both rows' fin faces and every row's ends on cell faces, the strips cut out the solver's (each odd
+// row half a pitch across, its last strip dropped where it would hang off), symmetric about the centreline.
+test('duct case, offset strips: a cell face on every strip\'s faces and ends, the solver\'s strips', async () => {
+  const { stripSegments } = await import('../src/lib/thermal/geometry.js');
+  const { finOfType } = await import('../src/lib/thermal/design.js');
+  const d = applyChanges(completeDesign(), [{ path: 'coolant.duct', value: 'open' }, { path: 'coolant.tip', value: 5 }, { path: 'coolant.side', value: 5 }]);
+  d.fin = finOfType('strip', d.fin);
+  const { files, meta } = ductCase(d, 'base', { procs: 2 });
+  const [xs, ys] = sectionEnds(files['system/blockMeshDict'], meta.start, meta.end.map((e, a) => e - meta.start[a]));
+  for (const [x0, x1, y0, y1] of meta.strips) for (const [v, list, ax] of [[x0, xs, 'x'], [x1, xs, 'x'], [y0, ys, 'y'], [y1, ys, 'y']]) assert.ok(near(list, v), `${ax} ${v}`);
+  // the solver's strips in the half from the centreline, mirrored: each full strip's footprint once
+  const W = d.base.W, solver = stripSegments(d).filter((s) => s.y + d.fin.t / 2 > W / 2 + 1e-9);
+  const ours = meta.strips.map(([x0, , y0, y1]) => [x0, y0 < 1e-9 ? y1 - d.fin.t / 2 : (y0 + y1) / 2]);
+  assert.equal(ours.length, solver.length);
+  for (const s of solver) assert.ok(ours.some(([x, c]) => Math.abs(x - s.x0) < 1e-6 && Math.abs(c - (s.y - W / 2)) < 1e-6), `strip at x ${s.x0}, y ${s.y}`);
+  assert.ok(meta.cells > 500e3 && meta.cells < 1.5e6, `${meta.cells} cells`);
+});
+
+// The strip channel cell (server/cfd/channel.js): a block per row, band and layer; the even rows' strip in the first
+// band, the odd rows' in the last; the probes inside the strips.
+test('channel case, offset strips: the rows alternate across the cell', async () => {
+  const { channelCase, stripProbes } = await import('../server/cfd/channel.js');
+  const { finOfType } = await import('../src/lib/thermal/design.js');
+  const d = completeDesign(); d.fin = finOfType('strip', d.fin);
+  const { files, meta } = channelCase(d, 'base');
+  const blocks = files['system/blockMeshDict'].split('\n').filter((l) => l.trim().startsWith('hex'));
+  assert.equal(blocks.length, meta.rows * 6);
+  const zone = (r, b, c) => blocks[(c * 3 + b) * meta.rows + r].match(/\) (solid|fluid) \(/)[1];
+  for (let r = 0; r < meta.rows; r++) {
+    for (let b = 0; b < 3; b++) assert.equal(zone(r, b, 0), 'solid', 'the base');
+    assert.deepEqual([zone(r, 0, 1), zone(r, 1, 1), zone(r, 2, 1)], r % 2 ? ['fluid', 'fluid', 'solid'] : ['solid', 'fluid', 'fluid'], `row ${r}`);
+  }
+  const p = finPitch(d).pitch;
+  for (const [[x, y], r] of stripProbes(d).map((q, n) => [q, stripProbes(d).rows[n]])) {
+    assert.ok(x > r * meta.len && x < (r + 1) * meta.len, `probe in row ${r}`);
+    assert.ok(r % 2 ? y > p / 2 - d.fin.t / 2 : y < d.fin.t / 2, `probe in row ${r}'s strip`);
+  }
+});
