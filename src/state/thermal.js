@@ -39,9 +39,11 @@ export const useThermal = create((set, get) => ({
   solve: { status: 'idle', result: null, error: null },
   // transient playback: the time on screen (s), playing, speed (sim seconds per real second)
   pb: { t: null, playing: false, speed: 60 },
-  // the temperature views: '3d' | 'section' | 'under' and the section's cut (mm along the flow, null: halfway), what
-  // the 3D view shows ('both' | 'solid' | 'fluid' | 'cfd'), the selected fin or pin column, the shared crosshair
-  field: { view: '3d', cut: null },
+  // the temperature views: '3d' | 'section' | 'under' (one at a time; on a wide screen all three show), the section's
+  // cut (mm along the flow, null: halfway), placing probes (a click pins one), the hottest and coolest marked (ext),
+  // the color scale fitted to what the view shows (fit); what the 3D view shows ('both' | 'solid' | 'fluid' | 'cfd'),
+  // the selected fin or pin column, the shared crosshair
+  field: { view: '3d', cut: null, placing: false, ext: true, fit: false },
   show: 'both',
   pick: null,
   hoverX: null,

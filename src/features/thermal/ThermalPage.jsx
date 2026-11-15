@@ -3,16 +3,17 @@
 // way, one over a wider range, the other fin types) and how far to trust it all (the solver's expected error, the CFD
 // check). Every input is in the Settings drawer (the navbar's gear); the solver (engine/thermal) runs in a worker on
 // every change.
-import { Bento, PageHeader, Section } from '../../components/layout/Bento.jsx';
+import { Bento, PageHeader, Section, Stack } from '../../components/layout/Bento.jsx';
 import { Status } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
+import { useWide } from '../../hooks/useElementWidth.js';
 import { useThermal } from '../../state/thermal.js';
 import { FIN_TYPES, FLUIDS, totalPower } from '../../lib/thermal/design.js';
 import { fmt } from '../../lib/format.js';
 import { Accuracy } from './Accuracy.jsx';
 import { FieldView } from './FieldView.jsx';
 import { FlowSection } from './FlowSection.jsx';
-import { ProfileCharts } from './ProfileCharts.jsx';
+import { AlongTile, ProfileCharts, UpTile } from './ProfileCharts.jsx';
 import { ResultStats } from './ResultStats.jsx';
 import { Sensitivity } from './Sensitivity.jsx';
 import { ThermalDock, WarmUp } from './WarmUp.jsx';
@@ -31,6 +32,26 @@ export function ThermalNav() {
 
 const PAGE_HINT = 'Conduction in the base and fins, coupled to the coolant between them, with published correlations for heat transfer and pressure drop. Method and validation are in docs/thermal-solver.md.';
 const FIELD_HINT = 'Every view shares one temperature scale. In 3D, drag to orbit, ctrl-scroll to zoom and shift-drag to pan; click a fin or pin to follow it in the charts.';
+
+// The temperature field: one view at a time with the charts beside it, or on a wide screen the three views at once,
+// the underside over the chart along the flow (one length scale) and the section over the chart up the fin.
+function Temperature({ result, stale }) {
+  const wide = useWide();
+  return (
+    <Section id="th-field" title="Temperature" hint={FIELD_HINT} className={stale ? 'is-stale' : undefined}>
+      <Bento>
+        {wide ? <>
+          <FieldView result={result} stale={stale} only="3d" />
+          <Stack span={3} className="field-col"><FieldView result={result} stale={stale} only="under" /><AlongTile result={result} aligned /></Stack>
+          <Stack span={3} className="field-col"><FieldView result={result} stale={stale} only="section" /><UpTile result={result} /></Stack>
+        </> : <>
+          <FieldView result={result} stale={stale} />
+          <ProfileCharts result={result} />
+        </>}
+      </Bento>
+    </Section>
+  );
+}
 
 // The line beside the title: what is being solved, and the solver's state while it works or when it can't. The
 // solve's size and timings are in Settings, Solver.
@@ -60,12 +81,7 @@ export function ThermalPage() {
         </div>
         {r && <>
           <ResultStats result={r} design={design} />
-          <Section id="th-field" title="Temperature" hint={FIELD_HINT} className={stale ? 'is-stale' : undefined}>
-            <Bento>
-              <FieldView result={r} stale={stale} />
-              <ProfileCharts result={r} />
-            </Bento>
-          </Section>
+          <Temperature result={r} stale={stale} />
           {r.series.t.length > 0 && <WarmUp result={r} design={design} />}
           <FlowSection result={r} design={design} />
           <Sensitivity solve={solve} design={design} />

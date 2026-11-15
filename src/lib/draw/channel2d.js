@@ -1,7 +1,9 @@
 // The CFD check's section (server/cfd/channelFields.js): one channel across the flow, the solver's on the left and the
 // CFD's on the right, on one temperature scale. The case is half a fin and half the gap; drawn mirrored about the
-// gap's middle it reads as a channel between two fins: half a fin, the gap, half a fin, the base under them. A channel
-// is far taller than it is wide, so the width is stretched (the factor is written under it).
+// gap's middle it reads as a channel between two fins: half a fin, the gap, half a fin, the base under them. The
+// solver's as its nodes hold it (one bulk coolant value, the fin's nodes up its height); the CFD's shaded smoothly
+// between its cells. A channel is far taller than it is wide, so the width is stretched: the height has its mm axis
+// up the left, the width its dimension (and the stretch) under each panel.
 //
 // mode 'T' colors both by temperature; 'U' the coolant by its speed along the flow (the solid plain), the solver's at
 // its one mean velocity.
@@ -10,7 +12,9 @@
 //     cell (from the fin's middle plane), yy across the drawn channel (both panels mark the point there)
 //   channelAt(v, section, y, z, mode) → { part, solver, cfd } at a point of the unit cell (°C, or m/s in the coolant)
 import { fitCanvas, font } from './canvas.js';
-import { heatCss, speedCss } from '../heat.js';
+import { hexRgb, paintField } from './field.js';
+import { heatCss, heatRgb, speedCss, speedRgb } from '../heat.js';
+import { fmt, niceTicks, tickFmt } from '../format.js';
 import { cellOf } from '../thermal/mesh.js';
 
 const partOf = (g, y, z) => (z < g.tb ? 'Base' : y < g.half ? 'Fin' : 'Coolant');
@@ -30,10 +34,10 @@ export function drawChannelPair(cv, { v, section: s, scale, C, at, mode = 'T' })
   const { ctx, w, h } = fitCanvas(cv, 0.72, 1);
   ctx.clearRect(0, 0, w, h);
   const g = v.geo, [lo, hi] = scale, Wmm = 2 * g.y2, Hmm = g.tb + g.H;
-  const m = { t: 22, b: 30, gap: Math.max(20, w * 0.07), side: 8 };
+  const m = { t: 22, b: 34, gap: Math.max(20, w * 0.07), l: 34, r: 8 };
   const ph = h - m.t - m.b, sz = ph / Hmm;
-  const pw = Math.min((w - 2 * m.side - m.gap) / 2, ph * 0.75), sy = pw / Wmm;
-  const x0 = (w - 2 * pw - m.gap) / 2, panels = [x0, x0 + pw + m.gap];
+  const pw = Math.min((w - m.l - m.r - m.gap) / 2, ph * 0.75), sy = pw / Wmm;
+  const x0 = m.l + (w - m.l - m.r - 2 * pw - m.gap) / 2, panels = [x0, x0 + pw + m.gap];
   const Y = (z) => m.t + ph - z * sz;
   // a box of the unit cell, and its mirror across the gap's middle
   const speed = mode === 'U', uMax = v.flow?.max || 1;
@@ -48,12 +52,12 @@ export function drawChannelPair(cv, { v, section: s, scale, C, at, mode = 'T' })
   box(pL, g.half, g.y2, g.tb, Hmm, sv.cool, v.flow?.solver);
   for (const [y0, y1, z0, z1, T] of sv.base) box(pL, y0, y1, z0, z1, T);
   for (const [z0, z1, T] of sv.fin) box(pL, 0, g.half, z0, z1, T);
-  // the CFD: every cell
-  const ny = g.ye.length - 1, nz = g.ze.length - 1, pR = panels[1];
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) {
-    const fluid = j >= g.jFin && k >= g.kBase;
-    box(pR, g.ye[j], g.ye[j + 1], g.ze[k], g.ze[k + 1], s.cfd[k * ny + j], fluid ? s.u[k * ny + j] : undefined);
-  }
+  // the CFD: its cells shaded smoothly, the half cell and its mirror (by speed: the solid plain)
+  const ny = g.ye.length - 1, pR = panels[1];
+  const val = speed ? (j, k) => (j >= g.jFin && k >= g.kBase ? s.u[k * ny + j] : null) : (j, k) => s.cfd[k * ny + j];
+  const rgb = speed ? (u) => speedRgb(u, 0, uMax) : (T) => heatRgb(T, lo, hi), solid = hexRgb(C.line);
+  paintField(ctx, { x: pR, y: Y(Hmm), w: g.y2 * sy, h: Hmm * sz }, g.ye, g.ze, val, rgb, { solid, res: 1 });
+  paintField(ctx, { x: pR + g.y2 * sy - 0.5, y: Y(Hmm), w: g.y2 * sy + 0.5, h: Hmm * sz }, g.ye, g.ze, val, rgb, { solid, res: 1, mirror: true });
 
   // the solid's outline: the base, and the fin either side
   ctx.strokeStyle = C['ink-2']; ctx.lineWidth = 1;
@@ -67,9 +71,22 @@ export function drawChannelPair(cv, { v, section: s, scale, C, at, mode = 'T' })
   }
   ctx.font = font(C, 'small', 500); ctx.fillStyle = C.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   ctx.fillText(speed ? 'Solver (mean only)' : 'Solver', pL + pw / 2, m.t - 8); ctx.fillText('CFD', pR + pw / 2, m.t - 8);
-  ctx.font = font(C, 'caption'); ctx.fillStyle = C.muted;
-  const stretch = sy / sz;
-  ctx.fillText(`${(Wmm).toFixed(1)} mm across${stretch > 1.5 ? `, drawn ${stretch.toFixed(0)}× wider` : ''}`, w / 2, h - 10);
+  // the height up the left, in mm; the width under each panel, with the stretch
+  ctx.font = font(C, 'caption'); ctx.fillStyle = C['ink-2']; ctx.strokeStyle = C.axis; ctx.lineWidth = 1;
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  const zt = niceTicks(0, Hmm, 4);
+  for (const t of zt.ticks.filter((t) => t >= -1e-9 && t <= Hmm + 1e-9)) {
+    ctx.beginPath(); ctx.moveTo(panels[0] - 5, Y(t)); ctx.lineTo(panels[0], Y(t)); ctx.stroke();
+    ctx.fillText(tickFmt(t, zt.step), panels[0] - 8, Y(t));
+  }
+  ctx.save(); ctx.translate(7, m.t + ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('mm', 0, 0); ctx.restore();
+  const stretch = sy / sz, wide = `${fmt(Wmm, 1)} mm${stretch > 1.5 ? `, drawn ×${stretch.toFixed(0)}` : ''}`;
+  ctx.strokeStyle = C['ink-2']; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (const px of panels) {
+    const yy = Y(0) + 10;
+    ctx.beginPath(); ctx.moveTo(px, yy); ctx.lineTo(px + pw, yy); ctx.moveTo(px, yy - 4); ctx.lineTo(px, yy + 4); ctx.moveTo(px + pw, yy - 4); ctx.lineTo(px + pw, yy + 4); ctx.stroke();
+    ctx.fillText(wide, px + pw / 2, yy + 6);
+  }
 
   // the point being read, on both
   if (at) {

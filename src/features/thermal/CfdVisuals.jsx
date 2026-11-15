@@ -27,7 +27,7 @@ export function CfdVisuals({ v }) {
   const ref = useCanvas((cv) => { picker.current = drawChannelPair(cv, { v, section: s, scale: v.scale, C, at, mode: speed ? 'U' : 'T' }); }, [v, s, C, at, speed]);
   const read = at ? channelAt(v, s, at.y, at.z, speed ? 'U' : 'T') : null;
   const height = (z) => `${fmt(z < v.geo.tb ? z : z - v.geo.tb, 1)} mm ${z < v.geo.tb ? 'above the underside' : 'above the base'}`;
-  const readText = !read ? (speed ? 'Point at the section to read the flow speed.' : 'Point at the section to compare the solver and the CFD.')
+  const readText = !read ? null
     : speed ? (read.part === 'Coolant'
       ? <><b>Coolant</b> · {height(at.z)} · CFD {fmt(read.cfd, 2)} m/s · solver mean {fmt(read.solver, 2)} m/s</>
       : <><b>{read.part}</b> · solid</>)
