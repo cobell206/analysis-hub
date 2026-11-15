@@ -39,7 +39,7 @@ export function CfdCheck() {
   const stale = job?.status === 'done' && forDesign !== JSON.stringify(d);
   const p = job?.progress, r = job?.result, duct = r?.kind === 'duct', done = job?.status === 'done';
   return (
-    <Tile span={12} spanXl={8} className="cfd-check" title="CFD check" hint={HINT}
+    <Tile span={12} className="cfd-check" title="CFD check" hint={HINT}
       actions={!why && <Button size="sm" icon={done ? 'reset' : 'play'} variant={done ? undefined : 'primary'} disabled={busy} onClick={() => startCfd('base')}>{done ? 'Run again' : 'Check with CFD'}</Button>}>
       <Note>{why || (isOpen(d)
         ? 'OpenFOAM solves the air around this sink in its duct. Flow only, no heat.'

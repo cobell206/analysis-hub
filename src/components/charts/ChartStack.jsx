@@ -1,7 +1,8 @@
 // Charts stacked on one x axis: each plot's name at its top left, the same left margin for all (the widest their y
 // labels need) so their plots line up, one crosshair through all of them and the x axis only under the bottom one.
-// plots: [{ key, name, plot, height }]; the rest (xLabel, xUnit, onScrub, cursorX, hoverX, onHoverX, …) goes to every
-// chart. Without hoverX the stack keeps its own crosshair.
+// plots: [{ key, name, plot, height, fill }] (fill: this plot grows to take the height the stack is given beyond its
+// natural one, e.g. a tile stretched to its row); the rest (xLabel, xUnit, onScrub, cursorX, hoverX, onHoverX, …)
+// goes to every chart. Without hoverX the stack keeps its own crosshair.
 import { useCallback, useState } from 'react';
 import { Chart } from './Chart.jsx';
 
@@ -15,9 +16,9 @@ export function ChartStack({ plots, label, hoverX, onHoverX, ...shared }) {
   return (
     <div className="chart-stack" role="group" aria-label={label}>
       {plots.map((p, i) => (
-        <div className="chart-stack__item" key={p.key}>
+        <div className={p.fill ? 'chart-stack__item chart-stack__item--fill' : 'chart-stack__item'} key={p.key}>
           <span className="chart-stack__name" style={{ left: gutter }}>{p.name}</span>
-          <Chart plot={p.plot} label={p.label || p.name} height={p.height} gutter={gutter} onGutter={(need) => report(p.key, need)}
+          <Chart plot={p.plot} label={p.label || p.name} height={p.height} fill={p.fill} gutter={gutter} onGutter={(need) => report(p.key, need)}
             xAxis={i === plots.length - 1} {...hover} {...shared} />
         </div>
       ))}
