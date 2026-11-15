@@ -22,3 +22,8 @@
 .chart__key { display: inline-block; flex: none; width: 14px; height: 2px; border-radius: 1px; background: currentColor; }
 .chart__key--dash { background: linear-gradient(90deg, currentColor 0 5px, transparent 5px 9px, currentColor 9px); }
 .chart__unit { margin-left: -5px; font-weight: 500; color: var(--ink-2); }
+/* charts stacked on one x axis (components/charts/ChartStack): each plot's name in the strip above it, at the plot's
+   left edge, under the hover chip */
+.chart-stack { display: flex; flex-direction: column; }
+.chart-stack__item { position: relative; }
+.chart-stack__name { position: absolute; top: 4px; z-index: 1; pointer-events: none; font: 500 var(--fs-small)/18px var(--body); color: var(--ink-2); }

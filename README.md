@@ -124,16 +124,17 @@ The Thermal page shows:
   or the base's underside, on one temperature scale or one fitted to the view. Pointing at a part reads its
   temperature. Probes and marks at the hottest and coolest points can be placed on it. Clicking a fin follows it in
   the charts of temperature along the flow and up the fin.
-- **Warm-up**: the transient from cold for a step, a pulse or a cycle: the hottest source, the base, the fin tips and
-  the coolant outlet against time. The dock plays it back through every view.
+- **Warm-up**: the transient from cold for a step, a pulse or a cycle, on one time axis: the hottest source, the
+  base, the fin tips and the coolant outlet, the probes and the power put in, with each one's value at the moment on
+  screen and its peak beside them. The dock plays it back through every view.
 - **Flow**: the operating point (the sink's pressure drop against the fan or pump curve) and the numbers behind the
-  heat transfer.
+  heat transfer and the pressure drop.
 - **Sensitivity**: each setting moved 10% either way with the rest held. For each setting the table shows the better
   direction, how much it cools the hottest source, and the change in pressure drop and mass, ranked by the gain.
-  Under it, charts of the hottest source, pressure drop and mass across the selected row's setting, from half to double
-  its value, show where the gains fade and the costs climb.
-- **Fin types**: every fin type at its default sizes on the same base, coolant and load.
-- **How far to trust it**: the [trust block](#the-trust-block) and the "Check with CFD" button.
+  Beside it, the selected row's setting from half to double its value (the hottest source, pressure drop and mass on
+  one axis) shows where the gains fade and the costs climb. Then each other fin type at its default sizes, as the
+  change from this design.
+- **Accuracy**: the [trust block](#the-trust-block) and the "Check with CFD" button with its comparison and pictures.
 - Saved designs (Settings, Designs). From agents: proposed designs, which the user loads or dismisses, and notes
   pointing at part of the page, which the page scrolls to and sets up when the user clicks Show me.
 
@@ -334,7 +335,7 @@ syntax, so a client needs no other documentation.
 | Group | Tools | Notes |
 | --- | --- | --- |
 | Model | `describe_model` | Settings, choices, metrics, accuracy |
-| Evaluate | `evaluate_design`, `evaluate_designs`, `sweep_setting`, `compare_fin_types` | Up to 64 designs a batch and 41 values a sweep; a sweep with no values runs half to double the setting, as the page's curve. `evaluate_design` also returns the hottest and coolest points, up to 16 probes and, on request, the transient run |
+| Evaluate | `evaluate_design`, `evaluate_designs`, `sweep_setting`, `compare_fin_types` | Up to 64 designs a batch and 41 values a sweep; a sweep with no values runs half to double the setting, as the page's curve. `compare_fin_types` gives this design and each type at its default sizes on one grid. `evaluate_design` also returns the hottest and coolest points, up to 16 probes and, on request, the transient run |
 | Sensitivity | `sensitivity` | Moves each setting a step either way (default 10%) and ranks the settings by the gain in any quantity (default the hottest source). Returns both sides' changes in every quantity and the slope per unit of the setting |
 | Optimize | `optimize_design`, `pareto_front`, `check_optimization`, `cancel_optimization` | Up to 8 variables. Objectives and constraints on steady metrics, the transient run or settings. Trade-off fronts of two or three objectives |
 | The user's designs | `list_designs`, `current_design`, `propose_design`, `check_proposal` | Read the saved designs and the design on screen; propose a design to the user |

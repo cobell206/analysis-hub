@@ -9,7 +9,7 @@ import { useThermal } from '../../state/thermal.js';
 import { SECTIONS } from '../thermal/ThermalPage.jsx';
 
 // the agent's names for the sections and views, to the page's
-const IDS = { temperature: 'th-field', 'warm-up': 'th-warmup', flow: 'th-flow', sensitivity: 'th-sensitivity', 'fin types': 'th-compare' };
+const IDS = { temperature: 'th-field', 'warm-up': 'th-warmup', flow: 'th-flow', sensitivity: 'th-sensitivity', accuracy: 'th-accuracy' };
 const VIEWS = { '3d': '3d', section: 'section', underside: 'under' };
 
 export function PointerCard() {

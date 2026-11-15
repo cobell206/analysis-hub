@@ -7,6 +7,8 @@
 // each series' own); the x quantity and unit, "Time (s)", is centered under the tick labels (xLabel, xUnit).
 // A second y axis (plot.right, lib/chartLayout): its series' unit reads down the right edge, its ticks on the left
 // axis's gridlines; each axis title takes its line's color when it carries one line, so a line reads against its axis.
+// Stacked on one x axis (ChartStack): gutter, the shared left margin, and onGutter, told the margin this chart's own
+// labels need; xAxis false leaves out the x labels, title and x chip (all but the bottom chart).
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useElementSize } from '../../hooks/useElementWidth.js';
 import { usePalette } from '../../hooks/useTheme.js';
@@ -28,7 +30,7 @@ const titleColor = (plot, right) => {
   return colors.length === 1 ? colors[0] : undefined;
 };
 
-export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, fill, xFmt, onScrub, cursorX, hoverX, onHoverX }) {
+export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, fill, xFmt, onScrub, cursorX, hoverX, onHoverX, gutter, onGutter, xAxis = true }) {
   const wrapRef = useRef(null);
   const svgRef = useRef(null);
   const valRef = useRef(null);
@@ -46,7 +48,9 @@ export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, 
 
   const yTitle = useMemo(() => yTitleOf(plot), [plot]);
   const yTitleR = useMemo(() => yTitleROf(plot), [plot]);
-  const layout = useMemo(() => (W > 0 ? layoutChart({ plot, height, fixedX, fillH, yTitle: !!yTitle, yTitleR: !!yTitleR, fontPx: C.fs.caption }, W) : null), [plot, W, height, fixedX, fillH, yTitle, yTitleR, C.fs.caption]);
+  const layout = useMemo(() => (W > 0 ? layoutChart({ plot, height, fixedX, fillH, yTitle: !!yTitle, yTitleR: !!yTitleR, fontPx: C.fs.caption, gutter, xAxis }, W) : null), [plot, W, height, fixedX, fillH, yTitle, yTitleR, C.fs.caption, gutter, xAxis]);
+  const need = layout?.need;
+  useEffect(() => { if (onGutter && need) onGutter(need); }, [onGutter, need]);
 
   const at = (e) => xAtPointer(layout, e.clientX - svgRef.current.getBoundingClientRect().left);
   const onMove = (e) => {
@@ -108,7 +112,7 @@ export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, 
           onBlur={() => setHover(null)}
           onKeyDown={onKey}
         >
-          <Plot layout={layout} C={C} xZero={xZero} xTitle={xLabel && xUnit ? `${xLabel} (${xUnit})` : xLabel || xUnit} yTitle={yTitle} yTitleR={yTitleR} />
+          <Plot layout={layout} C={C} xZero={xZero} xAxis={xAxis} xTitle={xLabel && xUnit ? `${xLabel} (${xUnit})` : xLabel || xUnit} yTitle={yTitle} yTitleR={yTitleR} />
           {on && (
             <g>
               <line x1={layout.X(hx)} x2={layout.X(hx)} y1={layout.T} y2={layout.B} stroke={C['ink-2']} strokeWidth="1" />
@@ -129,7 +133,7 @@ export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, 
             ))}
             {!perSeries && !each && sfx && <span className="chart__unit">{sfx.trim()}</span>}
           </div>
-          <div className="chart__chip chart__chip--x" ref={xRef} style={{ top: layout.B + 3 }}>{xText}</div>
+          {xAxis && <div className="chart__chip chart__chip--x" ref={xRef} style={{ top: layout.B + 3 }}>{xText}</div>}
         </>
       )}
     </div>
@@ -137,7 +141,7 @@ export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, 
 }
 
 // Everything that does not follow the pointer or the playback cursor: grid, axes, reference lines, bands, series, marks.
-const Plot = memo(function Plot({ layout, C, xZero, xTitle, yTitle, yTitleR }) {
+const Plot = memo(function Plot({ layout, C, xZero, xAxis, xTitle, yTitle, yTitleR }) {
   const { pn, L, R, T, B, pw, r, X, Y, Yof, y0, y1, yt, ytr, labels, xt, x0, x1, yTitleX, yTitleXR } = layout;
   const lastTick = xt.ticks[xt.ticks.length - 1];
   return (
@@ -145,7 +149,7 @@ const Plot = memo(function Plot({ layout, C, xZero, xTitle, yTitle, yTitleR }) {
       {/* the y title reads up the left edge, centered on the plot; the x title is centered under it */}
       {yTitle && <text className="chart__axis-title" style={{ fill: titleColor(pn, false) }} transform={`translate(${yTitleX} ${(T + B) / 2}) rotate(-90)`} textAnchor="middle" dominantBaseline="middle">{yTitle}</text>}
       {ytr && ytr.ticks.map((v) => <text key={`yr${v}`} x={R + 6} y={ytr.Y(v)} textAnchor="start" dominantBaseline="middle" className="chart__label">{ytr.text(v)}</text>)}
-      {xTitle && <text className="chart__axis-title" x={L + pw / 2} y={B + 34} textAnchor="middle">{xTitle}</text>}
+      {xAxis && xTitle && <text className="chart__axis-title" x={L + pw / 2} y={B + 34} textAnchor="middle">{xTitle}</text>}
       {/* a second y axis: its title reads down the right edge (after the x title, so the left y and x titles come first) */}
       {ytr && yTitleR && <text className="chart__axis-title" style={{ fill: titleColor(pn, true) }} transform={`translate(${yTitleXR} ${(T + B) / 2}) rotate(90)`} textAnchor="middle" dominantBaseline="middle">{yTitleR}</text>}
       {yt.ticks.filter((v) => v >= y0 && v <= y1).map((v) => (
@@ -159,9 +163,9 @@ const Plot = memo(function Plot({ layout, C, xZero, xTitle, yTitle, yTitleR }) {
         return (
           <g key={`x${v}`}>
             {Math.abs(v) < 1e-9 && xZero && <line x1={X(v)} x2={X(v)} y1={T} y2={B} stroke={C.axis} strokeWidth="1" />}
-            <text x={anc === 'end' ? Math.min(X(v) + 8, L + pw + r - 2) : X(v)} y={B + 16} textAnchor={anc} className="chart__label">
+            {xAxis && <text x={anc === 'end' ? Math.min(X(v) + 8, L + pw + r - 2) : X(v)} y={B + 16} textAnchor={anc} className="chart__label">
               {tickFmt(v, xt.step)}
-            </text>
+            </text>}
           </g>
         );
       })}
@@ -173,7 +177,8 @@ const Plot = memo(function Plot({ layout, C, xZero, xTitle, yTitle, yTitleR }) {
       {(pn.xRefs || []).filter((rf) => Number.isFinite(rf.x) && rf.x >= x0 && rf.x <= x1).map((rf, i) => (
         <g key={`xr${i}`}>
           <line x1={X(rf.x)} x2={X(rf.x)} y1={T} y2={B} stroke={rf.color || C['ink-2']} strokeWidth="1.25" strokeDasharray="6 3" />
-          {rf.label && <text x={X(rf.x) - 6} y={T + 12} textAnchor="end" className="chart__label">{rf.label}</text>}
+          {/* its label left of the line, or right of it near the plot's left edge */}
+          {rf.label && <text x={X(rf.x) - L < 90 ? X(rf.x) + 6 : X(rf.x) - 6} y={T + 12} textAnchor={X(rf.x) - L < 90 ? 'start' : 'end'} className="chart__label">{rf.label}</text>}
         </g>
       ))}
       {(pn.refs || []).filter((rf) => isFinite(rf.y)).map((rf, i) => (

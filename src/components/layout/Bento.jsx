@@ -33,12 +33,13 @@ export function Bento({ children, className, as: Tag = 'div', ...rest }) {
   return <Tag className={cx('bento', className)} {...rest}>{children}</Tag>;
 }
 
-// A card in the grid. span: columns at desktop width (1–12); spanMd: columns at tablet width; rows: row span.
+// A card in the grid. span: columns at desktop width (1–12); spanMd: at tablet width; spanXl: on a wide screen
+// (a 27" or 32" monitor; default span); rows: row span.
 // Header: title, unit (shown inline, e.g. a chart's units), hint (behind an info button; infoLabel names it when
 // the title isn't plain text) and actions. flush removes the body padding (for tables and stacks).
-export function Tile({ span = 12, spanMd, rows, title, unit, hint, infoLabel, actions, children, className, flush, as: Tag = 'div', ...rest }) {
+export function Tile({ span = 12, spanMd, spanXl, rows, title, unit, hint, infoLabel, actions, children, className, flush, as: Tag = 'div', ...rest }) {
   return (
-    <Tag className={cx('tile', `span-${span}`, spanMd && `md-span-${spanMd}`, rows && `rows-${rows}`, flush && 'tile--flush', className)} {...rest}>
+    <Tag className={cx('tile', `span-${span}`, spanMd && `md-span-${spanMd}`, spanXl && `xl-span-${spanXl}`, rows && `rows-${rows}`, flush && 'tile--flush', className)} {...rest}>
       {(title || actions) && (
         <div className="tile__head">
           <div className="tile__title">
@@ -55,6 +56,6 @@ export function Tile({ span = 12, spanMd, rows, title, unit, hint, infoLabel, ac
 }
 
 // Vertical stack of tiles that acts as one grid cell (e.g. one design column).
-export function Stack({ span = 12, spanMd, children, className, ...rest }) {
-  return <div className={cx('stack', `span-${span}`, spanMd && `md-span-${spanMd}`, className)} {...rest}>{children}</div>;
+export function Stack({ span = 12, spanMd, spanXl, children, className, ...rest }) {
+  return <div className={cx('stack', `span-${span}`, spanMd && `md-span-${spanMd}`, spanXl && `xl-span-${spanXl}`, className)} {...rest}>{children}</div>;
 }

@@ -35,7 +35,7 @@ export function SavedDesigns() {
         {list.map((d) => (
           <li key={d.id} className="saved-row">
             <div className="saved-row__text">
-              <span className="saved-row__name">{d.name}{JSON.stringify(d.design) === onScreen && <span className="fin-compare__tag">On screen</span>}</span>
+              <span className="saved-row__name">{d.name}{JSON.stringify(d.design) === onScreen && <span className="saved-row__tag">On screen</span>}</span>
               <span className="saved-row__meta">{[when(d.savedAt), ...(d.metrics ? [`${fmt(d.metrics.Tpeak, 1)} °C`, `${fmt(d.metrics.Rth, 3)} K/W`, dpText(d.metrics.dp)] : [])].join(' · ')}</span>
             </div>
             {asking === d.id

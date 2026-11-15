@@ -12,7 +12,7 @@
 import { fmt, niceTicks, tickFmt } from './format.js';
 
 // The strip above the plot (the hover value chip, clear of the data) and the x axis labels and title below it.
-const HEAD = 26, FOOT = 40, RIGHT = 12;
+const HEAD = 26, FOOT = 40, FOOT_BARE = 6, RIGHT = 12;
 // Left of the plot: the y tick labels (6 px off the plot, as wide as the widest) and a y axis title on its side, its
 // line box (TITLE_W) as far from the labels as the x title's is from the x labels (TITLE_GAP).
 const TICK_GAP = 6, TITLE_W = 14, TITLE_GAP = 4, EDGE = 2;
@@ -21,12 +21,15 @@ const TICK_GAP = 6, TITLE_W = 14, TITLE_GAP = 4, EDGE = 2;
 export const tickWidth = (text, px = 11) => [...text].reduce((w, ch) => w + (ch === '.' ? 3 : 6) * px / 10, 0);
 
 // cfg: { plot, height (natural plot height), fixedX: [x0, x1], fillH (stretch to this total height, never below natural),
-//   yTitle, yTitleR (leave room for the left and right y axis titles), fontPx (the labels' size, default 11) }
+//   yTitle, yTitleR (leave room for the left and right y axis titles), fontPx (the labels' size, default 11),
+//   gutter (the least left margin: charts stacked on one x axis share the widest's, so their plots line up),
+//   xAxis (false: no x labels or title, for all but the bottom of a stack) }
+// Returns the layout and need, the left margin this chart's own labels need.
 export function layoutChart(cfg, W) {
   const pn = cfg.plot;
-  const minPh = cfg.height || 140;
-  const ph = cfg.fillH ? Math.max(minPh, Math.floor(cfg.fillH) - HEAD - FOOT) : minPh;
-  const H = HEAD + ph + FOOT, minH = HEAD + minPh + FOOT;
+  const minPh = cfg.height || 140, foot = cfg.xAxis === false ? FOOT_BARE : FOOT;
+  const ph = cfg.fillH ? Math.max(minPh, Math.floor(cfg.fillH) - HEAD - foot) : minPh;
+  const H = HEAD + ph + foot, minH = HEAD + minPh + foot;
 
   let x0 = Infinity, x1 = -Infinity;
   if (cfg.fixedX) [x0, x1] = cfg.fixedX;
@@ -38,11 +41,12 @@ export function layoutChart(cfg, W) {
   const side = (title) => (title ? TITLE_W + TITLE_GAP : 0);
   const first = place(cfg, W, x0, x1, ph, 44 + side(cfg.yTitle), pn.right ? 44 + side(cfg.yTitleR) : RIGHT);
   const labelW = Math.max(...first.yt.ticks.filter((v) => v >= first.y0 && v <= first.y1).map((v) => tickWidth(tickFmt(v, first.yt.step), cfg.fontPx)), 0);
-  const L = Math.round(EDGE + side(cfg.yTitle) + labelW + TICK_GAP);
+  const need = Math.round(EDGE + side(cfg.yTitle) + labelW + TICK_GAP), L = Math.max(need, cfg.gutter || 0);
   const labelWR = first.ytr ? Math.max(...first.ytr.ticks.map((v) => tickWidth(first.ytr.text(v), cfg.fontPx)), 0) : 0;
   const Rm = first.ytr ? Math.round(TICK_GAP + labelWR + side(cfg.yTitleR) + EDGE) : RIGHT;
   const done = place(cfg, W, x0, x1, ph, L, Rm);
-  return { ...done, H, minH, yTitleX: L - TICK_GAP - labelW - TITLE_GAP - TITLE_W / 2,
+  // the y title at the left edge, so a stack's titles line up whatever their labels' widths
+  return { ...done, H, minH, need, yTitleX: EDGE + TITLE_W / 2,
     yTitleXR: done.R + TICK_GAP + labelWR + TITLE_GAP + TITLE_W / 2 };
 }
 

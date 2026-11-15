@@ -1,22 +1,23 @@
 // The thermal page: a heat sink design tool. The headline numbers, the temperature field (3D, section, underside)
-// with lines through it, the warm-up run, the flow's operating point, which setting a small change helps most (and
-// one setting over a wider range) and the fin types side by side. Every input is
-// in the Settings drawer (the navbar's gear); the solver (engine/thermal) runs in a worker on every change.
+// with lines through it, the warm-up run, the flow's operating point, which change helps most (a setting moved either
+// way, one over a wider range, the other fin types) and how far to trust it all (the solver's expected error, the CFD
+// check). Every input is in the Settings drawer (the navbar's gear); the solver (engine/thermal) runs in a worker on
+// every change.
 import { Bento, PageHeader, Section } from '../../components/layout/Bento.jsx';
 import { Status } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
 import { useThermal } from '../../state/thermal.js';
 import { FIN_TYPES, FLUIDS, totalPower } from '../../lib/thermal/design.js';
 import { fmt } from '../../lib/format.js';
+import { Accuracy } from './Accuracy.jsx';
 import { FieldView } from './FieldView.jsx';
-import { FinCompare } from './FinCompare.jsx';
 import { FlowSection } from './FlowSection.jsx';
 import { ProfileCharts } from './ProfileCharts.jsx';
 import { ResultStats } from './ResultStats.jsx';
 import { Sensitivity } from './Sensitivity.jsx';
 import { ThermalDock, WarmUp } from './WarmUp.jsx';
 
-export const SECTIONS = [['th-field', 'Temperature'], ['th-warmup', 'Warm-up'], ['th-flow', 'Flow'], ['th-sensitivity', 'Sensitivity'], ['th-compare', 'Fin types']];
+export const SECTIONS = [['th-field', 'Temperature'], ['th-warmup', 'Warm-up'], ['th-flow', 'Flow'], ['th-sensitivity', 'Sensitivity'], ['th-accuracy', 'Accuracy']];
 
 // The section links, in the navbar: the one way to move around the page. Warm-up is there while there is a run.
 export function ThermalNav() {
@@ -68,7 +69,7 @@ export function ThermalPage() {
           {r.series.t.length > 0 && <WarmUp result={r} design={design} />}
           <FlowSection result={r} design={design} />
           <Sensitivity solve={solve} design={design} />
-          <FinCompare compare={solve.compare} stale={solve.compareId !== solve.id} design={design} />
+          <Accuracy result={r} />
         </>}
       </main>
       <ThermalDock result={r} />

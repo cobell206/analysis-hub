@@ -43,9 +43,9 @@ export async function cfdDuct(design, mesh, dir, onProgress) {
 // [{ label, unit, dec, tier1, cfd, diff }]
 export function ductRows(t1, cfd) {
   return [
-    { label: 'Air through the fins (share of the duct\'s flow)', unit: '%', dec: 1, tier1: t1.share * 100, cfd: cfd.share * 100 },
-    { label: 'Velocity between the fins, mid-length', unit: 'm/s', dec: 2, tier1: t1.U, cfd: cfd.Ufin },
-    { label: 'Pressure drop, floor 5 mm before to 5 mm after', unit: 'Pa', dec: 2, tier1: t1.dpExit, cfd: cfd.dp },
-    ...(Number.isFinite(cfd.dpMixed) ? [{ label: 'Pressure drop once mixed out (what a fan sees)', unit: 'Pa', dec: 2, tier1: t1.dp, cfd: cfd.dpMixed }] : []),
+    { label: 'Share through the fins', unit: '%', dec: 1, tier1: t1.share * 100, cfd: cfd.share * 100 },
+    { label: 'Channel velocity, mid-length', unit: 'm/s', dec: 2, tier1: t1.U, cfd: cfd.Ufin },
+    { label: 'Pressure drop across the sink', unit: 'Pa', dec: 2, tier1: t1.dpExit, cfd: cfd.dp },
+    ...(Number.isFinite(cfd.dpMixed) ? [{ label: 'Pressure drop, mixed out', unit: 'Pa', dec: 2, tier1: t1.dp, cfd: cfd.dpMixed }] : []),
   ].map((r) => ({ ...r, diff: r.tier1 / r.cfd - 1 }));
 }

@@ -1,11 +1,14 @@
-// The transient: temperatures through the run (the hottest source, the base's mean, the hottest fin tip and the
-// coolant leaving), the power put in, the probes placed on the temperature view, and the dock that plays the run back through every view on the page. The load
-// profile itself is set in Settings, Heat load, with its timings.
+// The transient on one time axis: the temperatures through the run (the hottest source, the hottest fin tip, the base's
+// mean and the coolant leaving), the probes placed on the temperature view (when there are any) and the power put in,
+// stacked with one crosshair; beside them each line's value at the moment on screen and its peak through the run, which
+// is also their legend. The dock plays the run back through every view on the page. The load profile itself is set in
+// Settings, Heat load, with its timings.
 import { useEffect, useMemo } from 'react';
-import { Chart } from '../../components/charts/Chart.jsx';
+import { ChartStack } from '../../components/charts/ChartStack.jsx';
 import { Bento, Section, Tile } from '../../components/layout/Bento.jsx';
 import { Dock, DockPlayback } from '../../components/layout/Dock.jsx';
-import { KeyValues, Legend, Note } from '../../components/ui/display.jsx';
+import { Swatch } from '../../components/ui/display.jsx';
+import { Table } from '../../components/ui/Table.jsx';
 import { usePalette } from '../../hooks/useTheme.js';
 import { interp } from '../../lib/interp.js';
 import { useThermal } from '../../state/thermal.js';
@@ -15,66 +18,63 @@ import { timeText } from './format.js';
 import { useProbes } from './Probes.jsx';
 
 const minutes = (tEnd) => tEnd > 300;
+// the run's temperatures: name, series, color
+const LINES = [['Hottest source', 'peak', 't-peak'], ['Hottest fin tip', 'finTip', 't-fin'], ['Base, mean', 'baseMean', 't-base'], ['Coolant out', 'fluidOut', 't-fluid']];
 
 export function WarmUp({ result, design }) {
   const C = usePalette();
   const t = useThermal((s) => s.pb.t), hoverX = useThermal((s) => s.hoverX);
-  const S = result.series, mins = minutes(S.t[S.t.length - 1] || 0), k = mins ? 1 / 60 : 1;
+  const S = result.series, end = S.t[S.t.length - 1] || 0, mins = minutes(end), k = mins ? 1 / 60 : 1;
   const steady = result.summary, hottest = Math.max(...S.peak, steady.Tpeak), Tin = design.coolant.Tin;
-  const limitShown = design.limit <= hottest + 0.6 * (hottest - Tin);
-  const plot = useMemo(() => {
-    const line = (arr) => S.t.map((tt, i) => [tt * k, arr[i]]);
-    return {
-      dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 2,
-      series: [
-        { name: 'Coolant out', color: C['t-fluid'], pts: line(S.fluidOut) },
-        { name: 'Hottest fin tip', color: C['t-fin'], pts: line(S.finTip) },
-        { name: 'Base, mean', color: C['t-base'], pts: line(S.baseMean) },
-        { name: 'Hottest source', color: C['t-peak'], pts: line(S.peak) },
-      ],
-      refs: design.load.kind === 'step' ? [{ y: steady.Tpeak, color: C['t-peak'], label: 'Steady', end: true }] : [],
-      // the limit, when it is near enough to the run to draw without flattening it
-      limits: limitShown ? [{ y: design.limit, side: 'above', state: 'crit', label: `Limit ${design.limit} °C` }] : [],
-    };
-  }, [S, k, C, design.load.kind, design.limit, steady.Tpeak, limitShown]);
   const probes = useProbes(result.mesh);
-  const probePlot = useMemo(() => (!probes.length || !result.frames.length ? null : {
-    dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 2,
-    series: probes.map((pr) => ({ name: `Probe ${pr.n}`, color: C[`probe-${pr.n}`], pts: result.frames.map((fr) => [fr.t * k, valueOf(fr.field, pr.cell)]) })),
-  }), [probes, result.frames, k, C]);
-  const power = useMemo(() => ({ dec: 1, sfx: ' W', yUnit: 'W', zero: true, minSpan: 1, series: [{ name: 'Power in', color: C['t-power'], pts: S.t.map((tt, i) => [tt * k, S.power[i]]) }] }), [S, k, C]);
+  // every line through the run: [name, color, [[t s, value]], unit]
+  const lines = useMemo(() => [
+    ...LINES.map(([name, key, col]) => [name, C[col], S.t.map((tt, i) => [tt, S[key][i]]), '°C']),
+    ...(result.frames.length ? probes.map((pr) => [`Probe ${pr.n}`, C[`probe-${pr.n}`], result.frames.map((fr) => [fr.t, valueOf(fr.field, pr.cell)]), '°C']) : []),
+    ['Power in', C['t-power'], S.t.map((tt, i) => [tt, S.power[i]]), 'W'],
+  ], [S, result.frames, probes, C]);
+  const plots = useMemo(() => {
+    const series = (from, to) => lines.slice(from, to).map(([name, color, pts]) => ({ name, color, pts: pts.map(([tt, v]) => [tt * k, v]) }));
+    const nProbes = lines.length - LINES.length - 1;
+    // the limit, when it is near enough to the run to draw without flattening it; the time to 63% of a step's rise
+    const limitShown = design.limit <= hottest + 0.6 * (hottest - Tin), tau = design.load.kind === 'step' ? steady.tau : null;
+    const list = [{
+      key: 'T', name: 'Temperatures', height: 200,
+      plot: {
+        dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 2, series: series(0, LINES.length),
+        refs: design.load.kind === 'step' ? [{ y: steady.Tpeak, color: C['t-peak'], label: 'Steady', end: true }] : [],
+        limits: limitShown ? [{ y: design.limit, side: 'above', state: 'crit', label: `Limit ${design.limit} °C` }] : [],
+        xRefs: tau ? [{ x: tau * k, label: `63% · ${timeText(tau)}` }] : [],
+      },
+    }];
+    if (nProbes) list.push({ key: 'P', name: 'Probes', height: 110, plot: { dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 2, series: series(LINES.length, LINES.length + nProbes) } });
+    list.push({ key: 'W', name: 'Power in', height: 56, plot: { dec: 1, sfx: ' W', yUnit: 'W', zero: true, minSpan: 1, series: series(-1) } });
+    return list;
+  }, [lines, k, C, design.load.kind, design.limit, steady.Tpeak, steady.tau, hottest, Tin]);
   const setT = (x) => useThermal.getState().setPb({ t: x / k, playing: false });
-  const share = { hoverX, onHoverX: (x) => useThermal.getState().setHoverX(x) };
-  const at = t === null ? null : t * k;
-  const tauText = result.summary.tau ? `It reaches 63% of its steady rise in ${timeText(result.summary.tau)}.` : '';
+  const at = t ?? end;
   return (
-    <Section id="th-warmup" title="Warm-up" hint="The run starts with the whole sink at the inlet temperature. Drag across a chart or press play to see that moment in the views above.">
+    <Section id="th-warmup" title="Warm-up" hint="The run starts with the whole sink at the inlet temperature. Drag across the charts or press play to see that moment in the views above.">
       <Bento>
-        <Tile span={8} title="Temperatures" unit={limitShown ? undefined : `${design.limit} °C limit is above the scale`}>
-          <Legend small items={plot.series.map((s) => ({ kind: 'line', color: s.color, label: s.name }))} />
-          <Chart plot={plot} label="Temperatures through the run" xLabel="Time" xUnit={mins ? 'min' : 's'} height={220} onScrub={setT} cursorX={at} {...share} />
-          {tauText && <Note>{tauText}</Note>}
+        <Tile span={8} spanXl={9}>
+          <ChartStack plots={plots} label="The run: temperatures, probes and power" xLabel="Time" xUnit={mins ? 'min' : 's'}
+            onScrub={setT} cursorX={at * k} hoverX={hoverX} onHoverX={(x) => useThermal.getState().setHoverX(x)} />
         </Tile>
-        <Tile span={4} title="Heat load" hint="Total power of all sources.">
-          <Chart plot={power} label="Power put in through the run" xLabel="Time" xUnit={mins ? 'min' : 's'} height={120} onScrub={setT} cursorX={at} {...share} />
-          <ReadAt result={result} t={t} />
+        <Tile span={4} spanXl={3} flush>
+          <Table variant="readout" aria-label="Each line at the moment on screen and at its peak">
+            <thead><tr><th scope="col"><span className="visually-hidden">Line</span></th><th scope="col">At {timeText(at)}</th><th scope="col">Peak</th></tr></thead>
+            <tbody>{lines.map(([name, color, pts, unit]) => (
+              <tr key={name}>
+                <th scope="row"><Swatch color={color} />{name}</th>
+                <td>{fmt(interp(pts, Math.min(at, pts[pts.length - 1][0])), 1)} {unit}</td>
+                <td>{fmt(Math.max(...pts.map((p) => p[1])), 1)} {unit}</td>
+              </tr>
+            ))}</tbody>
+          </Table>
         </Tile>
-        {probePlot && <Tile span={12} title="Probes">
-          <Legend small items={probePlot.series.map((s) => ({ kind: 'line', color: s.color, label: s.name }))} />
-          <Chart plot={probePlot} label="The probes' temperatures through the run" xLabel="Time" xUnit={mins ? 'min' : 's'} height={200} onScrub={setT} cursorX={at} {...share} />
-        </Tile>}
       </Bento>
     </Section>
   );
-}
-
-// The numbers at the playback time, under the power chart.
-function ReadAt({ result, t }) {
-  const S = result.series, C = usePalette();
-  if (t === null || !S.t.length) return null;
-  const v = (arr) => interp(S.t.map((tt, i) => [tt, arr[i]]), Math.min(t, S.t[S.t.length - 1]));
-  const rows = [['Hottest source', S.peak, 't-peak'], ['Base, mean', S.baseMean, 't-base'], ['Hottest fin tip', S.finTip, 't-fin'], ['Coolant out', S.fluidOut, 't-fluid']];
-  return <KeyValues className="read-at" items={[['At', timeText(t)], ...rows.map(([label, arr, col]) => [label, `${fmt(v(arr), 1)} °C`, C[col]])]} />;
 }
 
 const SPEEDS = [{ value: 10, label: '10×' }, { value: 60, label: '60×' }, { value: 300, label: '300×' }];

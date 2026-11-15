@@ -1,6 +1,6 @@
 // The headline numbers of the steady solution: the hottest source against its limit, the thermal resistance, the
 // pressure drop and flow, the coolant's rise and the fins' efficiency. Each sub-line adds one fact that is shown
-// nowhere else; how far to trust the numbers is in the Flow section's trust tile.
+// nowhere else; how far to trust the numbers is in the Accuracy section.
 import { Bento, Tile } from '../../components/layout/Bento.jsx';
 import { Stat } from '../../components/ui/display.jsx';
 import { FLUIDS } from '../../lib/thermal/design.js';
