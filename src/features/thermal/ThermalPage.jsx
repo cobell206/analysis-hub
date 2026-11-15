@@ -82,8 +82,10 @@ export function ThermalPage() {
         {r && <>
           <ResultStats result={r} design={design} />
           <Temperature result={r} stale={stale} />
-          {r.series.t.length > 0 && <WarmUp result={r} design={design} />}
-          <FlowSection result={r} design={design} />
+          {/* on a very wide screen Warm-up and Flow share a row (styles: .section-pair) */}
+          {r.series.t.length > 0
+            ? <div className="section-pair"><WarmUp result={r} design={design} /><FlowSection result={r} design={design} /></div>
+            : <FlowSection result={r} design={design} />}
           <Sensitivity solve={solve} design={design} />
           <Accuracy result={r} />
         </>}

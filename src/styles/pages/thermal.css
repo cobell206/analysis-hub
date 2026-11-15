@@ -48,6 +48,10 @@
 .profile-stack > .tile { flex: 1 1 0; }
 @container workspace (min-width: 700px) and (max-width: 1099px) { .profile-stack { flex-direction: row; } }
 
+/* the warm-up's readout: each line's name on one line, its two numbers in what is left */
+.warmup-readout .table thead th:first-child { width: 50%; }
+.warmup-readout .table th[scope=row] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* the flow's numbers: the heat transfer (its regime line first) and the pressure drop, side by side, one to a row */
 .flow-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-6) var(--space-12); align-content: start; }
 .flow-numbers h4 { display: flex; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-3); }

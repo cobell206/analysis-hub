@@ -1,6 +1,6 @@
 // The transient on one time axis: the temperatures through the run (the hottest source, the hottest fin tip, the base's
-// mean and the coolant leaving), the probes placed on the temperature view (when there are any) and the power put in,
-// stacked with one crosshair; beside them each line's value at the moment on screen and its peak through the run, which
+// mean and the coolant leaving), the probes placed on the temperature view (when there are any) and the power put in
+// (when it changes: a pulse or a cycle), stacked with one crosshair; beside them each line's value at the moment on screen and its peak through the run, which
 // is also their legend. The dock plays the run back through every view on the page. The load profile itself is set in
 // Settings, Heat load, with its timings.
 import { useEffect, useMemo } from 'react';
@@ -48,7 +48,8 @@ export function WarmUp({ result, design }) {
       },
     }];
     if (nProbes) list.push({ key: 'P', name: 'Probes', height: 110, plot: { dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 2, series: series(LINES.length, LINES.length + nProbes) } });
-    list.push({ key: 'W', name: 'Power in', height: 56, plot: { dec: 1, sfx: ' W', yUnit: 'W', zero: true, minSpan: 1, series: series(-1) } });
+    // the power in, when it changes (a pulse or a cycle); a step's is one number, in the readout
+    if (design.load.kind !== 'step') list.push({ key: 'W', name: 'Power in', height: 56, plot: { dec: 1, sfx: ' W', yUnit: 'W', zero: true, minSpan: 1, series: series(-1) } });
     return list;
   }, [lines, k, C, design.load.kind, design.limit, steady.Tpeak, steady.tau, hottest, Tin]);
   const setT = (x) => useThermal.getState().setPb({ t: x / k, playing: false });
@@ -60,7 +61,7 @@ export function WarmUp({ result, design }) {
           <ChartStack plots={plots} label="The run: temperatures, probes and power" xLabel="Time" xUnit={mins ? 'min' : 's'}
             onScrub={setT} cursorX={at * k} hoverX={hoverX} onHoverX={(x) => useThermal.getState().setHoverX(x)} />
         </Tile>
-        <Tile span={4} spanXl={3} flush>
+        <Tile span={4} spanXl={3} flush className="warmup-readout">
           <Table variant="readout" aria-label="Each line at the moment on screen and at its peak">
             <thead><tr><th scope="col"><span className="visually-hidden">Line</span></th><th scope="col">At {timeText(at)}</th><th scope="col">Peak</th></tr></thead>
             <tbody>{lines.map(([name, color, pts, unit]) => (

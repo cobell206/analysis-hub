@@ -46,6 +46,13 @@
 
 .page__body { --page-gap: var(--section-gap); display: flex; flex-direction: column; gap: var(--page-gap); }
 
+/* two sections side by side on a very wide screen (2200px+: a 27" or 32" monitor with the drawer shut), each as tall
+   as its own content; else one under the other as usual */
+.section-pair { display: contents; }
+@container workspace (min-width: 2200px) {
+  .section-pair { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap) calc(var(--gap) * 2); align-items: start; }
+}
+
 /* ---- sections ---- */
 .section { display: flex; flex-direction: column; gap: var(--space-7); scroll-margin-top: calc(var(--nav-h) + var(--space-14)); }
 .section__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-5) var(--space-10); }
