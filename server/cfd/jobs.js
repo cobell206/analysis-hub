@@ -6,6 +6,8 @@
 //   GET  /api/cfd/jobs/:id    the job: status queued | running | done | failed, progress, result (with the fields
 //                             for the page's pictures: server/cfd/channelFields.js)
 //   GET  /api/cfd/latest      the last check that finished: { job, forDesign (the design as the page sent it) }
+// A finished check's result carries its effect on the design (cfdEffect): the hottest source and the pressure drop as
+// the solver has them for the design as it is, and as the CFD would make them.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +17,7 @@ import { channelVisual } from './channelFields.js';
 import { cfdDuct, ductRows, solverFlow } from './ductCheck.js';
 import { completeDesign } from '../../src/lib/thermal/settings.js';
 import { designErrors } from '../../src/lib/thermal/design.js';
+import { quickSolve } from '../../src/engine/thermal/index.js';
 
 const bad = (message) => Object.assign(new Error(message), { expose: true });
 const KEEP = Math.max(1, Number(process.env.CFD_KEEP) || 5);
@@ -28,13 +31,34 @@ export function pruneCases(runs, keep = KEEP) {
   return old.length;
 }
 
+// What the check changes for the design as it is (sources, interface and all): { Tpeak, dp } each { solver, cfd }.
+// An open sink's: the solver again with the CFD's split of the air (its share through the fins), and the CFD's drop
+// once the streams have mixed (else the solver's with the CFD's difference across the sink). A ducted sink's: the CFD
+// ran one channel heated evenly, so its differences from the solver on that same channel carry over: the base's mean
+// rise to the hottest source, the channel's drop to the sink's.
+export function cfdEffect(design, result) {
+  const now = quickSolve(design), c = result.cfd, t1 = result.tier1;
+  if (result.kind === 'duct') {
+    const withCfd = quickSolve(design, { share: c.share });
+    return { Tpeak: { solver: now.Tpeak, cfd: withCfd.Tpeak }, dp: { solver: now.dp, cfd: Number.isFinite(c.dpMixed) ? c.dpMixed : now.dp + (c.dp - t1.dpExit) } };
+  }
+  return { Tpeak: { solver: now.Tpeak, cfd: now.Tpeak + (c.Tbottom - t1.Tbottom) }, dp: { solver: now.dp, cfd: now.dp + (c.dp - t1.dp) } };
+}
+
 export function createCfdJobs(root, store) {
   const jobs = new Map(), queue = [];
   let running = null;
 
   const view = (j) => j && ({ id: j.id, status: j.status, mesh: j.mesh, submitted: j.submitted, finished: j.finished || null, progress: j.progress, error: j.error || null, result: j.result || null, design: j.design });
   // a job from the store (a finished one, or one a restart cut short), as view gives it
-  const stored = (r) => r && { id: r.id, status: r.status, mesh: r.request.mesh, submitted: r.submitted, finished: r.finished, progress: null, error: r.error, result: r.result, design: completeDesign(r.request.design) };
+  // (a check finished before results carried their effect gets it here, once)
+  const effects = new Map();
+  const withEffect = (r, design) => {
+    if (!r.result || r.result.effect || r.status !== 'done') return r.result;
+    if (!effects.has(r.id)) { try { effects.set(r.id, cfdEffect(design, r.result)); } catch { effects.set(r.id, null); } }
+    return { ...r.result, effect: effects.get(r.id) };
+  };
+  const stored = (r) => { if (!r) return r; const design = completeDesign(r.request.design); return { id: r.id, status: r.status, mesh: r.request.mesh, submitted: r.submitted, finished: r.finished, progress: null, error: r.error, result: withEffect(r, design), design }; };
   const save = (j) => store?.putJob({ id: j.id, kind: 'cfd', status: j.status, request: { design: j.sent, mesh: j.mesh }, result: j.result || null, error: j.error || null, submitted: j.submitted, finished: j.finished || null });
 
   async function pump() {
@@ -47,6 +71,7 @@ export function createCfdJobs(root, store) {
         const t1 = solverFlow(j.design), dir = runDir(root, `job-${j.id}`);
         const { cfd, visual, visualError } = await cfdDuct(j.design, j.mesh, dir, (p) => { j.progress = p; });
         j.result = { kind: 'duct', tier1: t1, cfd, rows: ductRows(t1, cfd), visual, visualError };
+        j.result.effect = cfdEffect(j.design, j.result);
         j.status = 'done';
         return;
       }
@@ -56,6 +81,7 @@ export function createCfdJobs(root, store) {
       let visual = null, visualError = null;
       try { visual = channelVisual(evenlyHeated(j.design), res, dir); } catch (e) { visualError = e.message; }
       j.result = { kind: 'channel', tier1: { ...t1, ms: Math.round(t1.ms) }, cfd, rows: compareRows(t1, cfd), visual, visualError };
+      j.result.effect = cfdEffect(j.design, j.result);
       j.status = 'done';
     } catch (e) {
       j.status = 'failed'; j.error = /docker|daemon|Cannot connect/i.test(e.message) ? 'Docker isn\'t running: start Docker Desktop.' : e.message;

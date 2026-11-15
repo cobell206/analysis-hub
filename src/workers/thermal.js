@@ -11,7 +11,9 @@ import { rangePlan, readTweaks, tweakPlan } from '../lib/thermal/sensitivity.js'
 // curves; drawing: the newest curve begun
 let latest = 0, focus = null, ready = null, drawing = 0;
 const pause = () => new Promise((r) => setTimeout(r, 0));
-const pick = (q) => ({ Tpeak: q.Tpeak, dp: q.dp, mass: q.mass });
+// what each solve is compared by; perMass: the sink's conductance per kilogram, W/(K·kg) (1 / (Rth·mass): watts per
+// kelvin of the hottest source's rise, per kg of sink)
+const pick = (q) => ({ Tpeak: q.Tpeak, dp: q.dp, mass: q.mass, perMass: 1 / (q.Rth * q.mass) });
 
 self.onmessage = ({ data }) => (data.design ? solve(data) : refocus(data.focus));
 
@@ -51,7 +53,7 @@ function refocus(path) {
   if (ready?.id === latest) curve(ready);
 }
 
-// The row in focus (else the top row) over its range: { path, label, unit, value, points: [{ value, Tpeak, dp, mass }
+// The row in focus (else the top row) over its range: { path, label, unit, value, points: [{ value, Tpeak, dp, mass, perMass }
 // or { value, why }] }. A newer design or another row stops it between solves.
 async function curve(r) {
   const me = ++drawing, path = r.rows.some((x) => x.path === focus) ? focus : r.rows[0]?.path;

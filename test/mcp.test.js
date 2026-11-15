@@ -139,16 +139,16 @@ test('show_user checks what it points at against the design on screen and sends 
   };
   assert.match(await show({ setting: 'fin.D' }), /isn't a row of the sensitivity table.*fin\.H/);
   assert.match(await show({ probes: [[50, 50, 99]] }), /outside the sink \(x 0–100, y 0–100, z 0–41 mm\)/);
-  assert.match(await show({ cut: 120 }), /cut: 0–100 mm/);
+  assert.match(await show({ slice: { axis: 'x', at: 120 } }), /slice.at: 0–100 mm along x/);
   assert.match(await show({}), /Say what to show/);
   assert.equal(sent.length, 0);
   assert.equal((await show({ setting: 'fin.H' })).section, 'sensitivity');
-  assert.equal((await show({ cut: 40, probes: [[50, 50, 0]] })).section, 'temperature');
+  assert.equal((await show({ slice: { axis: 'z', at: 20 }, probes: [[50, 50, 0]] })).section, 'temperature');
   assert.equal((await show({ time: 60 })).section, 'warm-up');
-  assert.deepEqual(sent.map((p) => [p.section, p.setting, p.view, p.cut, p.time]), [['sensitivity', 'fin.H', undefined, undefined, undefined], ['temperature', undefined, 'section', 40, undefined], ['warm-up', undefined, undefined, undefined, 60]]);
+  assert.deepEqual(sent.map((p) => [p.section, p.setting, p.slice, p.time]), [['sensitivity', 'fin.H', undefined, undefined], ['temperature', undefined, { axis: 'z', at: 20 }, undefined], ['warm-up', undefined, undefined, 60]]);
   assert.ok(sent.every((p) => p.note === 'Look here' && p.id));
   // a steady load has no warm-up to show
   s.store.putScreen(applyChanges(completeDesign(), [{ path: 'load.kind', value: 'steady' }]));
-  assert.match(await show({ time: 10 }), /no warm-up run/);
+  assert.match(await show({ time: 10 }), /no transient run/);
   await c.close();
 });

@@ -39,12 +39,10 @@ export const useThermal = create((set, get) => ({
   solve: { status: 'idle', result: null, error: null },
   // transient playback: the time on screen (s), playing, speed (sim seconds per real second)
   pb: { t: null, playing: false, speed: 60 },
-  // the temperature views: '3d' | 'section' | 'under' (one at a time; on a wide screen all three show), the section's
-  // cut (mm along the flow, null: halfway), placing probes (a click pins one), the hottest and coolest marked (ext),
-  // the color scale fitted to what the view shows (fit); what the 3D view shows ('both' | 'solid' | 'fluid' | 'cfd'),
-  // the selected fin or pin column, the shared crosshair
-  field: { view: '3d', cut: null, placing: false, ext: true, fit: false },
-  show: 'both',
+  // the temperature view: its slice ({ axis: null | 'x' | 'y' | 'z', at: mm, null: halfway }), placing probes (a click
+  // pins one); what it shows ('solid' | 'fluid' | 'cfd'), the selected fin or pin column, the shared crosshair
+  field: { slice: { axis: null, at: null }, placing: false },
+  show: 'solid',
   pick: null,
   hoverX: null,
   // the probes on the temperature views: [{ n (1..MAX_PROBES), src (the part: lib/thermal/probe), p [x, y, z] mm }],
@@ -52,15 +50,24 @@ export const useThermal = create((set, get) => ({
   probes: [],
   // the sensitivity row picked for its curve (a setting path); null, or one this design hasn't: the top row
   sensPick: null,
+  // the fins before a switch from the fin type comparison, to go back to
+  finBefore: null,
 
   set: (path, v) => {
     const design = setPath(get().design, path, v);
     set({ design }); saveJSON(KEY, design);
   },
-  // switching fin type keeps the envelope and takes that type's own fin sizes
-  setFinType: (type) => {
+  // switching fin type keeps the envelope and takes that type's own fin sizes; from the fin type comparison (keep), the
+  // fins it replaces are kept to go back to (finBefore, until restoreFin or another switch)
+  setFinType: (type, keep = false) => {
     const d = get().design, design = { ...clone(d), fin: finOfType(type, d.fin) };
-    set({ design, pick: null }); saveJSON(KEY, design);
+    set({ design, pick: null, ...(keep ? { finBefore: clone(d.fin) } : {}) }); saveJSON(KEY, design);
+  },
+  restoreFin: () => {
+    const before = get().finBefore;
+    if (!before) return;
+    const design = { ...clone(get().design), fin: before };
+    set({ design, pick: null, finBefore: null }); saveJSON(KEY, design);
   },
   // switching between air and a liquid changes how the flow is set (and its units)
   setFluid: (fluid) => {
