@@ -6,7 +6,7 @@
 // the sink a pale ghost), 'both' (the sink colored, and the coolant as streamlines over the gaps, just above the fin
 // tips, each colored along its length by the coolant's bulk temperature there) or 'cfd' (an open sink's CFD check:
 // the sink colored by its temperature in its duct, and the streamlines the CFD traced through and around it, colored by
-// the air's speed; a depth buffer of the sink's faces hides what the fins hide, drawn dashed as a hidden line).
+// the air's speed; a depth buffer of the sink's faces finds what the fins hide, drawn fainter, as seen through them).
 import { fitCanvas, font } from './canvas.js';
 import { drawMarks } from './marks.js';
 import { HEAT_LUT, heatIndex, speedCss } from '../heat.js';
@@ -256,8 +256,9 @@ function ductEdges(ctx, P, d, C, seen) {
 // resampled to STEP px on screen and each piece tested against the sink (seen). In sight: a rim in the ink color under
 // each (so the slow, dark end of the ramp reads on a dark page and the pale end on a light one), a gap in the page's
 // color (so the line reads over any temperature on the sink), the line in its speed's color, and a chevron every so
-// often along it. Behind the sink: a thin dashed line over the sink, as a drawing's hidden line, its dashes in the ink
-// and the page's colors by turns, so it reads over every color of the temperature ramp.
+// often along it. Behind the sink (most of the air through the gaps, from any but the top view): seen through it,
+// thinner and fainter, in its speed's color over a faint rim in the page's color, so the flow through the fins reads
+// across them unbroken.
 const STEP = 2.5;
 function cfdLines(ctx, P, m, flow, C, seen) {
   const uMax = flow.uMax, lines = [], pickPts = [];
@@ -290,24 +291,22 @@ function cfdLines(ctx, P, m, flow, C, seen) {
       }
     }
   };
+  // behind the sink, seen through it: thinner, in the speed's color over a faint rim, so the air through the gaps runs
+  // unbroken from the inlet to the outlet across the fins
   path(false);
-  ctx.lineCap = 'butt'; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.6; ctx.setLineDash([3, 3]);
-  ctx.strokeStyle = C.ink; ctx.lineDashOffset = 0; ctx.stroke();
-  ctx.strokeStyle = C.bg; ctx.lineDashOffset = 3; ctx.stroke();
-  ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.5; ctx.strokeStyle = C.bg; ctx.lineWidth = 3.4; ctx.stroke();
+  ctx.globalAlpha = 0.85; ctx.lineWidth = 1.5;
+  for (const [col, sg] of bin(lines, false, uMax)) {
+    ctx.beginPath();
+    for (let n = 0; n < sg.length; n += 2) { ctx.moveTo(sg[n][0], sg[n][1]); ctx.lineTo(sg[n + 1][0], sg[n + 1][1]); }
+    ctx.strokeStyle = col; ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
   path(true);
   ctx.globalAlpha = 0.22; ctx.strokeStyle = C.ink; ctx.lineWidth = 5; ctx.stroke();
   ctx.globalAlpha = 1; ctx.strokeStyle = C.bg; ctx.lineWidth = 3.5; ctx.stroke();
-  // the lines, piece by piece, gathered by color so each color is one stroke
-  const bins = new Map();
-  for (const l of lines) for (let n = 1; n < l.length; n++) {
-    if (!(l[n - 1][6] && l[n][6])) continue;
-    const col = speedCss((l[n - 1][3] + l[n][3]) / 2, 0, uMax);
-    if (!bins.has(col)) bins.set(col, []);
-    bins.get(col).push(l[n - 1], l[n]);
-  }
   ctx.lineWidth = 2;
-  for (const [col, sg] of bins) {
+  for (const [col, sg] of bin(lines, true, uMax)) {
     ctx.beginPath();
     for (let n = 0; n < sg.length; n += 2) { ctx.moveTo(sg[n][0], sg[n][1]); ctx.lineTo(sg[n + 1][0], sg[n + 1][1]); }
     ctx.strokeStyle = col; ctx.stroke();
@@ -327,6 +326,19 @@ function cfdLines(ctx, P, m, flow, C, seen) {
   });
   for (const l of lines) for (const q of l) if (q[6]) pickPts.push({ px: q[0], py: q[1], s: q[3], x: q[4], z: q[5] });
   return pickPts;
+}
+
+// The lines' pieces in sight (seen true) or behind the sink, gathered by their speed's color so each color is one
+// stroke: Map color → [a, b, a, b, …].
+function bin(lines, seen, uMax) {
+  const bins = new Map();
+  for (const l of lines) for (let n = 1; n < l.length; n++) {
+    if (!!(l[n - 1][6] && l[n][6]) !== seen) continue;
+    const col = speedCss((l[n - 1][3] + l[n][3]) / 2, 0, uMax);
+    if (!bins.has(col)) bins.set(col, []);
+    bins.get(col).push(l[n - 1], l[n]);
+  }
+  return bins;
 }
 
 // Three arrows in front of the inlet, pointing along the flow, and the word "Flow".
