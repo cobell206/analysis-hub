@@ -1,10 +1,11 @@
 // The page's link to the server (server/screen.js): it sends the design whenever it changes, so an agent's
 // current_design reads what the user sees, and it hears an agent's proposals (propose_design), which the user loads
-// or dismisses in ProposalBanner. Without a server (a static build) both quietly do nothing.
+// or dismisses in ProposalBanner, and pointers (show_user), which the user follows or dismisses in PointerCard.
+// Without a server (a static build) both quietly do nothing.
 import { create } from 'zustand';
 import { useThermal } from './thermal.js';
 
-export const useLive = create(() => ({ proposal: null }));
+export const useLive = create(() => ({ proposal: null, pointer: null }));
 
 export function startLive() {
   let timer = null;
@@ -14,6 +15,7 @@ export function startLive() {
   if (typeof EventSource === 'undefined') return;
   const es = new EventSource('/api/events');
   es.addEventListener('proposal', (e) => { try { useLive.setState({ proposal: JSON.parse(e.data) }); } catch { /* not ours */ } });
+  es.addEventListener('focus', (e) => { try { useLive.setState({ pointer: JSON.parse(e.data) }); } catch { /* not ours */ } });
 }
 
 // The user's answer to a proposal: load it (their design becomes it) or dismiss it.

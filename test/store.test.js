@@ -62,7 +62,9 @@ test('jobs cut short by a restart read as failed; the last finished CFD check is
 
 test('a proposal still waiting is shown again by a new server; an answered one is not', () => {
   const s = openStore(file), screen = createScreen(s);
-  const p = screen.propose({ name: 'More fins', note: 'why', design: { limit: 80 }, changes: [], metrics: { Rth: 0.3 } });
+  // the solve's verdict goes with it, and doesn't stand in for its answer
+  const p = screen.propose({ name: 'More fins', note: 'why', design: { limit: 80 }, changes: [], metrics: { Rth: 0.3 }, verdict: 'within the limit', status: 'within the limit' });
+  assert.equal(p.status, 'pending');
   const q = screen.propose({ name: 'Thicker base', design: { limit: 80 }, changes: [], metrics: {} });
   s.putProposal({ ...s.proposal(q.id), status: 'dismissed', answeredAt: new Date().toISOString() });
   s.close();

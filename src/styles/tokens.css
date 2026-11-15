@@ -57,7 +57,7 @@
   --shadow-raised: 0 1px 2px rgba(20, 30, 40, .12);      /* the chosen segment of a selector */
   --shadow-knob: 0 1px 2px rgba(0, 0, 0, .25);           /* a switch's knob */
   --shadow-thumb: 0 1px 3px rgba(0, 0, 0, .18);          /* a slider's thumb */
-  --shadow-pop: 0 12px 32px rgba(0, 0, 0, .18);          /* the agent's proposal */
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, .18);          /* an agent's cards */
 
   /* layout */
   --nav-h: 52px;                  /* the navbar's height: sections scroll to just under it */

@@ -96,10 +96,11 @@
 .fin-compare__name .fin-compare__tag { margin-right: 0; }
 #th-compare .table { min-width: 700px; }
 #th-compare .table thead th:first-child { width: 30%; }
-#th-compare tr.is-current > * { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+#th-compare tr.is-current > *, #th-sensitivity tr.is-current > * { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 #th-compare .table--readout td .status { margin: 0 var(--space-2) 0 0; }
 
-/* ---- the sensitivity: the better way for each setting, a bar for how much it cools the hottest source ---- */
+/* ---- the sensitivity: the better way for each setting, a bar for how much it cools the hottest source; a row picks
+   the setting the charts under it show over a wider range ---- */
 #th-sensitivity .table { min-width: 700px; }
 #th-sensitivity .table thead th:first-child { width: 28%; }
 #th-sensitivity .table thead th:nth-child(3) { width: 26%; }
@@ -111,7 +112,12 @@
 .sensitivity__bar { height: 100%; min-width: 2px; border-radius: var(--radius-xs); background: var(--accent); }
 .table--readout td.sensitivity__none, p.sensitivity__none, .sensitivity__zero { font-weight: 400; color: var(--muted); }
 p.sensitivity__none { margin: 0; padding: var(--tile-pad); }
-:is(#th-sensitivity, #th-compare).is-stale .table { opacity: .6; transition: opacity .2s; }
+:is(#th-sensitivity, #th-compare).is-stale .table, .sensitivity__curve.is-stale .chart { opacity: .6; transition: opacity .2s; }
+#th-sensitivity tbody tr { cursor: pointer; }
+#th-sensitivity tbody tr:not(.is-current):hover > * { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.sensitivity__pick { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sensitivity__pick:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--radius-xs); }
+#th-sensitivity tr.is-current th[scope=row] { color: var(--ink); font-weight: 500; }
 
 /* the CFD check under the trust panel */
 .cfd-check { display: flex; flex-direction: column; gap: var(--space-5); padding-top: var(--space-6); border-top: 1px solid var(--line); }

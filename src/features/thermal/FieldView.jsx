@@ -50,13 +50,13 @@ function useCfdFlow() {
 
 export function FieldView({ result, stale }) {
   const C = usePalette();
-  const [view, setView] = useState('3d');
+  const view = useThermal((s) => s.field.view), xCut = useThermal((s) => s.field.cut);
+  const setView = (v) => useThermal.getState().setField({ view: v }), setXCut = (x) => useThermal.getState().setField({ cut: x });
   const pick = useThermal((s) => s.pick), t = useThermal((s) => s.pb.t), flow = useCfdFlow();
   const chosen = useThermal((s) => s.show), show = chosen === 'cfd' && !flow ? 'both' : chosen, cfd = view === '3d' && show === 'cfd';
   const [cam, setCam] = useState(CAMS.iso);
   const [zoom, setZoom] = useState(ZOOM_RESET);
   const [hover, setHover] = useState(null);
-  const [xCut, setXCut] = useState(null);
   const m = result.mesh;
   const xs = xCut === null ? m.L * 0.5 : Math.min(m.L, xCut);
   const patches = useMemo(() => sinkPatches(m), [m]);

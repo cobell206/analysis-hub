@@ -1,0 +1,21 @@
+/* An agent's cards (features/agent): its pointer (PointerCard) over its proposal (ProposalBanner), floating under the
+   navbar, each until the user answers. */
+.agent-cards {
+  position: fixed; top: calc(var(--nav-h) + var(--space-10)); left: 50%; transform: translateX(-50%); z-index: 60; width: min(520px, calc(100vw - 2 * var(--page-pad)));
+  display: flex; flex-direction: column; gap: var(--space-5); pointer-events: none;
+}
+@media (min-width: 1100px) { :root:has(.workspace--open) .agent-cards { left: calc(50% - var(--drawer-w, 420px) / 2); } }
+.agent-card { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--tile-pad); border-radius: var(--tile-r); box-shadow: var(--shadow-pop); pointer-events: auto; }
+.agent-card__title b { font: 600 var(--fs-body) var(--display); }
+.agent-card__note { font-size: var(--fs-ui); color: var(--ink-2); }
+.agent-card__actions { display: flex; justify-content: flex-end; gap: var(--space-4); }
+
+/* a proposal: what it changes, then its numbers beside the design on screen */
+.proposal__changes { margin: 0; padding-left: var(--space-9); font-size: var(--fs-ui); max-height: 7.5em; overflow-y: auto; }
+.proposal__changes code { font: 500 var(--fs-small) var(--mono); }
+.proposal .table { font-size: var(--fs-ui); }
+.proposal .table th, .proposal .table td { padding: var(--space-2) var(--space-3); }
+
+/* where a pointer took the page: its tiles ringed for a moment */
+.tile.is-pointed { animation: pointed 2.6s ease-out; }
+@keyframes pointed { 0%, 55% { box-shadow: 0 0 0 2px var(--accent); } 100% { box-shadow: 0 0 0 2px transparent; } }

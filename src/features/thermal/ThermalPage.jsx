@@ -1,6 +1,6 @@
 // The thermal page: a heat sink design tool. The headline numbers, the temperature field (3D, section, underside)
-// with lines through it, the warm-up run, the flow's operating point, which setting a small change helps most and the
-// fin types side by side. Every input is
+// with lines through it, the warm-up run, the flow's operating point, which setting a small change helps most (and
+// one setting over a wider range) and the fin types side by side. Every input is
 // in the Settings drawer (the navbar's gear); the solver (engine/thermal) runs in a worker on every change.
 import { Bento, PageHeader, Section } from '../../components/layout/Bento.jsx';
 import { Status } from '../../components/ui/display.jsx';
@@ -16,7 +16,7 @@ import { ResultStats } from './ResultStats.jsx';
 import { Sensitivity } from './Sensitivity.jsx';
 import { ThermalDock, WarmUp } from './WarmUp.jsx';
 
-const SECTIONS = [['th-field', 'Temperature'], ['th-warmup', 'Warm-up'], ['th-flow', 'Flow'], ['th-sensitivity', 'Sensitivity'], ['th-compare', 'Fin types']];
+export const SECTIONS = [['th-field', 'Temperature'], ['th-warmup', 'Warm-up'], ['th-flow', 'Flow'], ['th-sensitivity', 'Sensitivity'], ['th-compare', 'Fin types']];
 
 // The section links, in the navbar: the one way to move around the page. Warm-up is there while there is a run.
 export function ThermalNav() {
@@ -67,7 +67,7 @@ export function ThermalPage() {
           </Section>
           {r.series.t.length > 0 && <WarmUp result={r} design={design} />}
           <FlowSection result={r} design={design} />
-          <Sensitivity rows={solve.sensitivity} stale={solve.sensitivityId !== solve.id} dp={r.summary.dp} />
+          <Sensitivity solve={solve} design={design} />
           <FinCompare compare={solve.compare} stale={solve.compareId !== solve.id} design={design} />
         </>}
       </main>

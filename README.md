@@ -130,9 +130,12 @@ The Thermal page shows:
   heat transfer.
 - **Sensitivity**: each setting moved 10% either way with the rest held. For each setting the table shows the better
   direction, how much it cools the hottest source, and the change in pressure drop and mass, ranked by the gain.
+  Under it, charts of the hottest source, pressure drop and mass across the selected row's setting, from half to double
+  its value, show where the gains fade and the costs climb.
 - **Fin types**: every fin type at its default sizes on the same base, coolant and load.
 - **How far to trust it**: the [trust block](#the-trust-block) and the "Check with CFD" button.
-- Saved designs (Settings, Designs) and proposals from agents, which the user loads or dismisses.
+- Saved designs (Settings, Designs). From agents: proposed designs, which the user loads or dismisses, and notes
+  pointing at part of the page, which the page scrolls to and sets up when the user clicks Show me.
 
 ## Architecture
 
@@ -162,7 +165,7 @@ The Thermal page shows:
 | Component | Where | Role |
 | --- | --- | --- |
 | Page | `src/features`, `src/state`, `src/components` | React 19 and zustand. Sends the design to the worker on every change and keeps the last result on screen until the next arrives. |
-| Web worker | `src/workers/thermal.js` | Runs the engine off the main thread. Posts the steady result first, then the transient run, then the fin type comparison. |
+| Web worker | `src/workers/thermal.js` | Runs the engine off the main thread. Posts the steady result first, then the transient run, the fin type comparison, the sensitivity and the selected setting's curve. |
 | Engine | `src/engine/thermal`, `src/lib/thermal` | The solver and the design model. Plain ES modules with no dependencies, so the browser and Node run the same files. |
 | Server | `server.js` | Express 5. Vite middleware in development, `dist/` in production. Mounts `/api` and `/mcp`. |
 | Thread pool | `server/pool.js` | `worker_threads` running the engine for agents: one per core less two, at most eight. |
@@ -177,8 +180,10 @@ How the parts interact:
 2. **An agent's call.** Each `POST /mcp` is one JSON-RPC exchange with a fresh MCP server instance. A tool resolves
    its design (`"current"`, `"default"`, `"saved:<name>"` or an object), solves it on a pool thread and returns a
    report with its trust block.
-3. **A proposal.** `propose_design` stores a proposal and pushes it to open pages over server-sent events
+3. **A proposal or a pointer.** `propose_design` stores a proposal and pushes it to open pages over server-sent events
    (`GET /api/events`). The user's click is posted to `/api/proposals/:id`; `check_proposal` reads the answer.
+   `show_user` pushes a pointer (a section, a sensitivity row, a temperature view, probes or a playback time) over the
+   same stream. It is not stored, and the page does not move until the user clicks Show me.
 4. **Long work.** An optimization or a CFD check is a job with an id. The call returns the id when the job outlasts
    it, and the client polls.
 5. **A CFD check.** The server writes the case under `cfd/runs/job-<id>`, starts the container, stops the run when it
@@ -323,16 +328,17 @@ The optimizer reports a gain smaller than the expected error as a tie and says w
 
 ## MCP interface
 
-Sixteen tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
+Seventeen tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
 syntax, so a client needs no other documentation.
 
 | Group | Tools | Notes |
 | --- | --- | --- |
 | Model | `describe_model` | Settings, choices, metrics, accuracy |
-| Evaluate | `evaluate_design`, `evaluate_designs`, `sweep_setting`, `compare_fin_types` | Up to 64 designs a batch and 41 values a sweep. `evaluate_design` also returns the hottest and coolest points, up to 16 probes and, on request, the transient run |
+| Evaluate | `evaluate_design`, `evaluate_designs`, `sweep_setting`, `compare_fin_types` | Up to 64 designs a batch and 41 values a sweep; a sweep with no values runs half to double the setting, as the page's curve. `evaluate_design` also returns the hottest and coolest points, up to 16 probes and, on request, the transient run |
 | Sensitivity | `sensitivity` | Moves each setting a step either way (default 10%) and ranks the settings by the gain in any quantity (default the hottest source). Returns both sides' changes in every quantity and the slope per unit of the setting |
 | Optimize | `optimize_design`, `pareto_front`, `check_optimization`, `cancel_optimization` | Up to 8 variables. Objectives and constraints on steady metrics, the transient run or settings. Trade-off fronts of two or three objectives |
 | The user's designs | `list_designs`, `current_design`, `propose_design`, `check_proposal` | Read the saved designs and the design on screen; propose a design to the user |
+| The user's page | `show_user` | Point the user at part of their page with a note. The page goes there when they click Show me |
 | CFD | `run_cfd_check`, `check_cfd` | Queue a Tier 2 check and read its comparison |
 
 The search method, its budgets and its checks against brute force are in
@@ -367,7 +373,7 @@ The app assumes one trusted user on their own machine. It has no authentication,
   pages, including a form that would start a CFD run. It also means the app refuses requests addressed to any other
   host name, even with `HOST` widened. `/mcp` accepts only `POST`; JSON bodies are limited to 1 MB.
 - **What an agent can do.** Tools cannot change the user's design or saved designs. `propose_design` shows a design
-  that the user loads or dismisses. Agents can start compute: optimizations and CFD checks, queued as described under
+  that the user loads or dismisses, and `show_user` shows a note that the user follows or dismisses. Agents can start compute: optimizations and CFD checks, queued as described under
   [Design decisions](#design-decisions-and-trade-offs). An optimization is capped at 2,000 solves and 900 s. Inputs are
   validated by zod schemas and by the design model's limits.
 - **The Docker socket.** With `/var/run/docker.sock` mounted, a process in the app container can start any container
@@ -414,7 +420,7 @@ server/
   report.js               A solve's result as an agent reads it, with the trust block
   optimize.js, optimizer.js, expr.js   The optimization jobs, the search, the expression parser
   pool.js, solve-worker.js             The solver thread pool and its lanes
-  screen.js, designs.js   The page link (screen, events, proposals) and the saved designs
+  screen.js, designs.js   The page link (screen, events, proposals, pointers) and the saved designs
   db.js                   The SQLite store
   local.js                The local-only guard on /api and /mcp
   cfd/                    OpenFOAM cases (channel, half sink, duct), the runner, the comparison, the job queue
@@ -425,7 +431,7 @@ src/
   lib/thermal/            The design model, settings, geometry, probes and sensitivity shared by the page and the server
   lib/draw/               Canvas drawing: the 3D sink, sections, the CFD pictures
   features/thermal/       The Thermal page: field views, charts, settings, the CFD check
-  features/agent/         The proposal banner
+  features/agent/         An agent's proposal and pointer cards
   features/settings/      The Settings drawer
   components/, styles/    Layout, UI and chart components and the design system, shared with the sibling
                           suspension project (copied, not imported)
@@ -460,7 +466,7 @@ whose longest test takes about 54 s.
 | `test/mcp.test.js` | The MCP tools through the SDK's in-memory client |
 | `test/store.test.js` | The store across restarts, and the pruning of CFD case directories |
 | `test/probe.test.js` | Probes and extremes on every fin type |
-| `test/sensitivity.test.js` | The settings moved for each kind of design, their steps and limits, and the ranking |
+| `test/sensitivity.test.js` | The settings moved for each kind of design, their steps and limits, the ranking, and one setting's range |
 | `test/local.test.js` | The local-only guard on `/api` and `/mcp` |
 | `test/duct.test.js`, `test/foamField.test.js` | The open-sink CFD mesh definition and the OpenFOAM field reader, without running CFD |
 
