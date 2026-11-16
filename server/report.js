@@ -57,6 +57,7 @@ export const METRICS = [
   ['h', 'W/m²·K', 'higher', 'Mean heat transfer coefficient over the wetted area'],
   ['etaFin', 'fraction', 'higher', 'Fin efficiency from the solved fin temperatures'],
   ['dTcoolant', '°C', 'context', 'Coolant temperature rise, inlet to mixed outlet'],
+  ['heatOut', 'W', 'context', 'Heat the coolant carries away at steady state; equals the power when the solve has settled'],
   ['mass', 'g', 'lower', 'Sink mass'],
   ['area', 'cm²', 'context', 'Wetted area'],
   ['pumping', 'W', 'lower', 'Flow × pressure drop'],
@@ -86,7 +87,7 @@ export function report(d, r, transient, { detail = false, probes } = {}) {
     metrics: {
       Tpeak: r4(s.Tpeak), margin: r4(d.limit - s.Tpeak), Rth: r4(s.Rth), Rsink: r4(s.Rsink), dp: r4(s.dp),
       flow: r4(s.Qfins / (liquid ? LPM : CFM)), flowUnit: liquid ? 'L/min' : 'CFM', bypass: r4(s.bypass), Uch: r4(s.Uch),
-      Re: r4(s.Re), regime: s.regime, h: r4(s.h), etaFin: r4(s.etaFin), dTcoolant: r4(s.dTfluid), mass: r4(r.mass * 1000),
+      Re: r4(s.Re), regime: s.regime, h: r4(s.h), etaFin: r4(s.etaFin), dTcoolant: r4(s.dTfluid), heatOut: r4(s.heatOut), mass: r4(r.mass * 1000),
       area: r4(r.area * 1e4), pumping: r4(s.pumping), tauE: r4(s.tauE),
     },
     status: s.Tpeak > d.limit ? 'over the limit' : d.limit - s.Tpeak < 5 ? 'within 5 °C of the limit' : 'within the limit',
