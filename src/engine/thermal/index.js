@@ -225,7 +225,7 @@ function summarize(st, d, field) {
     dp: flow.dp, dpParts: flow.parts, dpCoreLabel: flow.coreLabel, bypass: flow.bypass,
     Qfins: flow.Qfins, Qtotal: flow.Qtotal, Uch: flow.U, Re: flow.Re, regime: flow.regime, corr: flow.corr,
     mdot: flow.mdot, h: hA / A, area: A, etaFin, etaO, pumping: flow.pumping,
-    balance: carried / P - 1,
+    heatOut: carried, balance: carried / P - 1,
     spread: Tpeak - tim - under / area, tim,
   };
 }

@@ -6,7 +6,7 @@ import { Bento, PageHeader, Section } from '../../components/layout/Bento.jsx';
 import { Status } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
 import { useThermal } from '../../state/thermal.js';
-import { FIN_TYPES, FLUIDS, totalPower } from '../../lib/thermal/design.js';
+import { FIN_TYPES, FLUIDS } from '../../lib/thermal/design.js';
 import { fmt } from '../../lib/format.js';
 import { FieldView } from './FieldView.jsx';
 import { OperatingPoint } from './OperatingPoint.jsx';
@@ -51,11 +51,11 @@ function Results({ result, design, busy, running }) {
   );
 }
 
-// The line beside the title: what is being solved, and the solver's state while it works or when it can't. The solve's
+// The line beside the title: what is being solved (its heat is with the key numbers), and the solver's state while it works or when it can't. The solve's
 // size and timings are in Settings, Solver.
 function SolveLine({ solve, design }) {
   const ft = FIN_TYPES.find((t) => t.value === design.fin.type);
-  const what = `${ft.label}, ${fmt(totalPower(design), 0)} W into ${FLUIDS[design.coolant.fluid].label.toLowerCase()} at ${fmt(design.coolant.Tin, 0)} °C`;
+  const what = `${ft.label}, ${FLUIDS[design.coolant.fluid].label.toLowerCase()} at ${fmt(design.coolant.Tin, 0)} °C`;
   let status = null;
   if (solve.status === 'error') status = <><Status state="crit" size="sm" label="Can't solve" />{solve.error}</>;
   else if (solve.status !== 'done') status = <><Icon name="spinner" className="icon-spin" />Solving…</>;

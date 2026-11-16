@@ -1,5 +1,6 @@
 // The headline numbers of the steady solution in one tile, two to a row: the hottest source against its limit, the
-// thermal resistance, the pressure drop, the flow through the fins, the coolant's rise and the fins' efficiency. Each
+// sources' heat and how much of it the coolant carries away (all of it, once the solve has settled), the thermal
+// resistance, the pressure drop, the flow through the fins and the fins' efficiency. Each
 // sub-line adds one fact; behind an info button the detail under it. How far to trust the numbers sits with the
 // thermal resistance: its expected error for this kind of sink as its sub-line, a caution mark when the design is
 // outside what the solver was checked against, and behind its info button the rest (the pressure drop's expected
@@ -22,8 +23,10 @@ export function KeyNumbers({ result, design, busy }) {
   const s = result.summary, liquid = FLUIDS[design.coolant.fluid].liquid, lim = design.limit;
   const margin = lim - s.Tpeak, state = margin < 0 ? 'crit' : margin < 5 ? 'warn' : 'good';
   const t0 = s.tier0, diff = t0 ? (s.Rth / t0.Rth - 1) * 100 : null;
-  // the cautions: outside a correlation's range, and the solve's own energy balance when it is off
-  const flags = [...s.flags, ...(Math.abs(s.balance) > 0.005 ? [`The energy balance is off by ${fmt(s.balance * 100, 1, true)}%: the solve did not settle.`] : [])];
+  // the cautions: outside a correlation's range (the solve's energy balance is with the heat)
+  const { flags } = s;
+  // the share of the sources' heat the coolant carries away: 100% once the solve has settled
+  const off = Math.abs(s.balance) > 0.005, rejected = (1 + s.balance) * 100;
   const trust = (
     <InfoTip label="how far to trust the numbers">
       <span className="trust-tip">
@@ -38,6 +41,7 @@ export function KeyNumbers({ result, design, busy }) {
   const parts = s.dpParts || {};
   const stats = [
     { label: 'Peak source temperature', value: `${fmt(s.Tpeak, 1)} °C`, state, sub: margin < 0 ? `${fmt(-margin, 1)} °C over the ${lim} °C limit` : `${fmt(margin, 1)} °C margin to ${lim} °C limit`, aria: state === 'crit' ? 'over the limit' : state === 'warn' ? 'near the limit' : 'within the limit' },
+    { key: 'heat', label: 'Source heat', value: `${+s.P.toPrecision(3)} W`, sub: `${fmt(rejected, off ? 1 : 0)}% rejected, coolant ${fmt(s.dTfluid, s.dTfluid < 1 ? 2 : 1, true)} °C`, state: off ? 'warn' : undefined, aria: off ? 'the solve did not settle' : undefined },
     { key: 'Rth', label: <>Thermal resistance{trust}</>, value: `${fmt(s.Rth, 3)} K/W`, sub: `${s.expected.rth} expected`, state: flags.length ? 'warn' : undefined, aria: flags.length ? `${flags.length === 1 ? 'a caution' : `${flags.length} cautions`}: see its info` : undefined },
     { key: 'dp', label: withTip('Pressure drop', 'the pressure drop', <>
       <span>{s.dpCoreLabel || 'Through the fins'} {dpText(parts.core ?? NaN, s.dp)}; entry and exit {dpText(parts.minor ?? NaN, s.dp)}.</span>
@@ -46,7 +50,6 @@ export function KeyNumbers({ result, design, busy }) {
     { key: 'flow', label: withTip('Fin channel flow', 'the flow through the fins', <>
       <span>{s.regime}, Re {fmt(s.Re, 0)}; mean h {fmt(s.h, 0)} W/m²·K over the wetted area, from {s.corr}.</span>
     </>), value: `${fmt(flowOut(s.Qfins, liquid), liquid ? 2 : 1)} ${flowUnit(liquid)}`, sub: s.bypass > 0.005 ? `${fmt(s.Uch, 2)} m/s in channels, ${fmt(s.bypass * 100, 0)}% bypass` : `${fmt(s.Uch, 2)} m/s in channels` },
-    { label: 'Coolant temperature rise', value: `${fmt(s.dTfluid, s.dTfluid < 1 ? 2 : 1)} °C`, sub: `outlet ${fmt(s.Tout, 1)} °C` },
     { label: 'Fin efficiency', value: `${fmt(s.etaFin * 100, 1)}%`, sub: `overall surface ${fmt(s.etaO * 100, 1)}%` },
   ];
   return (
