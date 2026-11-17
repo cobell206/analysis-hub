@@ -37,6 +37,7 @@ const PATHS = {
   download: <path d="M8 2.6v7.4M4.9 7.1L8 10.2l3.1-3.1M3 13.3h10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
   upload: <path d="M8 10.2V2.8M4.9 5.9L8 2.8l3.1 3.1M3 13.3h10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
   trash: <path d="M2.8 4.6h10.4M6.3 4.6V3h3.4v1.6M4.2 4.6l.6 8.5h6.4l.6-8.5M6.7 7.3v3.3M9.3 7.3v3.3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />,
+  edit: <path d="M3 13l.7-3 7.2-7.2 2.3 2.3L6 12.3zM9.5 4.2l2.3 2.3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />,
   check: <path d="M3.4 8.4l3 3 6.2-6.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
   // an exclamation mark: a status badge's caution
   alert: <path d="M8 3.4v5.4M8 12.1v.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />,

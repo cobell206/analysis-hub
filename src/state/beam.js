@@ -8,8 +8,8 @@ import { clone, loadJSON, saveJSON } from '../lib/format.js';
 const KEY = 'analysis-beam-v1', UNITS_KEY = 'analysis-beam-units';
 
 // a saved design over the defaults, so a field added later gets its default
-function restore() {
-  const saved = loadJSON(KEY, null), d = clone(DEFAULT_DESIGN);
+function over(saved) {
+  const d = clone(DEFAULT_DESIGN);
   if (!saved) return d;
   for (const k of Object.keys(d)) {
     if (saved[k] === undefined) continue;
@@ -22,7 +22,7 @@ export const useBeam = create((set, get) => {
   const put = (design) => { set({ design }); saveJSON(KEY, design); };
   const edit = (fn) => { const d = clone(get().design); fn(d); put(d); };
   return {
-    design: restore(),
+    design: over(loadJSON(KEY, null)),
     // how quantities are written and typed: 'si' | 'us' (lib/beam/units). The design itself is always metric.
     units: loadJSON(UNITS_KEY, 'si') === 'us' ? 'us' : 'si',
     setUnits: (units) => { set({ units }); saveJSON(UNITS_KEY, units); },
@@ -44,5 +44,7 @@ export const useBeam = create((set, get) => {
     addLoad: () => edit((d) => { d.loads.push(newLoad('point', d.L, Math.max(0, ...d.loads.map((l) => l.id)) + 1)); }),
     removeLoad: (id) => edit((d) => { d.loads = d.loads.filter((l) => l.id !== id); }),
     reset: () => put(clone(DEFAULT_DESIGN)),
+    // a whole design (a calculation opened from a project)
+    load: (d) => put(over(d)),
   };
 });

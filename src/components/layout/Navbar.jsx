@@ -23,7 +23,7 @@ function BrandMark() {
 }
 
 // page: the one on screen (lib/route). children: its section links (a <nav className="navbar__links">). The gear is
-// the one way to open Settings.
+// the one way to open Settings (a calculator's: the Projects page has none).
 export function Navbar({ page, children }) {
   const [theme, setTheme] = useThemePreference();
   return (
@@ -38,7 +38,7 @@ export function Navbar({ page, children }) {
         </nav>
         {children}
         <div className="navbar__end">
-          <SettingsButton />
+          {page !== 'projects' && <SettingsButton />}
           <Segmented className="navbar__theme" label="Color theme" options={THEMES} value={theme} onChange={setTheme} />
         </div>
       </header>

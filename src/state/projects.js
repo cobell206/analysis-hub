@@ -1,0 +1,116 @@
+// What the user keeps (server/projects.js): their organizations, an organization's projects, the project picked and
+// its calculations; and, for each calculator page, the saved calculation its design is (open), so the page can save
+// over it and say whether it has been edited since. The organization and project picked and the open calculations
+// are remembered on this device.
+import { useMemo } from 'react';
+import { create } from 'zustand';
+import { loadJSON, saveJSON } from '../lib/format.js';
+import { navigate } from '../lib/route.js';
+import { KINDS } from './kinds.js';
+
+const KEY = 'analysis-projects-v1', kept = loadJSON(KEY, {});
+
+export const useProjects = create(() => ({
+  // [{ id, name, role }]; the one shown; its projects [{ id, name, note, updatedAt, calculations (how many) }]
+  orgs: null, org: kept.org || null, projects: null,
+  // the project picked (its id: also where a new calculation is saved by default) and, once read, the project with
+  // its calculations [{ id, kind, name, results, updatedAt, runs }]
+  selected: kept.selected || null, project: null,
+  // by kind: { id, name, version, project { id, name }, saved (the design as saved, as text) }
+  open: kept.open || {},
+  error: null,
+}));
+const get = useProjects.getState, set = useProjects.setState;
+const keep = () => { const { org, selected, open } = get(); saveJSON(KEY, { org, selected, open }); };
+
+const call = async (url, method = 'GET', body) => {
+  const res = await fetch(url, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) }), data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'The server could not do that.'), { status: res.status });
+  return data;
+};
+// fn's value (true if it has none), or null with the error shown
+const guard = async (fn) => {
+  try { const v = await fn(); set({ error: null }); return v ?? true; } catch (e) { set({ error: e.message === 'Failed to fetch' ? 'The server is not reachable.' : e.message }); return null; }
+};
+
+const link = (kind, c) => { set((s) => ({ open: { ...s.open, [kind]: { id: c.id, name: c.name, version: c.version, project: c.project, saved: JSON.stringify(KINDS[kind].store.getState().design) } } })); keep(); };
+const unlink = (match) => { set((s) => ({ open: Object.fromEntries(Object.entries(s.open).filter(([, o]) => !match(o))) })); keep(); };
+const relink = (fn) => { set((s) => ({ open: Object.fromEntries(Object.entries(s.open).map(([k, o]) => [k, fn(o)])) })); keep(); };
+
+const showProject = async (id) => { set({ selected: id }); keep(); set({ project: id ? await call(`/api/projects/${id}`) : null }); };
+
+// the organizations, the one shown's projects and the picked project's calculations, read again
+export const loadProjects = () => guard(async () => {
+  const orgs = await call('/api/orgs'), org = orgs.some((o) => o.id === get().org) ? get().org : orgs[0].id;
+  const projects = await call(`/api/projects?org=${encodeURIComponent(org)}`);
+  set({ orgs, org, projects });
+  await showProject(projects.some((p) => p.id === get().selected) ? get().selected : projects[0]?.id || null);
+});
+export const setOrg = (org) => { set({ org, projects: null, project: null, selected: null }); return loadProjects(); };
+export const selectProject = (id) => guard(() => showProject(id));
+
+// → the new project (picked)
+export const addProject = (name) => guard(async () => {
+  const p = await call('/api/projects', 'POST', { org: get().org, name });
+  set((s) => ({ projects: [p, ...(s.projects || [])] }));
+  await showProject(p.id);
+  return p;
+});
+export const renameProject = (id, name) => guard(async () => {
+  const p = await call(`/api/projects/${id}`, 'PATCH', { name });
+  set((s) => ({ projects: s.projects?.map((x) => (x.id === id ? { ...x, name: p.name } : x)), project: s.project?.id === id ? { ...s.project, name: p.name } : s.project }));
+  relink((o) => (o.project.id === id ? { ...o, project: { ...o.project, name: p.name } } : o));
+});
+export const removeProject = (id) => guard(async () => {
+  await call(`/api/projects/${id}`, 'DELETE');
+  unlink((o) => o.project.id === id);
+  await loadProjects();
+});
+export const renameCalculation = (id, name) => guard(async () => {
+  const c = await call(`/api/calculations/${id}`, 'PUT', { name });
+  set((s) => ({ project: s.project && { ...s.project, calculations: s.project.calculations.map((x) => (x.id === id ? { ...x, name: c.name } : x)) } }));
+  relink((o) => (o.id === id ? { ...o, name: c.name, version: c.version } : o));
+});
+export const removeCalculation = (id) => guard(async () => {
+  await call(`/api/calculations/${id}`, 'DELETE');
+  unlink((o) => o.id === id);
+  await loadProjects();
+});
+
+// The design on a kind's page, saved as a new calculation in a project; saved over the calculation it is; and a
+// saved calculation put on its page (which the app then shows).
+export const saveNew = (kind, project, name) => guard(async () => {
+  const k = KINDS[kind];
+  link(kind, await call(`/api/projects/${project}/calculations`, 'POST', { kind, name, inputs: k.store.getState().design, results: k.results() }));
+  set({ selected: project }); keep();
+});
+export const saveOpen = (kind) => guard(async () => {
+  const k = KINDS[kind], o = get().open[kind];
+  try { link(kind, await call(`/api/calculations/${o.id}`, 'PUT', { inputs: k.store.getState().design, results: k.results(), version: o.version })); } catch (e) {
+    // deleted since: the page's design is no longer anyone's, and can be saved as new
+    if (e.status === 404) { unlink((x) => x.id === o.id); throw new Error('It was deleted. Save it again to keep it.', { cause: e }); }
+    throw e;
+  }
+});
+export const openCalculation = (id) => guard(async () => {
+  const c = await call(`/api/calculations/${id}`), k = KINDS[c.kind];
+  k.store.getState().load(c.inputs);
+  link(c.kind, c);
+  navigate(k.path);
+});
+// a kind's page back to a new design, no one's yet
+export const startNew = (kind) => { KINDS[kind].store.getState().reset(); unlink((o) => o === get().open[kind]); };
+
+// whether a kind's page holds work a save hasn't kept: edits to its calculation, or a design of no calculation that
+// isn't the one a new page starts from
+export function unsaved(kind) {
+  const o = get().open[kind], text = JSON.stringify(KINDS[kind].store.getState().design);
+  return o ? text !== o.saved : text !== KINDS[kind].blank;
+}
+
+// A kind's page: { open (its calculation, or null), dirty (edited since the save) }
+export function useOpen(kind) {
+  const open = useProjects((s) => s.open[kind]) || null, design = KINDS[kind].store((s) => s.design);
+  const text = useMemo(() => JSON.stringify(design), [design]);
+  return { open, dirty: !!open && text !== open.saved };
+}

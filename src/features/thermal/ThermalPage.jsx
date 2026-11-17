@@ -2,6 +2,7 @@
 // design, and beside it the key numbers, the axial temperature profile, the transient run and the operating point) and
 // which change helps most (a setting moved either way, one over a wider range, the other fin types). How far to trust the numbers is with the thermal resistance (KeyNumbers). Every input is in the
 // Settings drawer (the navbar's gear); the solver (engine/thermal) runs in a worker on every change.
+import { SaveBar } from '../../components/calc/SaveBar.jsx';
 import { Bento, PageHeader, Section } from '../../components/layout/Bento.jsx';
 import { Status } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
@@ -76,6 +77,7 @@ export function ThermalPage() {
         <div className="thermal-head">
           <PageHeader title="Thermal" hint={PAGE_HINT} />
           <SolveLine solve={solve} design={design} />
+          <SaveBar kind="heatsink" />
         </div>
         {r && <>
           <Results result={r} design={design} busy={ok && !solve.steady} running={ok && solve.status === 'solving'} />
