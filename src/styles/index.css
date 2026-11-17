@@ -17,6 +17,7 @@
 @import "./components/viewport.css";
 @import "./components/figure.css";
 @import "./components/heat-legend.css";
+@import "./components/calc.css";
 
 @import "./pages/settings-drawer.css";
 @import "./pages/agent.css";

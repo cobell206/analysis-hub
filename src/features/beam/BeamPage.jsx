@@ -6,7 +6,8 @@
 import { useMemo, useState } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
 import { Bento, PageHeader, Section, Tile } from '../../components/layout/Bento.jsx';
-import { Stat, Status, StatusNote } from '../../components/ui/display.jsx';
+import { Solved } from '../../components/layout/Solved.jsx';
+import { Stat, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { usePalette } from '../../hooks/useTheme.js';
 import { solveBeam } from '../../engine/beam/index.js';
@@ -110,62 +111,70 @@ function BeamNumbers({ result, design }) {
   );
 }
 
-// The line beside the title: what is solved, or why it can't be.
-function SolveLine({ design, error }) {
+// The line beside the title: what is being solved.
+function SolveLine({ design }) {
   const U = useUnits();
   const support = SUPPORTS.find((s) => s.value === design.support)?.label, shape = SHAPES.find((s) => s.value === design.section.shape)?.label;
   return (
     <div className="solve-line">
       <span className="solve-line__what">{`${support}, ${U.length(design.L)}, ${standardName(design.section) || shape.replace(/^[A-Z](?=[a-z])/, (ch) => ch.toLowerCase())}`}</span>
-      <span className="solve-line__status" aria-live="polite">{error && <><Status state="crit" size="sm" label="Can't solve" />{error}</>}</span>
     </div>
   );
 }
 
-export function BeamPage() {
-  const design = useBeam((s) => s.design), hoverX = useBeam((s) => s.hoverX), setHoverX = useBeam((s) => s.setHoverX);
+// The page under its header, for a design that solved.
+function BeamContent({ design, result: r }) {
+  const hoverX = useBeam((s) => s.hoverX), setHoverX = useBeam((s) => s.setHoverX);
   const C = usePalette(), U = useUnits();
   // the plots' left margin, so the diagram's x scale is theirs
   const [left, setLeft] = useState(50);
-  const solved = useMemo(() => { try { return { result: solveBeam(design) }; } catch (e) { return { error: e.expose ? e.message : 'The solver stopped.' }; } }, [design]);
-  const r = solved.result, loaded = isLoaded(design);
-  const drawn = useMemo(() => (r ? plots(r, C, U) : null), [r, C, U]);
+  const loaded = isLoaded(design);
+  const drawn = useMemo(() => plots(r, C, U), [r, C, U]);
   // the crosshair is kept in mm; the plots read and set it in their own unit
-  const xk = drawn?.xk || 1;
+  const xk = drawn.xk || 1;
+  return <>
+    <Section id="beam-results" title="Analysis">
+      <Bento>
+        <Tile span={8} spanMd={12} className="beam-along">
+          <BeamDiagram design={design} result={r} left={left} right={RIGHT} hoverX={loaded ? hoverX : null} onHoverX={loaded ? setHoverX : () => {}} />
+          {/* nothing on the beam yet: the loads to start from, in place of four flat plots */}
+          {loaded ? <ChartStack plots={drawn.stack} label="Shear, moment, deflection and bending stress along the beam" xLabel="x from the left end" xUnit={drawn.xUnit}
+            fixedX={[0, design.L / xk]} hoverX={hoverX === null ? null : hoverX / xk} onHoverX={(x) => setHoverX(x === null ? null : x * xk)} onMargin={setLeft} />
+            : <AddLoads />}
+        </Tile>
+        <div className="beam-side">
+          {loaded ? <>
+            <BeamNumbers result={r} design={design} />
+            <SectionStress result={r} design={design} hoverX={hoverX} />
+          </> : <SectionCard result={r} design={design} />}
+        </div>
+      </Bento>
+    </Section>
+    {loaded && <>
+      <Section id="beam-optimization" title="Optimization">
+        <BeamOptimize design={design} result={r} />
+      </Section>
+      <Section id="beam-equations" title="Hand calculation" hint="The textbook formulas behind the numbers above, worked with this beam's values so they can be checked on paper.">
+        <BeamEquations design={design} result={r} />
+      </Section>
+    </>}
+  </>;
+}
+
+export function BeamPage() {
+  const design = useBeam((s) => s.design);
+  const solved = useMemo(() => { try { return { result: solveBeam(design) }; } catch (e) { return { error: e.expose ? e.message : 'The solver stopped.' }; } }, [design]);
   return (
     <div className="page">
       <main className="page__body">
         <div className="thermal-head">
           <PageHeader title="Beam" hint={PAGE_HINT} />
-          <SolveLine design={design} error={solved.error} />
+          <SolveLine design={design} />
         </div>
-        {r && <>
-          <Section id="beam-results" title="Analysis">
-            <Bento>
-              <Tile span={8} spanMd={12} className="beam-along">
-                <BeamDiagram design={design} result={r} left={left} right={RIGHT} hoverX={loaded ? hoverX : null} onHoverX={loaded ? setHoverX : () => {}} />
-                {/* nothing on the beam yet: the loads to start from, in place of four flat plots */}
-                {loaded ? <ChartStack plots={drawn.stack} label="Shear, moment, deflection and bending stress along the beam" xLabel="x from the left end" xUnit={drawn.xUnit}
-                  fixedX={[0, design.L / xk]} hoverX={hoverX === null ? null : hoverX / xk} onHoverX={(x) => setHoverX(x === null ? null : x * xk)} onMargin={setLeft} />
-                  : <AddLoads />}
-              </Tile>
-              <div className="beam-side">
-                {loaded ? <>
-                  <BeamNumbers result={r} design={design} />
-                  <SectionStress result={r} design={design} hoverX={hoverX} />
-                </> : <SectionCard result={r} design={design} />}
-              </div>
-            </Bento>
-          </Section>
-          {loaded && <>
-            <Section id="beam-optimization" title="Optimization">
-              <BeamOptimize design={design} result={r} />
-            </Section>
-            <Section id="beam-equations" title="Hand calculation" hint="The textbook formulas behind the numbers above, worked with this beam's values so they can be checked on paper.">
-              <BeamEquations design={design} result={r} />
-            </Section>
-          </>}
-        </>}
+        {/* a design that can't be solved leaves the last one that could on screen, under why (components/layout/Solved) */}
+        <Solved what="beam" design={design} result={solved.result} error={solved.error} onReset={() => useBeam.getState().reset()}>
+          {(s) => <BeamContent design={s.design} result={s.result} />}
+        </Solved>
       </main>
     </div>
   );
