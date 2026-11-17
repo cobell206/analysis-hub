@@ -32,6 +32,15 @@
 .beam-numbers__row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); }
 .beam-numbers__row .stat__value { font-size: 20px; }
 
+/* ---- a beam with no load: under the diagram, the loads to start from; beside it the section to scale ---- */
+.beam-unloaded { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-8); min-height: 260px; margin-top: var(--space-6); padding: var(--space-12); border: 1px dashed var(--axis); border-radius: var(--radius-xl); }
+.beam-unloaded h3 { margin: 0; font: 600 var(--fs-stat)/1.1 var(--display); }
+.beam-unloaded__kinds { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); }
+.beam-side > .section-card { flex: 1 1 auto; display: flex; flex-direction: column; }
+.section-card__view { flex: 1 1 auto; display: grid; align-items: center; min-height: 230px; }
+.section-card__view svg { display: block; width: 100%; font-family: var(--body); }
+.section-card__stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); padding-top: var(--space-6); border-top: 1px solid var(--line); }
+
 /* ---- the hand calculation, one tile: what is given (each symbol's value), then a line for each quantity (its name,
    its formula, the formula with the numbers in it, the result), in two columns where there is room ---- */
 .calc__given { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0 0 var(--space-5); }

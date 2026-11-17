@@ -86,6 +86,9 @@ export function newLoad(kind, L, id) {
 
 export const materialOf = (d) => (d.material === 'custom' ? { label: 'Custom', ...d.custom } : MATERIALS[d.material]);
 
+// Whether the beam carries anything: its own weight, or a load that isn't zero.
+export const isLoaded = (d) => !!d.selfWeight || (d.loads || []).some((l) => (l.kind === 'dist' ? l.w0 !== 0 || l.w1 !== 0 : l.kind === 'moment' ? l.M !== 0 : l.P !== 0));
+
 // [{ x, kind: 'pin' | 'fixed' }] along the beam. support 'custom' takes the design's own list (any number of spans).
 export function supportsOf(d) {
   switch (d.support) {
