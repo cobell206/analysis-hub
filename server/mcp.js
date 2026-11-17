@@ -1,25 +1,26 @@
 // /mcp: the heat sink design tools for agents (Claude Code, any MCP client) over MCP's Streamable HTTP transport, as
-// in the suspension project. Thin wrappers on server/study.js, so an agent gets the page's own solver and numbers.
+// in the suspension project. Thin wrappers on server/study.js, so an agent gets the page's own solver and numbers;
+// also the beam calculator's four (server/beam.js) and the joint calculator's three (server/joint.js).
 // Stateless: each POST is one JSON-RPC exchange with a fresh server. Every tool reads, except propose_design, which
 // puts a design in front of the user to load or dismiss (only their click changes their design), and show_user, which
 // points them at a part of their page (it goes there when they click). Long work is a job
 // with an id to poll: a CFD check, an optimization (server/optimize.js).
-// Local only by default: the Host must be this machine and a browser's Origin must be too (no DNS rebinding).
-// Hosted (server/auth.js): every request carries an access token instead, and only the stateless tools are offered,
-// with the caller's own saved designs when the service keeps them (server/library.js).
+// Local only: the Host must be this machine and a browser's Origin must be too (no DNS rebinding).
 import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { studyHandlers } from './study.js';
+import { beamHandlers } from './beam.js';
+import { OBJECTIVES, SERIES } from '../src/lib/beam/optimize.js';
+import { jointHandlers } from './joint.js';
 import { localOnly } from './local.js';
-import { LIBRARY, withSaved } from './library.js';
 
 export const INSTRUCTIONS = `Heat sink design tools: a plate, offset strip or pin fin heat sink cooled by forced air or a liquid, solved by the same conjugate heat transfer model the Thermal page runs (0.05–0.3 s a design).
 
 How to work:
 - Start with describe_model: every setting (path, unit, limits), the choices, the metrics (unit, which way is better) and how accurate the solver is. Use its paths; don't invent settings.
-- A design is "current" (what the user's Thermal page shows, or showed last), "default", "saved:<name>" (one the user saved: list_designs), or a design object (missing fields filled from the defaults). changes edit it in order: { path, value } or { path, by }. Setting fin.type gives that type's default sizes: set fin sizes after it. Sources are sources.<i>.P / x / y / l / w.
+- A design is "current" (what the user's Thermal page shows, or showed last), "default", "saved:<name>" (a heat sink saved in one of the user's projects: list_designs), or a design object (missing fields filled from the defaults). changes edit it in order: { path, value } or { path, by }. Setting fin.type gives that type's default sizes: set fin sizes after it. Sources are sources.<i>.P / x / y / l / w.
 - evaluate_design for one design; evaluate_designs to try up to 64 at once in parallel (your search step); sweep_setting to see how every metric moves with one setting; compare_fin_types for every fin type on the same base and flow.
 - sensitivity says which small change helps most: every setting the user tunes moved 10% either way, ranked by the gain in the hottest source (or any quantity), with what each costs in pressure drop and mass. Use it to tell the user where the leverage is, and to pick optimize_design's variables.
 - evaluate_design also says where the field is hottest and coolest (extremes: the solid, the fins, the coolant, each point's part and position) and reads probes at points you give (x, y, z mm, describe_model's coordinates): steady, and through the run with transient.
@@ -30,11 +31,13 @@ How to work:
 - Report an optimum as the result says: a gain inside the expected error is a tie (improvement.tie), the designs in ties are as good as the winner, a limit with holdsWithExpectedError false is met only at the solver's own value, and "converged" means no adjoining design is better, not a proven global best. best.changes with the same design goes to evaluate_design or propose_design.
 - run_cfd_check sends a design to OpenFOAM (plate or strip fins, ducted or open; pins ducted; a ducted channel seconds to a minute, an open sink in its duct one to five minutes) and compares it with the solver; check_cfd reads it. Use it to confirm a finalist, not to search.
 - To show the user a design, propose_design: their page shows it with your name and note, and they load or dismiss it; check_proposal says which. Tell them in the chat what it changes and what it gains, with numbers.
+- Beams are a separate, exact calculator (the user's Beam page): describe_beam for its fields and units (metric only), evaluate_beam for one beam (reactions, largest moment, shear, deflection, bending and shear stress, the safety factor on yield; at: positions to read; diagram: points along it), sweep_beam for one size over a range (to find the depth that meets a deflection limit, say), and optimize_beam for the lightest (or stiffest for its mass, or most compact) rolled section that meets the beam's criteria: the Beam page's own ranking. A beam is "current" (the user's Beam page), "default" or a beam object; none of the heat sink tools apply to it. Read flags and unchecked before calling a beam safe: it is bending theory, not a design-code check.
+- Bolted and pinned joints are a third calculator (the user's Fasteners page): describe_joint for the fields, thread sizes, bolt grades, materials and checks, evaluate_joint for one joint, sweep_joint for one setting over numbers or names (bolt.thread over sizes to pick a bolt, pin.d to pick a pin). A joint is "current" (the user's Fasteners page), "default" or a joint object with kind "bolt" or "pin". Every failure mode comes back as a check with its factor n and the factor it must have: quote the governing one, and say a joint is adequate only when ok is true. For bolts in a pattern under a load off its centre (a bracket), set bolt.pattern (on, the layout, where the load acts) and read each bolt's tension and shear in pattern. For "what torque": tighten by proof and read metrics.torque with the preload's range; for "is this engagement enough": fastening tapped, and read strip. Read flags and unchecked before calling a joint safe: fatigue and loss of preload are not checked, and it is not a design code.
 - To point the user at something on their page (a setting's sensitivity curve, the temperature field sliced through a hot spot, probes on it, a moment of the transient), show_user with a note saying what to look at and why. Their page shows the note and goes there when they click Show me; it doesn't move until they do.`;
 
 const json = (v) => ({ content: [{ type: 'text', text: JSON.stringify(v) }] });
 const fail = (e) => { if (!e.expose) console.error(e); return { isError: true, content: [{ type: 'text', text: e.expose ? e.message : `Server error: ${e.message}` }] }; };
-const answer = (fn) => async (args) => { try { return json(await fn(args)); } catch (e) { return fail(e); } };
+const safe = (fn) => async (args) => { try { return json(await fn(args)); } catch (e) { return fail(e); } };
 
 const design = z.union([z.enum(['current', 'default']), z.string().regex(/^saved:.+/), z.record(z.string(), z.any())]).optional()
   .describe('"current" (the user\'s screen, the default), "default", "saved:<name>" (list_designs), or a design object');
@@ -78,25 +81,14 @@ const searching = {
   wait: z.number().min(0).max(50).optional().describe('How long this call waits for the result, default 20 s; a longer run returns its id for check_optimization'),
 };
 
-// The tools that read or change one user's state on this machine (their page, their saved designs, the job store) or
-// start long compute: left out of the hosted service until each user has their own.
-const STATEFUL = new Set(['optimize_design', 'pareto_front', 'check_optimization', 'cancel_optimization', 'list_designs', 'current_design', 'propose_design', 'check_proposal', 'show_user', 'run_cfd_check', 'check_cfd']);
-// library: the caller's own saved designs (server/library.js), when the hosted service keeps them
-const hostedNote = (library) => `This is the hosted service. ${library
-  ? 'It keeps the designs saved to the user\'s account (list_designs, save_design, delete_design; "saved:<name>" as a design) and nothing else between calls: there is no page link, no optimizer and no CFD check, so a design is a design object, "default" or "saved:<name>" (never "current"), and the tools that need the rest are not offered. Save a design only when the user asks for it or agrees to it.'
-  : 'It keeps nothing between calls yet: there is no page link, no saved designs, no optimizer and no CFD check, so a design is a design object or "default" (never "current" or "saved:<name>"), and the tools that need those are not offered.'}\n\n`;
-
-export function mcpServer(screen, h = studyHandlers(screen), cfd = null, { hosted = false, library = null } = {}) {
-  const server = new McpServer({ name: 'heat-sink-designer', version: '0.1.0' }, { instructions: hosted ? hostedNote(library) + INSTRUCTIONS : INSTRUCTIONS });
-  const tool = (name, ...rest) => { if (!(hosted && STATEFUL.has(name))) server.registerTool(name, ...rest); };
-  // (a "saved:<name>" design is read from the caller's library before the handler runs)
-  const safe = (fn) => answer(async (a) => fn(library ? await withSaved(a, library) : a));
-  tool('describe_model', {
+export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = beamHandlers(screen), j = jointHandlers(screen)) {
+  const server = new McpServer({ name: 'heat-sink-designer', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+  server.registerTool('describe_model', {
     title: 'Describe the heat sink model',
     description: 'Every setting an agent may change (path, unit, limits), the choices (fin types, materials, coolants, flow and duct options), the metrics returned and which way is better, and the solver\'s method and accuracy.',
     inputSchema: {}, annotations: READ,
   }, safe(() => h.describe()));
-  tool('evaluate_design', {
+  server.registerTool('evaluate_design', {
     title: 'Evaluate a heat sink',
     description: 'Solves one design (with optional changes): the hottest source and its margin to the limit, thermal resistance, pressure drop, flow, h, fin efficiency, mass and the rest, with a trust block (expected error, the model\'s spread, the closed-form check, flags). extremes: the hottest and coolest points of the solid, the fins and the coolant, each with its part and position (mm). probes: the temperature at each point asked for, in the solver\'s cell nearest it (cell, offset). transient adds the warm-up run for the design\'s load (step, pulse or cycle): its peak, when, and the 63% time, and each probe\'s peak, when and end value (read from the run\'s ~120 saved moments, so a short pulse\'s peak can fall between them).',
     inputSchema: {
@@ -108,7 +100,7 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, { hoste
       })).max(16).optional().describe('Points to read the temperature at, up to 16'),
     }, annotations: READ,
   }, safe((a) => h.evaluate(a)));
-  tool('evaluate_designs', {
+  server.registerTool('evaluate_designs', {
     title: 'Evaluate many heat sinks at once',
     description: 'Solves up to 64 designs in parallel on the solver threads: each { label?, design?, changes? }. Returns each one\'s report (or its error) in order. The step of a search: propose candidates, evaluate them together, keep the best.',
     inputSchema: {
@@ -116,7 +108,7 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, { hoste
       grid,
     }, annotations: READ,
   }, safe((a) => h.evaluateMany(a)));
-  tool('sweep_setting', {
+  server.registerTool('sweep_setting', {
     title: 'Sweep one setting',
     description: 'Solves the design at each value of one setting (values, or from/to/steps, at most 41; neither: from half to double the design\'s value, the curve the user\'s page draws for a sensitivity row) and returns every metric at each, to read a trade-off (e.g. fin.N against Rth and dp) or where a setting\'s gains fade.',
     inputSchema: {
@@ -125,7 +117,7 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, { hoste
       values: z.array(z.any()).optional(), from: z.number().optional(), to: z.number().optional(), steps: z.number().int().optional(),
     }, annotations: READ,
   }, safe((a) => h.sweep(a)));
-  tool('sensitivity', {
+  server.registerTool('sensitivity', {
     title: 'Which small change helps most',
     description: 'Moves each setting a step either way (default 10% of its value; whole numbers at least 1), the rest held, solves both sides (coarse grid by default, all at once on the solver threads) and ranks the settings by how much the better side improves the objective (default: lower Tpeak, the hottest source). Each setting: its value; lower and higher (the moved value and the change in every quantity, or why that side can\'t be solved: a limit, fins that touch); perUnit (the slope of each quantity per unit of the setting, across both sides); verdict (better: a side helps, with better "higher" or "lower" and its gain; best: neither side helps, so it is at its best here; blocked: the side that might help can\'t be solved). With no variables it moves what the user tunes for this design: fin sizes for its fin type, the base, the interface, the flow as it is set (velocity, volume, fan or pump curve) and an open duct\'s clearances.',
     inputSchema: {
@@ -137,17 +129,17 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, { hoste
       grid: z.enum(['coarse', 'normal', 'fine']).optional().describe('Default coarse: its slopes match the normal grid\'s within a few percent'),
     }, annotations: READ,
   }, safe((a) => h.sensitivity(a)));
-  tool('compare_fin_types', {
+  server.registerTool('compare_fin_types', {
     title: 'Compare fin types',
     description: 'This design as it is (current: true), then every fin type at its default sizes on its base, coolant, flow and load (coarse grid, steady, so they compare like for like): hottest source, thermal resistance, pressure drop and mass.',
     inputSchema: { design, changes }, annotations: READ,
   }, safe((a) => h.compareFinTypes(a)));
-  tool('optimize_design', {
+  server.registerTool('optimize_design', {
     title: 'Optimize a heat sink',
     description: 'Finds the best design under limits: you state the variables (setting paths with bounds), the objective (a metric, an expression or a weighted sum) and the constraints (limits on metrics or settings); a run.* quantity (run.peak: the hottest the source gets under the design\'s step, pulse or cycle load) makes every solve run the transient too, 2–10× the time. The server searches with the page\'s solver (a mixed-variable pattern search on the coarse grid, two solves at a time so the machine stays cool; a two-variable problem takes a few seconds) and confirms the winner on the normal grid. Returns the best design (values, the changes that make it, metrics, trust block), each limit\'s value, slack and whether it is active and holds across the solver\'s expected error, the gain over the starting design (a gain inside the expected error is called a tie), the other designs that tie with the winner, the convergence history and the solve counts. A run longer than wait returns { id, status: "running", progress }: read it with check_optimization.',
     inputSchema: { design, changes, variables, objective, constraints, ...searching }, annotations: READ,
   }, safe((a) => h.optimize(a)));
-  tool('pareto_front', {
+  server.registerTool('pareto_front', {
     title: 'Trade one quantity against another',
     description: 'The trade-off (Pareto front) between two quantities, or three, over the same variables and constraints, e.g. thermal resistance against pressure drop, or against pressure drop and mass. Two: the best of each alone, then the first optimized with the second held under each of a few values between (the ε-constraint method), every point confirmed on the normal grid; returns the points in order with their settings and metrics, and marks steps along the front smaller than the solver\'s expected error. Three (against: a list of two): the same on a grid of levels of the second and third, the searches sharing every solve; returns front (a sample of the surface in order of the first quantity, bestFor marking the best of each alone), dominated (points another beats on all three, and which), ranges (each quantity and each variable across the front) and how many solved designs are on the front in all. Costs about one optimize_design per point (less: they share their solves; three objectives over three variables took 406–463 solves, 19–23 s); returns an id for check_optimization when it outlasts wait.',
     inputSchema: {
@@ -158,51 +150,27 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, { hoste
       constraints, ...searching,
     }, annotations: READ,
   }, safe((a) => h.paretoFront(a)));
-  tool('check_optimization', {
+  server.registerTool('check_optimization', {
     title: 'Read an optimization',
     description: 'An optimize_design or pareto_front run by its id: queued, running (phase, solves so far, the best so far), done, cancelled or failed, with the full result when it has one. wait holds the call until it finishes, up to that many seconds.',
     inputSchema: { id: z.string(), wait: z.number().min(0).max(50).optional().describe('Seconds to wait for it to finish, default 0') }, annotations: READ,
   }, safe((a) => h.optimizationStatus(a)));
-  tool('cancel_optimization', {
+  server.registerTool('cancel_optimization', {
     title: 'Cancel an optimization',
     description: 'Stops a queued or running optimization. A running one confirms and returns the best design it had found.',
     inputSchema: { id: z.string() }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, safe((a) => h.cancelOptimization(a)));
-  tool('list_designs', {
+  server.registerTool('list_designs', {
     title: 'The user\'s saved designs',
-    description: 'The designs the user saved on their Thermal page (Settings, Designs), newest first: name, when, their note and the metrics as solved when saved. Pass "saved:<name>" as a design to any tool.',
+    description: 'The heat sinks the user saved in their projects, the last saved first: name, project, when, the metrics as solved when saved, and design: what to pass any tool as its design ("saved:<name>", or "saved:<project>/<name>" where two projects share the name).',
     inputSchema: {}, annotations: READ,
   }, safe(() => h.designs()));
-  if (library) {
-    server.registerTool('list_designs', {
-      title: 'The user\'s saved designs',
-      description: 'The designs saved to the user\'s account, newest first: name, when, the note and the metrics as solved when saved. Pass "saved:<name>" as a design to any tool.',
-      inputSchema: {}, annotations: READ,
-    }, safe(() => h.saved(library)));
-    server.registerTool('save_design', {
-      title: 'Save a design to the user\'s account',
-      description: `Solves a design (with optional changes) and saves it to the user's account under a name, with its metrics; it is then "saved:<name>" to any tool, in this conversation and later ones. A name already saved is refused unless replace is true: ask the user before writing over one. Up to ${LIBRARY.designs} designs.`,
-      inputSchema: {
-        name: z.string().min(1).max(LIBRARY.name).describe('What it is, e.g. "26 fins, 1 mm"'),
-        note: z.string().max(LIBRARY.note).optional().describe('What it is for, or what it changes and gains, with numbers'),
-        design, changes,
-        replace: z.boolean().optional().describe('Write over the design already saved under this name; default false'),
-      },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    }, safe((a) => h.save(a, library)));
-    server.registerTool('delete_design', {
-      title: 'Delete a saved design',
-      description: 'Deletes one design from the user\'s account, by name. It cannot be undone: only when the user asks.',
-      inputSchema: { name: z.string().min(1).max(LIBRARY.name) },
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    }, safe((a) => h.unsave(a, library)));
-  }
-  tool('current_design', {
+  server.registerTool('current_design', {
     title: 'The design on the user\'s screen',
     description: 'The design the user\'s Thermal page shows now, as it last sent it (kept across restarts, so also with no page open: pagesOpen says).',
     inputSchema: {}, annotations: READ,
   }, safe(() => h.current()));
-  tool('propose_design', {
+  server.registerTool('propose_design', {
     title: 'Propose a design to the user',
     description: 'Shows a design on the user\'s open Thermal page with your name and note; they load it or dismiss it (their click, not yours). Solves it first and returns its metrics and the proposal id for check_proposal.',
     inputSchema: {
@@ -213,19 +181,19 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, { hoste
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, safe((a) => h.propose(a)));
   if (cfd) {
-    tool('run_cfd_check', {
+    server.registerTool('run_cfd_check', {
       title: 'Check a design with CFD',
       description: 'Queues an OpenFOAM conjugate heat transfer run (laminar, one channel of the sink heated evenly over its base) and the in-browser solver on the same evenly heated sink, to check the channel physics: base, fin and coolant temperature rises and the pressure drop. Plate, offset strip or pin fins, ducted (air or a liquid), flow set by velocity or volume; pins as a column of half-pin cells (O-grids around each pin) with the coolant by k-ω SST, about two minutes. mesh base (~47k cells, about 6 s) or fine (~150k, several times longer). An open plate or strip sink (air, with clearances) runs instead as the whole sink in its duct, the flow only (k-ω SST, ~200–400k cells, one to three minutes): the share of the air through the fins, its velocity there and the pressure drop across the sink, against the solver\'s bypass split. One run at a time. Returns a job id for check_cfd.',
       inputSchema: { design, changes, mesh: z.enum(['base', 'fine']).optional() },
       annotations: { readOnlyHint: true, openWorldHint: false },
     }, safe((a) => h.cfdCheck(a)));
-    tool('check_cfd', {
+    server.registerTool('check_cfd', {
       title: 'Read a CFD check',
       description: 'A CFD job\'s status (queued, running with its iteration, done, failed) and, when done, each quantity from the solver and from CFD with their difference; effect: what the CFD makes of the design\'s own hottest source and pressure drop (an open sink: the solver again with the CFD\'s share of the air through the fins, and the CFD\'s mixed-out drop; a ducted sink: the CFD\'s differences on the evenly heated channel carried over); the CFD cell count, run time, energy balance and convergence drift.',
       inputSchema: { id: z.string() }, annotations: READ,
     }, safe((a) => h.cfdStatus(a)));
   }
-  tool('show_user', {
+  server.registerTool('show_user', {
     title: 'Point the user at part of their page',
     description: 'Shows your note on the user\'s open Thermal page, pointing at one part of it; when they click Show me the page scrolls there and sets it up as you ask: a section; the sensitivity curve of one setting (its row picked, the setting from half to double its value); the 3D temperature view sliced at an x, y or z and what it shows; probes at points; a moment of the transient run. Checked against the design on screen; it doesn\'t change the design (that is propose_design). A newer note replaces one not yet answered.',
     inputSchema: {
@@ -241,7 +209,65 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, { hoste
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, safe((a) => h.showUser(a)));
-  tool('check_proposal', {
+  // the beam calculator (server/beam.js): exact and instant, so nothing is queued
+  const beam = z.union([z.enum(['current', 'default']), z.record(z.string(), z.any())]).optional()
+    .describe('"current" (the user\'s Beam page, the default), "default", or a beam object (missing fields from the default): describe_beam has the fields');
+  server.registerTool('describe_beam', {
+    title: 'Describe the beam calculator',
+    description: 'A beam\'s fields (length, supports, section shapes and their sizes, materials, loads), the units and sign conventions, the metrics returned, and what the theory assumes and leaves out.',
+    inputSchema: {}, annotations: READ,
+  }, safe(() => b.describe()));
+  server.registerTool('evaluate_beam', {
+    title: 'Evaluate a beam',
+    description: 'Solves one beam (with optional changes), exactly: the reactions, the largest bending moment, shear force and deflection and where they are, the largest bending and shear stress, the safety factor on yield, L over the deflection, the load and the mass, with flags (assumptions this beam strains) and unchecked (what bending theory never checks for its shape). One load on a standard beam also returns its textbook closed form. at: positions to read the shear, moment, slope, deflection and stresses at; diagram: that many evenly spaced points along the beam.',
+    inputSchema: {
+      design: beam, changes,
+      at: z.array(z.number()).max(32).optional().describe('Positions along the beam, mm from the left end, up to 32'),
+      diagram: z.number().int().min(2).max(201).optional().describe('Evenly spaced points along the beam to return the diagrams at'),
+    }, annotations: READ,
+  }, safe((a) => b.evaluate(a)));
+  server.registerTool('sweep_beam', {
+    title: 'Sweep one beam setting',
+    description: 'Solves the beam at each value of one number setting (values, or from/to/steps, at most 101; neither: 11 values from half to double the beam\'s own) and returns the metrics at each, to size a section or see how a load\'s position matters.',
+    inputSchema: {
+      design: beam, changes,
+      path: z.string().describe('The setting to sweep: L, section.h, loads.0.x, … (describe_beam paths)'),
+      values: z.array(z.number()).optional(), from: z.number().optional(), to: z.number().optional(), steps: z.number().int().min(2).max(101).optional(),
+    }, annotations: READ,
+  }, safe((a) => b.sweep(a)));
+  server.registerTool('optimize_beam', {
+    title: 'Find the best standard section',
+    description: 'Every rolled section of the catalog (IPE, HEA, HEB) solved under the beam\'s own supports, loads and material, held to its required safety factor and deflection limit, and ranked: the Beam page\'s own optimization. objective mass: the lightest first; deflection: the least deflection for the mass (only sections no lighter one is stiffer than); size: the smallest depth × width. Returns the best, the top that pass and the nearest that don\'t (used: the most of either allowance taken, over 1 fails), and the beam\'s own section for comparison. Put the best in with changes [{ path: "section.standard", value: name }]. Buckling is not checked.',
+    inputSchema: {
+      design: beam, changes,
+      objective: z.enum(OBJECTIVES).optional().describe('mass (the default), deflection or size'),
+      series: z.array(z.enum(SERIES)).optional().describe('The series to try (default all)'),
+      top: z.number().int().min(1).max(56).optional().describe('How many of each list to return (default 10)'),
+    }, annotations: READ,
+  }, safe((a) => b.optimize(a)));
+  // the joint calculator (server/joint.js): a bolted or a pinned joint, closed form and instant
+  const joint = z.union([z.enum(['current', 'default']), z.record(z.string(), z.any())]).optional()
+    .describe('"current" (the user\'s Fasteners page, the default), "default", or a joint object (missing fields from the default): describe_joint has the fields');
+  server.registerTool('describe_joint', {
+    title: 'Describe the joint calculator',
+    description: 'A bolted or pinned joint\'s fields (thread sizes, bolt grades, members, tightening, loads; pin sizes and the parts it joins), the units, the materials, the checks made and the factor each must have, and what the model assumes and leaves out.',
+    inputSchema: {}, annotations: READ,
+  }, safe(() => j.describe()));
+  server.registerTool('evaluate_joint', {
+    title: 'Evaluate a joint',
+    description: 'Solves one bolted or pinned joint (with optional changes): every way it can fail as a check with its demand, capacity and safety factor, the check that governs, and whether all meet their factors. A bolted joint also returns the preload and its range, the tightening torque and where it goes, the bolt\'s and the members\' stiffness, the bolt\'s share of an axial load, the load that parts the members, in a tapped hole the engagement needed for the screw to break before the threads strip, and with a bolt pattern each bolt\'s share of the loads. flags: what this design strains; unchecked: what is never checked.',
+    inputSchema: { design: joint, changes }, annotations: READ,
+  }, safe((a) => j.evaluate(a)));
+  server.registerTool('sweep_joint', {
+    title: 'Sweep one joint setting',
+    description: 'Solves the joint at each value of one setting and returns each one\'s safety factors, the check that governs and whether it passes: to size a bolt or a pin, or find the engagement or preload that works. values may be numbers or names (thread sizes, grades, materials: bolt.thread over ["M5", "M6", "M8"]); or from/to/steps for a number setting (at most 101; neither: 11 values from half to double the joint\'s own).',
+    inputSchema: {
+      design: joint, changes,
+      path: z.string().describe('The setting to sweep: bolt.thread, bolt.length, bolt.tighten.percent, pin.d, pin.inner.t, … (describe_joint paths)'),
+      values: z.array(z.union([z.number(), z.string()])).optional(), from: z.number().optional(), to: z.number().optional(), steps: z.number().int().min(2).max(101).optional(),
+    }, annotations: READ,
+  }, safe((a) => j.sweep(a)));
+  server.registerTool('check_proposal', {
     title: 'Check a proposal',
     description: 'Whether the user loaded or dismissed a proposal (pending until they answer).',
     inputSchema: { id: z.string() }, annotations: READ,
@@ -249,15 +275,13 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, { hoste
   return server;
 }
 
-// auth: hosted mode's sign-in (server/auth.js hostedAuth), which then guards the route in place of the local-only
-// check, and limits the tools to the stateless ones; libraries (server/library.js openLibrary) adds each caller's
-// saved designs to them.
-export function mcpRouter(screen, cfd = null, auth = null, libraries = null) {
-  const hosted = !!auth, h = studyHandlers(screen, cfd, { hosted }), r = express.Router();
-  r.use(...(auth ? [auth.guard] : localOnly()), express.json({ limit: '1mb' }));
+// h: the heat sink handlers, shared with the page's own optimization route (server/study.js optimizeRouter), so an
+// agent's runs and the page's queue one after another
+export function mcpRouter(screen, cfd = null, h = studyHandlers(screen, cfd)) {
+  const r = express.Router();
+  r.use(...localOnly(), express.json({ limit: '1mb' }));
   r.post('/', async (req, res) => {
-    // hosted: req.auth is who the token says is calling (server/auth.js); their library is theirs alone
-    const server = mcpServer(screen, h, cfd, { hosted, library: hosted && libraries ? libraries.forUser(req.auth.extra.sub) : null });
+    const server = mcpServer(screen, h, cfd);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => { transport.close(); server.close(); });
     await server.connect(transport);

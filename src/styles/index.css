@@ -17,7 +17,13 @@
 @import "./components/viewport.css";
 @import "./components/figure.css";
 @import "./components/heat-legend.css";
+@import "./components/calc.css";
+@import "./components/save-bar.css";
+@import "./components/ranking.css";
 
 @import "./pages/settings-drawer.css";
 @import "./pages/agent.css";
 @import "./pages/thermal.css";
+@import "./pages/beam.css";
+@import "./pages/joint.css";
+@import "./pages/projects.css";

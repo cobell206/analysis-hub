@@ -5,8 +5,10 @@ import { FIN_TYPES, FIN_DEFAULTS, FLUIDS, MATERIALS, LOADS } from '../src/lib/th
 import { CHOICES, NUMBERS, SOURCE_NUMBERS, applyChanges, checkDesign, completeDesign } from '../src/lib/thermal/settings.js';
 import { METRICS, RUN_METRICS } from './report.js';
 import { poolSize, run } from './pool.js';
+import express from 'express';
 import { OPTIMIZE, createOptimizer, quantity } from './optimize.js';
 import { STEP, rangePlan, readTweaks, tweakPlan, tweakable } from '../src/lib/thermal/sensitivity.js';
+import { NO_LIBRARY } from './library.js';
 
 const bad = (message) => Object.assign(new Error(message), { expose: true });
 const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]), o);
@@ -15,22 +17,14 @@ const METRIC_IDS = new Set(METRICS.map((m) => m[0])), RUN_IDS = new Set(RUN_METR
 // a quantity's names read from a solved design: a metric, the run's numbers or a setting
 const lookIn = (d, r) => (name) => { const v = METRIC_IDS.has(name) ? r.metrics[name] : RUN_IDS.has(name) ? get(r, name) : get(d, name); return typeof v === 'number' ? v : NaN; };
 
-// hosted: the signed-in service, where the screen and the saved designs (one user's, on one machine) must not be
-// read: a design is then an object, "default", or one from the caller's own library (server/library.js), which the
-// last three handlers below take as lib
-export function studyHandlers(screen, cfd, { hosted = false } = {}) {
-  const store = screen.store;
-  // 'current' (the user's screen), 'default', 'saved:<name>' (the user's library), or a design object (missing
-  // fields from the defaults)
-  const resolve = (spec = hosted ? 'default' : 'current') => {
+export function studyHandlers(screen, cfd) {
+  const store = screen.store, library = screen.library || NO_LIBRARY;
+  // 'current' (the user's screen), 'default' or a design object (missing fields from the defaults). "saved:<name>"
+  // (one of the user's projects' heat sinks: server/library.js) has become its design object by the time a handler
+  // runs: settle, below.
+  const resolve = (spec = 'current') => {
     if (spec === 'default') return completeDesign();
-    // (hosted: a "saved:<name>" from the caller's own library arrives here as its design object: server/library.js)
-    if (hosted && typeof spec === 'string') throw bad(spec.startsWith('saved:') ? 'This server keeps no saved designs: pass a design object, or "default".' : 'The hosted service has no link to your page yet, so there is no "current" design: pass a design object or "default".');
-    if (typeof spec === 'string' && spec.startsWith('saved:')) {
-      const s = store.designNamed(spec.slice(6).trim());
-      if (!s) throw bad(`No saved design named "${spec.slice(6).trim()}": list_designs has their names.`);
-      return completeDesign(s.design);
-    }
+    if (typeof spec === 'string' && spec.startsWith('saved:')) throw bad(`No one saved design is named "${spec.slice(6).trim()}": list_designs has their names.`);
     if (spec === 'current') {
       const c = screen.current();
       if (!c) throw bad('No Thermal page has sent its design yet: open http://localhost:3100, or pass design "default" or a design object.');
@@ -45,10 +39,8 @@ export function studyHandlers(screen, cfd, { hosted = false } = {}) {
     return checkDesign(d);
   };
   const optimizer = createOptimizer(resolve, store);
-  // a saved design as list_designs gives it
-  const listed = (s) => ({ name: s.name, savedAt: s.savedAt, note: s.note || undefined, metrics: s.metrics || undefined, design: `saved:${s.name}` });
 
-  return {
+  const handlers = {
     describe: () => ({
       units: 'Lengths mm, temperatures °C, power W, pressure Pa (pump kPa), air flow CFM, liquid flow L/min.',
       coordinates: 'x along the flow from the inlet edge, y across it, z up from the base underside (the sources sit at z = 0). The base fills z 0 to base.t, the fins base.t to base.t + fin.H. evaluate_design\'s extremes and probes give points in these, mm, at the centre of the solver\'s cell.',
@@ -166,21 +158,9 @@ export function studyHandlers(screen, cfd, { hosted = false } = {}) {
     optimizationStatus: (a) => optimizer.check(a),
     cancelOptimization: (a) => optimizer.cancel(a),
 
-    // the user's library: names, when saved, and the metrics as solved then (the design itself: "saved:<name>")
-    designs: () => store.designs().map(listed),
-
-    // the hosted service's library, the caller's own (lib: server/library.js forUser): what is saved; a design
-    // solved and saved under a name; one deleted
-    saved: async (lib) => (await lib.designs()).map(listed),
-    save: async ({ name, note, design, changes, replace }, lib) => {
-      const d = prepare({ design, changes });
-      const r = await run({ design: d });
-      return listed(await lib.save({ name, note, design: d, metrics: r.metrics }, { replace }));
-    },
-    unsave: async ({ name }, lib) => {
-      if (!(await lib.remove(name))) throw bad(`No saved design named "${name}": list_designs has their names.`);
-      return { deleted: name };
-    },
+    // the heat sinks saved in the user's projects: name, project, when saved, the metrics as solved then, and what
+    // to pass a tool as its design
+    designs: () => library.list(),
 
     current: () => {
       const c = screen.current();
@@ -244,4 +224,35 @@ export function studyHandlers(screen, cfd, { hosted = false } = {}) {
       return { id: p.id, name: p.name, status: p.status, answeredAt: p.answeredAt || null };
     },
   };
+
+  // Every handler, with a "saved:<name>" design in its arguments read from the library first (the one thing here that
+  // waits on the database). In a list of designs one that can't be read is left as it is, so the list's other designs
+  // still solve and that one reports its own error.
+  const saved = (x) => typeof x?.design === 'string' && x.design.startsWith('saved:');
+  const settle = async (a) => {
+    if (!a || typeof a !== 'object') return a;
+    const out = saved(a) ? { ...a, design: await library.named(a.design.slice(6).trim()) } : a;
+    if (!Array.isArray(out.designs)) return out;
+    return { ...out, designs: await Promise.all(out.designs.map(async (x) => { try { return saved(x) ? { ...x, design: await library.named(x.design.slice(6).trim()) } : x; } catch { return x; } })) };
+  };
+  return Object.fromEntries(Object.entries(handlers).map(([name, fn]) => [name, async (a) => fn(await settle(a))]));
+}
+
+// The Heat sink page's optimization (features/thermal/ThermalOptimize): the same optimizer and queue as the MCP tools'
+// optimize_design, over HTTP. POST / starts one (optimize_design's arguments, design a design object) and answers at
+// once with its id; GET /:id?wait=s waits up to s seconds (at most 10) for it to finish; POST /:id/cancel stops it,
+// keeping the best so far. A mistake in the problem is a 400 with what is wrong.
+export function optimizeRouter(h) {
+  const r = express.Router();
+  r.use(express.json({ limit: '1mb' }));
+  const answer = (fn) => async (req, res) => {
+    try { res.json(await fn(req)); } catch (e) {
+      if (!e.expose) console.error(e);
+      res.status(e.expose ? 400 : 500).json({ error: e.expose ? e.message : `Server error: ${e.message}` });
+    }
+  };
+  r.post('/', answer((req) => h.optimize({ ...req.body, wait: 0 })));
+  r.get('/:id', answer((req) => h.optimizationStatus({ id: req.params.id, wait: Math.max(0, Math.min(10, Number(req.query.wait) || 0)) })));
+  r.post('/:id/cancel', answer((req) => h.cancelOptimization({ id: req.params.id })));
+  return r;
 }

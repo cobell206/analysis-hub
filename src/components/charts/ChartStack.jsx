@@ -2,14 +2,16 @@
 // labels need) so their plots line up, one crosshair through all of them and the x axis only under the bottom one.
 // plots: [{ key, name, plot, height, fill }] (fill: this plot grows to take the height the stack is given beyond its
 // natural one, e.g. a tile stretched to its row); the rest (xLabel, xUnit, onScrub, cursorX, hoverX, onHoverX, …)
-// goes to every chart. Without hoverX the stack keeps its own crosshair.
-import { useCallback, useState } from 'react';
+// goes to every chart. Without hoverX the stack keeps its own crosshair. onMargin is told the left margin the plots
+// share (px), for a drawing above them on the same x scale.
+import { useCallback, useEffect, useState } from 'react';
 import { Chart } from './Chart.jsx';
 
-export function ChartStack({ plots, label, hoverX, onHoverX, ...shared }) {
+export function ChartStack({ plots, label, hoverX, onHoverX, onMargin, ...shared }) {
   const [needs, setNeeds] = useState({});
   const [own, setOwn] = useState(null);
   const gutter = Math.max(0, ...plots.map((p) => needs[p.key] || 0));
+  useEffect(() => { if (onMargin && gutter) onMargin(gutter); }, [onMargin, gutter]);
   const report = useCallback((key, need) => setNeeds((n) => (n[key] === need ? n : { ...n, [key]: need })), []);
   const linked = hoverX !== undefined;
   const hover = { hoverX: linked ? hoverX : own, onHoverX: (x) => { if (!linked) setOwn(x); onHoverX?.(x); } };

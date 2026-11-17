@@ -10,6 +10,21 @@ solves and 4.3 s at two solves at a time, and is the design that solving all 528
 answer comes with what the solver's ±5–25% does to it: which limits hold only at the solver's own value, whether the
 gain is real, and which other designs are as good.
 
+**Two tiers, one order.** Every optimization in the app comes back in one order, Deb's rules (`better` in
+`server/optimizer.js`): a candidate that meets every limit ranks by its cost, one that doesn't by how far it falls
+short. A heat sink takes 0.03–0.3 s a solve and has continuous settings, so it is *searched*, as this document
+describes. A beam or a joint solves in microseconds over a short catalog (56 rolled sections; the single changes a
+designer can make to a joint), so it is *ranked whole*: `rank` in `src/lib/optimize/rank.js` solves every candidate,
+splits those that pass from those that don't and orders each side, in the browser (the Beam and Fasteners pages'
+optimization, shown by `src/components/calc/Ranking.jsx`) and on the server (`optimize_beam`) alike. The best that
+passes a whole catalog is the best there is, so a ranking has no budget, no convergence and no ties to report.
+
+The Heat sink page runs this document's search too: its Optimization section poses a problem
+(`src/lib/thermal/optimize.js`: a goal, the settings to change from half to double, limits on the rest) and sends it
+to `POST /api/optimize` (`optimizeRouter` in `server/study.js`), which runs it on the same optimizer and in the same
+queue as `optimize_design`; `GET /api/optimize/:id?wait=s` reads the job, `POST /api/optimize/:id/cancel` stops it.
+Its answer (the best, its ties, the start) is shown by the same ranking component as the catalogs'.
+
 Code: `server/optimizer.js` (the search, nothing of heat sinks in it), `server/expr.js` (expressions),
 `server/optimize.js` (the problem, the jobs, the report), `lane` in `server/pool.js` (the load cap), the tools in
 `server/mcp.js`, the run's quantities in `server/report.js`. Tests: `test/optimizer.test.js`,

@@ -20,7 +20,7 @@ const call = async (name, args = {}) => {
 
 test('the tools are listed', async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['cancel_optimization', 'check_optimization', 'check_proposal', 'compare_fin_types', 'current_design', 'describe_model', 'evaluate_design', 'evaluate_designs', 'list_designs', 'optimize_design', 'pareto_front', 'propose_design', 'sensitivity', 'show_user', 'sweep_setting']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['cancel_optimization', 'check_optimization', 'check_proposal', 'compare_fin_types', 'current_design', 'describe_beam', 'describe_joint', 'describe_model', 'evaluate_beam', 'evaluate_design', 'evaluate_designs', 'evaluate_joint', 'list_designs', 'optimize_beam', 'optimize_design', 'pareto_front', 'propose_design', 'sensitivity', 'show_user', 'sweep_beam', 'sweep_joint', 'sweep_setting']);
 });
 
 test('describe_model names every setting with its limits', async () => {

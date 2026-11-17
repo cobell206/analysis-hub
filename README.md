@@ -9,6 +9,10 @@ be trusted, and the evidence behind that statement is in this repository.
 The comparison with commercial software, and what still needs it, is in
 [docs/thermal-solver.md §7](docs/thermal-solver.md#7-what-a-laptop-can-do-and-what-needs-paid-software).
 
+A second page, the [beam calculator](#beam-calculator) at `/beam`, is a closed-form tool of a different kind: exact
+bending theory, with nothing to calibrate. A third, the [fastener calculator](#fastener-calculator) at `/joints`, is
+closed form too: a preloaded bolted joint or a pinned joint, every way it can fail checked on its own.
+
 Status: version 0.1.0, a single-user tool for one machine. Every timing in this README was measured on an Apple M5
 laptop (10 cores, 16 GB, arm64).
 
@@ -19,6 +23,9 @@ marked, and the temperatures along the flow and up a fin](docs/images/thermal-pa
 
 - [Quick start](#quick-start)
 - [What it models](#what-it-models)
+- [Projects](#projects)
+- [Beam calculator](#beam-calculator)
+- [Fastener calculator](#fastener-calculator)
 - [Architecture](#architecture)
 - [Physics model](#physics-model)
 - [Verification and validation](#verification-and-validation)
@@ -138,8 +145,166 @@ The Thermal page shows:
   selected row's setting from half to double its value (the same four on one axis) shows where the gains fade and the
   costs climb. Then each other fin type at its default sizes, as the change from this design; clicking one switches
   the design to it, with a button back.
-- Saved designs (Settings, Designs). From agents: proposed designs, which the user loads or dismisses, and notes
-  pointing at part of the page, which the page scrolls to and sets up when the user clicks Show me.
+- **Optimization**: the best design under limits, from the optimizer the MCP tools run (`optimize_design`), over the
+  page's solver, no CFD: a goal (the coolest, the lightest, the least pressure drop), the settings it may change
+  (the fins' and base's sizes to start with, each from half to double its value) and limits on the other two (to
+  start with: the source under its limit, and no more pressure drop or mass than now). It searches on the coarse grid
+  and solves the winner again on the normal one, 10–30 s on the default sink; the page asks over `/api/optimize`, in
+  the same queue as an agent's runs (`src/lib/thermal/optimize.js`, `src/features/thermal/ThermalOptimize.jsx`). The
+  answer is shown as the other pages' optimizations are: the best, the designs the search found within the solver's
+  expected error of it (as good: choose on what can be made), and this design, each one click to use, with what the
+  run says about its limits and its gain.
+- Save, beside the title, keeps the design in a [project](#projects). From agents: proposed designs, which the user
+  loads or dismisses, and notes pointing at part of the page, which the page scrolls to and sets up when the user
+  clicks Show me.
+
+## Projects
+
+What a user keeps is in projects, at `/projects`. A project holds calculations: heat sinks, beams and joints, each the
+page's design with its headline results as solved when saved. A calculation's CFD checks are recorded under it as its
+runs.
+
+- **Saving.** Save, beside a calculator's title, asks for a project (one of the user's or a new one) and a name. The
+  title row then names the project and the calculation, and Save is lit when the design has been edited since. The
+  plus beside it puts the page back to a new design of no calculation.
+- **The Projects page.** The projects, and the picked project's calculations: kind, name, results, when saved, and how
+  many CFD checks. A calculation opens on its own page; if that page holds work no save has kept, it asks first.
+  Projects and calculations are renamed and deleted here.
+- **Organizations.** A project belongs to an organization: a company's account, or one person's own. Everyone has one
+  of their own, with a first project in it. Members read and write its projects; an admin also manages members; an
+  owner also makes owners, and an organization always keeps one. To anyone outside an organization its projects are
+  not there. On this machine there is one user in one organization, so the page shows neither; the member operations
+  exist in the store (`server/workspace.js`) and are tested, with no page for them yet.
+- **Limits.** 100 projects to an organization, 100 calculations to a project, the newest 20 runs to a calculation,
+  names of 48 characters, 200 kB of inputs. A run's case files may be deleted 30 days after it finishes (on this
+  machine `CFD_KEEP` deletes them sooner); its record and results stay.
+
+## Beam calculator
+
+The Beam page (`/beam`) solves a straight beam of constant section in bending and shows the free-body diagram with its
+reactions, and the shear force, bending moment, deflection and bending stress along the beam on one x axis, each
+line's largest and smallest value marked where it is. Beside them are the factor of safety against yield, and the
+stress distribution: the section shaded by its bending stress with the bending and shear stress through its depth
+(at the largest moment and shear force, or at the crosshair). Under them is the hand calculation: what is given, in
+one consistent set of units, then a line for each quantity with its textbook formula, the formula with the beam's
+numbers in it, and the result, so the page can be checked on paper. The Fasteners page's hand calculation is the same
+component (`src/components/calc/HandCalc.jsx`): the symbols, formulas, numbers, results and the equals signs between
+them each line up down the tile. Between the two is the optimization: every
+standard section solved under the beam's own loads, held to the design's two criteria (the required factor of
+safety and a deflection limit, the length over a number; `src/lib/beam/optimize.js`) and ranked by one of three
+objectives: mass; deflection for the mass (the sections that deflect less than every lighter one, since the least
+deflection alone is just the largest section); or outer bounds (depth × width). It shows the best few that pass and
+the nearest few that don't, each one click to use. It tries the whole catalog, so the best it names is the best
+there is; like the solver, it checks no buckling. A beam with no load on it shows the loads to start from in place
+of all this, beside its cross-section to scale with its mass and flexural rigidity. The inputs are in
+Settings, which the page opens with when the window has room for it.
+
+| Aspect | Options |
+| --- | --- |
+| Supports | Simply supported, cantilever, fixed both ends, fixed and propped, overhanging (two supports anywhere). The solver takes any list of pins and fixed ends, so continuous beams work through MCP |
+| Loads | Any number of point loads, distributed loads (uniform or sloping, over any part) and moments; the beam's own weight on request |
+| Section | Rectangular bar, round bar, round tube, rectangular tube, I-beam, channel, T-section, each from its own sizes; or a standard rolled I-section by name: 56 sizes of the European IPE, HEA and HEB series (`src/lib/beam/sections.js`), root fillets included |
+| Material | Twenty-nine metals (structural, carbon and alloy steels, stainless steels, aluminium alloys, titanium, copper, brass, magnesium, ductile iron) with E, yield and density, or custom values. Yield is the specified minimum for the structural steel grades and a typical value for the rest |
+| Units | Metric (mm, N, kN/m, N·m, MPa) or US (in, lbf, lbf/ft, lbf·ft, ksi). The design is stored metric; US is how it is shown and typed (`src/lib/beam/units.js`) |
+
+**Method.** Euler–Bernoulli bending by the direct stiffness method (`src/engine/beam/index.js`). Nodes sit at the ends,
+the supports and wherever a load starts, ends or acts, so the load between two nodes is at most a straight line. For
+that the cubic beam element with consistent nodal loads gives the exact nodal deflections and slopes, and the shear,
+moment, slope and deflection between nodes are integrated from each element's left end in closed form. Nothing is
+approximated beyond the theory's own assumptions, and a solve takes well under a millisecond, so the page solves as it
+renders with no worker. The bending stress is M·c / I at the extreme fibre; the shear stress is V·Q / (I·b), read
+through the depth of the actual shape (`src/engine/beam/section.js`). The safety factor is the smaller of the yield
+strength over the largest bending stress and the yield strength in shear (1/√3 of it, von Mises) over the largest
+shear stress; the design names the factor it must reach (1.5 unless set), and the page marks a beam under it.
+
+**Checks.** `test/beam.test.js` holds the solver to closed forms to rounding error (1 part in 10⁹): fourteen textbook
+cases (one point or uniform load on a simple, cantilever, fixed and propped beam: Roark, Table 8.1; AISC Manual,
+Table 3-23), a triangular load, couples, an overhang by statics, two equal spans by the three-moment equation,
+superposition, self-weight, every section's properties and the shear stress of a bar, a round and a tube. Nine
+standard sections across the three series are held to their published area, second moment and plastic modulus (within
+0.3%), which checks both the catalog's sizes and the fillet geometry. The page
+shows the same closed forms as the equations of a textbook case (`src/lib/beam/cases.js`).
+
+**What it leaves out.** Small deflections, plane sections and a linear elastic material are assumed. Shear deflection,
+buckling of any kind, stress concentrations and twisting are not modelled, and it is not a design-code check (no load
+factors, no code limits; the safety factor is against first yield only, not fatigue or fracture). A result flags the
+assumptions its design strains: bending or shear stress over yield, a beam shorter
+than ten depths, a deflection over 1/20 of the length. For open shapes it also says, once, that sideways buckling of
+the compression edge is unchecked.
+
+## Fastener calculator
+
+The Fasteners page (`/joints`) solves a bolted joint or a pinned joint, switched at the top of the page. It draws the
+joint to scale (a bolted joint in section with its pressure cone, grip and engaged thread; a pinned joint along the
+pin and face on, with its shear planes, the section beside the hole and the tear-out planes), and beside it the factor
+of the check that governs and the joint's key numbers. Under them every way the joint can fail is a row: its demand,
+its capacity, the factor between them and the factor it needs. A bolted joint also shows where the tightening torque
+goes and the bolt's and the clamp's force against the axial load. Then the optimization: every single change a
+designer can make to the joint (the next thread size up or down, the other pitch, the next grade, a bolt more or
+fewer, the preload aimed at, a more exact way of tightening, lubricated threads, the length, the thread run to the
+head, a washer; for a pin its diameter and its parts' sizes), each made alone and solved again
+(`src/lib/joint/optimize.js`). A fastener has no one catalog to rank: what helps depends on the check that governs,
+and a change that lifts one check can sink another, so each row gives the factor on the loads, the check that governs
+and the factor at preload (the checks the bolt's own preload drives), one click to use. A change the joint can't be
+solved with, or that moves neither factor, is left out. It is shown by the same ranking component as the Beam page's
+lightest section (`src/components/calc/Ranking.jsx`). Last is the hand
+calculation: what is given, then each formula, the formula with the joint's numbers in it, and the result.
+
+| Aspect | Options |
+| --- | --- |
+| Threads | ISO metric coarse M1.6 to M36 and fine M8×1 to M36×3; Unified coarse and fine #4 to 1 in; or a custom diameter and pitch (`src/lib/joint/threads.js`) |
+| Bolt grades | ISO 898-1 classes 4.6 to 12.9, stainless A2 and A4 in classes 70 and 80, SAE grades 2, 5 and 8, or custom strengths (`src/lib/joint/grades.js`) |
+| Bolted joint | One to six clamped members, each its own material and thickness, into a nut or a tapped hole; the bolt's length, standard or full thread, head bearing diameter and clearance hole; any number of bolts sharing the loads equally |
+| Tightening | To a share of the proof load, a torque or a preload, by a nut factor or by the friction in the threads and under the head, with the scatter of the way it is tightened (±5 % measured stretch to ±35 % a torque wrench on dry threads) |
+| Loads | Bolted: an axial load that pulls the members apart and a transverse load across their interfaces, shared equally or over a bolt pattern. Pinned: the load along the joint |
+| Bolt pattern | A grid or a circle of bolts (any points through MCP) with the loads acting at one point, off the bolts' centre and above the joint's face: each bolt's tension and shear, drawn in plan, and the checks made on the most loaded |
+| Pinned joint | A solid pin of any material or a slotted spring pin (ISO 8752, 1.5 to 20 mm), in double shear (a tongue between two ears) or single shear (two plates), with each part's thickness, width, edge distance and material, the hole's clearance and the gap |
+| Materials | The beam page's twenty-nine metals, each with a tensile strength added (`src/lib/joint/materials.js`), or custom values |
+
+**Method, bolted** (`src/engine/joint/bolt.js`). Shigley's *Mechanical Engineering Design*, chapter 8: the bolt and
+the members are two springs. The bolt's stiffness is its shank and its threaded length in the grip in series; the
+members' is the frusta of a 30° pressure cone from the head and the nut, in series. Of an axial load P the bolt takes
+C·P, with C = k<sub>b</sub> / (k<sub>b</sub> + k<sub>m</sub>), and the members lose the rest until they part. The
+torque is T = F·(P/2π + μ<sub>t</sub>·d<sub>2</sub>/(2·cos 30°) + μ<sub>h</sub>·D<sub>m</sub>/2), the form of
+ISO 16047, so the page can show how little of it stretches the bolt; a nut factor K is the same thing gathered into
+one number, and one friction for both is backed out of it. The preload's scatter is carried through: yield while
+tightening, bolt tension, bearing under the head and thread stripping are checked at the highest preload, separation
+and slip at the lowest. With no scatter the factors are Shigley's own. A thread strips over the shear area of
+FED-STD-H28 (ASME B1.1, Appendix B) at the 6g/6H limits of ISO 965-1, at 0.6 of its material's tensile strength, and
+the page gives the engagement at which the screw breaks before either thread strips.
+
+**Method, bolt pattern** (`src/engine/joint/pattern.js`). The bolts share the loads as a rigid plate would (Shigley,
+section 8-12): the transverse load equally plus M<sub>z</sub>·r / Σr² at right angles to each bolt's radius from the
+centroid, added as vectors; the axial load equally plus M<sub>x</sub>·y / Σy² and M<sub>y</sub>·x / Σx² from the
+moments that tip the joint (the axial load off the centroid, the transverse load above the joint's face). A bolt the
+moments would push on carries no tension. Every check then uses the largest tension and the largest shear, which may
+be different bolts'.
+
+**Method, pinned** (`src/engine/joint/pin.js`). Each failure against yield on its own: the pin in shear at its shear
+planes and, in a clevis, in bending, M = (F/2)·(t<sub>ear</sub>/2 + gap + t<sub>tongue</sub>/4); each part in
+bearing, in tension across the hole and in shear tear-out on the two planes of ASME BTH-1. A spring pin is checked
+against the double shear load the standard makes it to carry.
+
+**Safety factors.** Every check is capacity over demand. The checks on the applied loads (load factor, separation,
+slip, bolt shear, stripping and every pinned check) must reach the design's required factor (1.5 unless set). The
+checks the preload itself drives (yield while tightening, bolt tension, bearing under the head) must reach 1, because
+the scatter is already in them. The check with the least factor against the one it needs governs.
+
+**Checks.** `test/joint.test.js` holds the thread areas to Shigley's Tables 8-1 and 8-2 (within 0.4 %), the 6g/6H
+limits of M10 to the ISO 965 tables (within 0.01 mm), the members' stiffness to Example 8-2 (9.378 Mlbf/in) and to
+the closed form for one material, and the pressure vessel of Example 8-4 to its stiffnesses, joint constant and three
+safety factors (5.21 and 8.95 Mlbf/in, 0.368, 2.18, 1.16, 3.80). The scatter, the torque's parts, the shear plane,
+stripping and every pinned check are held to the same formulas worked by hand, and every spring pin's load to the
+standard's own rule (about 700 MPa on its tube section). A bolt pattern is held to Example 8-7 (16 kN at 425 mm on
+four bolts: 21.0 kN on the near pair, 14.8 kN on the far), to equilibrium, and to the tipping loads by hand.
+
+**What it leaves out.** Fatigue; preload lost to embedding and relaxation or changed by temperature; prying, bending
+and members too narrow for the pressure cone; gaskets; a nut's own threads (a standard nut of the bolt's class is
+taken as stronger than the bolt). A bolt pattern is a rigid plate turning about the bolts' centroid: a flexible
+bracket, or one that pivots on its edge, loads its far bolts more. For a pinned joint: the stress concentration at the hole,
+splitting of the end on one plane, a pin's bending in single shear, press fits and contact stress in a loose hole.
+Strengths are specified minimums for bolts and typical values for most materials, and a nut factor is rarely known
+within 20 %. It is a designer's first check, not a design code.
 
 ## Architecture
 
@@ -151,7 +316,7 @@ The Thermal page shows:
  │        │ postMessage           │                    ▼
  │        ▼                       │  /api   ┌──────────────────────────────────────┐
  │ Web worker  (src/workers)      │◄───────►│ Express server  (server.js)          │
- │   engine: src/engine/thermal   │ REST,   │   /api  designs, screen, events,     │
+ │   engine: src/engine/thermal   │ REST,   │   /api  projects, screen, events,    │
  └────────────────────────────────┘ SSE     │         proposals, CFD jobs          │
                                             │   /mcp  tools  (server/mcp.js)       │
         the same ES modules                 │   thread pool  (server/pool.js)      │
@@ -161,9 +326,10 @@ The Thermal page shows:
                                                    │ node:sqlite       │ docker run --rm --cpus=N
                                                    ▼                   ▼
                                           data/analysis.db    OpenFOAM container, one per run
-                                          designs, screen,    image  analysis/openfoam-build
-                                          proposals, jobs     volume openfoam-develop (read-only)
-                                                              case files in cfd/runs/job-<id>
+                                          screen, proposals,  image  analysis/openfoam-build
+                                          jobs                volume openfoam-develop (read-only)
+                                          data/projects       case files in cfd/runs/job-<id>
+                                          (Postgres: PGlite)
 ```
 
 | Component | Where | Role |
@@ -175,15 +341,16 @@ The Thermal page shows:
 | Thread pool | `server/pool.js` | `worker_threads` running the engine for agents: one per core less two, at most eight. |
 | Optimizer | `server/optimize.js`, `server/optimizer.js`, `server/expr.js` | A search over the engine, run as a job on its own lane of the pool. |
 | CFD jobs | `server/cfd/` | Writes an OpenFOAM case, runs it in a container, reads its monitors and compares them with the engine. |
-| Store | `server/db.js` | One SQLite file. See [Storage](#storage). |
+| Projects | `server/workspace.js`, `server/pg.js`, `server/projects.js` | Organizations, projects, calculations and runs in Postgres (PGlite, in this process), and their routes. See [Storage](#storage). |
+| Store | `server/db.js` | This machine's own state, in one SQLite file. See [Storage](#storage). |
 
 How the parts interact:
 
 1. **Editing.** The page solves locally in its worker. It also sends the design to `PUT /api/screen`, so an agent can
    read what the user is looking at.
 2. **An agent's call.** Each `POST /mcp` is one JSON-RPC exchange with a fresh MCP server instance. A tool resolves
-   its design (`"current"`, `"default"`, `"saved:<name>"` or an object), solves it on a pool thread and returns a
-   report with its trust block.
+   its design (`"current"`, `"default"`, `"saved:<name>"`, a heat sink saved in one of the user's projects, or an
+   object), solves it on a pool thread and returns a report with its trust block.
 3. **A proposal or a pointer.** `propose_design` stores a proposal and pushes it to open pages over server-sent events
    (`GET /api/events`). The user's click is posted to `/api/proposals/:id`; `check_proposal` reads the answer.
    `show_user` pushes a pointer (a section, a sensitivity row, a temperature view, probes or a playback time) over the
@@ -197,19 +364,40 @@ SU2 is not part of the running app. Only the pin-fin validation scripts use it (
 
 ### Storage
 
-State that should outlive a restart is in `data/analysis.db` (WAL mode), in four tables:
+There are two databases, both in `DATA_DIR`.
+
+**What users keep** is in Postgres, in the folder `data/projects`. On this machine the Postgres is
+[PGlite](https://pglite.dev): Postgres built to run inside the server's own process, from an npm package, with no
+service to run. The hosted service is to use Aurora DSQL, which takes the same SQL, so `server/pg.js` keeps to what
+DSQL accepts: no triggers, sequences or temporary tables, ids made as UUIDs in the server, one schema statement to a
+transaction, and never more than 3,000 rows changed in one (the [limits](#projects) keep a project under that).
 
 | Table | Holds |
 | --- | --- |
-| `designs` | The user's saved designs, unique by name, with the metrics as solved when saved |
+| `orgs` | Organizations |
+| `members` | Who is in each, and as what: owner, admin or member |
+| `projects` | An organization's projects, unique by name in any case |
+| `calculations` | A project's calculations: kind, name (unique in the project for its kind), inputs, results, and a version that counts its saves, so a save over someone else's newer one is refused |
+| `runs` | A calculation's runs: request, result, where its files are, their size and when they may go |
+
+Every operation in `server/workspace.js` names the user it is for and joins through `members`, so a user reaches only
+their organizations' rows. On this machine the user is always `local`. The schema is a list of statements run in order
+and counted in `schema_version`.
+
+**This machine's own state** is in `data/analysis.db` (SQLite, WAL mode):
+
+| Table | Holds |
+| --- | --- |
 | `screen` | The design last on screen (one row) |
 | `proposals` | Agents' proposals and the user's answers (newest 200 kept) |
 | `jobs` | CFD checks and optimizations with their requests and results (newest 200 kept) |
+| `designs` | The saved designs from before there were projects. At start-up any not yet moved are copied into a project named Saved designs, once |
 
-Schema migrations run in order at start-up and are counted in `PRAGMA user_version`. A job that was queued or running
+Its migrations run in order at start-up and are counted in `PRAGMA user_version`. A job that was queued or running
 when the server stopped is marked failed at the next start. CFD case files stay on disk for the newest checks only
 (`CFD_KEEP`, about 80 MB each); the stored result holds everything the page and the agents read, and the page shows
-the last finished check again when it opens. The design being edited is also kept in the browser's local storage.
+the last finished check again when it opens. The design being edited on each page is also kept in the browser's local
+storage, with which saved calculation it is.
 
 ## Physics model
 
@@ -332,8 +520,9 @@ The optimizer reports a gain smaller than the expected error as a tie and says w
 
 ## MCP interface
 
-Seventeen tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
-syntax, so a client needs no other documentation.
+Twenty-four tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
+syntax, so a client needs no other documentation; `describe_beam` and `describe_joint` do the same for the beam and
+fastener calculators.
 
 | Group | Tools | Notes |
 | --- | --- | --- |
@@ -344,6 +533,8 @@ syntax, so a client needs no other documentation.
 | The user's designs | `list_designs`, `current_design`, `propose_design`, `check_proposal` | Read the saved designs and the design on screen; propose a design to the user |
 | The user's page | `show_user` | Point the user at part of their page with a note. The page goes there when they click Show me |
 | CFD | `run_cfd_check`, `check_cfd` | Queue a Tier 2 check and read its comparison |
+| Beam | `describe_beam`, `evaluate_beam`, `sweep_beam`, `optimize_beam` | The [beam calculator](#beam-calculator), metric units only. A beam is `"current"` (the Beam page's, kept in memory since the server started), `"default"` or an object. `evaluate_beam` returns reactions, the largest moment, shear, deflection and stresses with their positions, the safety factor on yield, the textbook closed form when there is one, and values at up to 32 positions or along a diagram. `sweep_beam` solves one number setting at up to 101 values. `optimize_beam` ranks every standard section by mass, deflection for the mass or outer bounds against the beam's criteria: the Beam page's own optimization (`src/lib/optimize/rank.js`) |
+| Fasteners | `describe_joint`, `evaluate_joint`, `sweep_joint` | The [fastener calculator](#fastener-calculator), metric units only. A joint is `"current"` (the Fasteners page's, kept in memory since the server started), `"default"` or an object with `kind` `"bolt"` or `"pin"`. `evaluate_joint` returns every check with its demand, capacity, factor and the factor it needs, the check that governs and whether all pass; for a bolted joint also the preload and its range, the torque and its split, the stiffnesses, in a tapped hole the engagement the screw needs and, with a bolt pattern, each bolt's tension and shear. `sweep_joint` solves one setting at up to 101 values, numbers or names, so it steps through thread sizes, grades and materials |
 
 The search method, its budgets and its checks against brute force are in
 [docs/optimization.md](docs/optimization.md).
@@ -359,7 +550,8 @@ The search method, its budgets and its checks against brute force are in
 | OpenFOAM's `develop` branch with two patches, not a release | The patches, and tests of other people's, are only useful against the code that becomes the next release | A build of over an hour, and a moving base: the documented measurements are from commit `0d268a7ddd` |
 | Slow on purpose. An optimization holds two solves in flight (four at most), and only one optimization runs at a time. CFD runs one job at a time on 4 processes under a `--cpus` limit | Nothing here is urgent, and the laptop should stay cool. Eight MPI processes were slower than four on this machine | Wall time. Batches and sweeps still use the whole pool |
 | Long work is a job polled by id; the MCP transport is stateless | No session state on the server, and a restart loses nothing that had finished | No progress notifications; a client must poll |
-| SQLite through `node:sqlite` | No database service to run and no native module to build | One process and one machine. It sets the minimum Node version |
+| SQLite through `node:sqlite` for this machine's state | No database service to run and no native module to build | One process and one machine. It sets the minimum Node version |
+| Postgres for what users keep: PGlite here, Aurora DSQL hosted | Organizations, members and projects are relational, and both run the same SQL; PGlite needs no service, and DSQL costs nothing idle | Two databases on this machine until the screen, proposals and jobs move too. PGlite is one process's; the SQL is held to DSQL's subset, which has not been run against DSQL yet |
 | The app container starts CFD containers through the host's Docker socket | Each CFD run is already a short-lived container; the app image stays small | The container controls the host's Docker: see [Security model](#security-model). Case files must live on a named volume, because the daemon resolves bind-mount paths on the host (`caseMount` in `server/cfd/run.js`) |
 | Docker Compose, not Kubernetes | One machine and one user; a control plane would run all the time for nothing | No scheduling, scaling or rollout tooling |
 | Expressions from agents go through a hand-written arithmetic parser (`server/expr.js`) | Agent text is never evaluated as code | Only arithmetic and eight functions are available |
@@ -367,9 +559,7 @@ The search method, its budgets and its checks against brute force are in
 
 ## Security model
 
-The app assumes one trusted user on their own machine. As it runs by default it has no authentication, no TLS and no
-rate limiting. [Hosted mode](#hosted-mode) is the start of the other case: `/mcp` behind sign-in, for a service on
-the internet.
+The app assumes one trusted user on their own machine. It has no authentication, no TLS and no rate limiting.
 
 - **Binding.** The server listens on `127.0.0.1` unless `HOST` says otherwise. In the container it listens on
   `0.0.0.0`, and Compose publishes the port on `127.0.0.1` only. Setting `HOST=0.0.0.0` outside the container, or
@@ -389,59 +579,6 @@ the internet.
   volume read-only. Without the socket mount everything except the CFD check works; remove the mount if the check is not
   needed.
 
-### Hosted mode
-
-Setting `AUTH_ISSUER` (with `MCP_URL`) turns the server into the hosted one (`server/auth.js`). It is a first stage:
-sign-in works, and each user's saved designs are the only thing stored.
-
-- **`/mcp` is an OAuth 2.1 resource server**, as the MCP authorization specification has it. The server signs no one
-  in. An authorization server does, and every request must carry an access token it issued: signed by the issuer's
-  published keys (RS256 only), from that issuer, unexpired, an access token and not an ID token, with this server's
-  MCP URL as its audience (RFC 8707, so a token issued for another API is refused) and, when `AUTH_SCOPE` is set, that
-  scope. The checks are the MCP SDK's middleware with `jose` verifying the signature; the keys are fetched from the
-  issuer and cached.
-- **How a client finds the sign-in.** A request without a valid token gets `401` with a `WWW-Authenticate` header
-  naming the protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp`, which names the
-  authorization server. A token without the scope gets `403`.
-- **The authorization server it is built for** is an Amazon Cognito user pool set up as Cognito's own guide for MCP
-  clients describes: managed login, a resource server whose identifier is the MCP URL, and dynamic client
-  registration open for the authorization-code grant, so an MCP client registers itself, signs the user in and gets
-  a token bound to this server. Nothing here is specific to Cognito beyond its `token_use` claim, which is checked
-  when present.
-- **What a signed-in caller gets:** the stateless tools (`describe_model`, `evaluate_design`, `evaluate_designs`,
-  `sweep_setting`, `sensitivity`, `compare_fin_types`), with a design given as an object or `"default"`. The tools
-  that read or write the local user's state or start long work (the page link, proposals, the optimizer, the CFD
-  check) are not offered, and the page's routes under `/api` answer `404`, because the local store holds one user's
-  data and has no notion of whose it is.
-- **Saved designs, per user** (`server/library.js`), when `TABLE_NAME` is set. A signed-in caller also gets
-  `list_designs`, `save_design` (solves the design and saves it with its metrics) and `delete_design`, and may pass
-  `"saved:<name>"` as a design to any tool. A library belongs to the token's `sub`: the table's partition key is the
-  user, so no request can name another user's designs. A name is unique per user in any case; saving over one needs
-  `replace`; a user keeps up to 100 designs of up to 100 kB each. Unlike the local server, where an agent can only
-  propose, an agent here writes to the user's library, because there is no page link yet for the user to answer on:
-  the tools' descriptions tell it to save or delete only when the user asks. The table is DynamoDB's
-  (`infra/lib/data-stack.js`); `TABLE_NAME=:memory:` keeps the libraries in the process, for a local run.
-- **The user pool** is made, inspected, swept of registered clients and deleted by `infra/user-pool.sh` (AWS CLI 2.40
-  or later). It makes a test pool: open sign-up, open registration, no rate limit on the registration endpoint.
-- **How far it has been tested.** Against tokens signed in the test suite; and against a live pool made by that
-  script, with the server on `localhost`: the MCP SDK's own client followed the `401` to the metadata, found the pool
-  through its OpenID discovery document (which lists the registration endpoint and S256), registered itself with the
-  scope from the challenge, and was sent to the pool's sign-in page with PKCE and the `resource` parameter. Not yet
-  tested then: a person signing in. Since: Claude Code, pointed at that server, registered itself, signed a new user
-  up through the pool's page and called the tools with the pool's token (2026-11-16). Not tested: Claude on the web
-  or desktop and ChatGPT (they need a public HTTPS address), Codex, and the saved designs against DynamoDB itself
-  (`test/library.test.js` runs on the in-memory table unless `LIBRARY_TEST_TABLE` names a real one).
-- **The deployment** is a CDK app in `infra/` (its own package: `npm install` there), in three stacks: Data (a
-  DynamoDB table keyed by user, billed per request, and a files bucket), Api (this server as one Lambda function,
-  from the container image of `infra/lambda.Dockerfile` behind the AWS Lambda Web Adapter, so the server that runs
-  on a laptop is the one that runs there) and Site (the built page in S3 behind CloudFront, which sends `/mcp`,
-  `/api/*` and the sign-in metadata on to the function, uncached). `npm run check` in `infra/` synthesizes the
-  templates and holds them to what the service depends on. It has been synthesized, and the image built and run
-  locally as Lambda would run it (read-only disk, hosted mode); it has not been deployed.
-- **Not done:** the page's own sign-in (so the page can't yet show or save to the user's library), per-user rate
-  limits, long work as jobs, a rate limit on the registration endpoint, and clearing out unused registered clients
-  on a schedule.
-
 ## Configuration
 
 Environment variables read by the server:
@@ -450,16 +587,10 @@ Environment variables read by the server:
 | --- | --- | --- | --- |
 | `PORT` | `3100` | `3100` | The listening port. In Compose it sets the published host port only |
 | `HOST` | `127.0.0.1` | `0.0.0.0` | The listening address |
-| `DATA_DIR` | `./data` | `/data` | The directory holding `analysis.db` |
+| `DATA_DIR` | `./data` | `/data` | The directory holding `analysis.db` and the projects' database (`projects/`) |
 | `NODE_ENV` | unset | `production` | `production` serves `dist/`. `npm start` sets it through the `--production` flag |
 | `CFD_KEEP` | `5` | `5` | How many CFD case directories to keep (at least 1) |
 | `CFD_RUNS_VOLUME` | unset | `analysis-cfd-runs` | The named volume that holds `cfd/runs` when the server runs in a container. Unset, cases are bind-mounted from their own path |
-| `SOLVER_THREADS` | cores less two, at most 8 | | The size of the solver thread pool. Set where the machine is the server's alone (the Lambda function sets 2) |
-| `AUTH_ISSUER` | unset | unset | Set: [hosted mode](#hosted-mode). The authorization server's issuer, exactly as its tokens' `iss` (Cognito: `https://cognito-idp.<region>.amazonaws.com/<user pool id>`) |
-| `MCP_URL` | unset | unset | Required with `AUTH_ISSUER`: the public URL of `/mcp`, exactly as a user enters it in their client. Every token must be issued for it |
-| `AUTH_JWKS_URI` | `<issuer>/.well-known/jwks.json` | | Where the issuer publishes its signing keys |
-| `AUTH_SCOPE` | unset | unset | A scope every token must carry (Cognito: `<resource server identifier>/<scope name>`) |
-| `TABLE_NAME` | unset | unset | Hosted mode only: the DynamoDB table (keys `pk`, `sk`) that holds each user's saved designs, read with the environment's AWS credentials; `:memory:` keeps them in the process. Unset, hosted mode saves nothing |
 
 `.mcp.json` names port 3100; change it together with `PORT`.
 
@@ -470,7 +601,7 @@ Fixed names:
 
 | Name | Kind | Holds |
 | --- | --- | --- |
-| `analysis-data` | Compose volume | The SQLite file |
+| `analysis-data` | Compose volume | The SQLite file and the projects' database |
 | `analysis-cfd-runs` | Compose volume | CFD case directories, shared by the app and the OpenFOAM containers |
 | `openfoam-develop` | Docker volume | OpenFOAM's source and build |
 | `analysis/openfoam-build` | Image | The OpenFOAM toolchain |
@@ -482,22 +613,32 @@ Fixed names:
 server.js                 Express: Vite in development, dist/ in production, /api, /mcp
 server/
   mcp.js, study.js        MCP tools and the handlers behind them
+  beam.js                 The beam tools' handlers
+  joint.js                The fastener tools' handlers
   report.js               A solve's result as an agent reads it, with the trust block
   optimize.js, optimizer.js, expr.js   The optimization jobs, the search, the expression parser
   pool.js, solve-worker.js             The solver thread pool and its lanes
-  screen.js, designs.js   The page link (screen, events, proposals, pointers) and the saved designs
-  db.js                   The SQLite store
+  screen.js               The page link (screen, events, proposals, pointers)
+  workspace.js, pg.js     What users keep (organizations, projects, calculations, runs) and its Postgres database
+  projects.js, library.js The projects' routes; the saved heat sinks as agents read them
+  db.js                   This machine's own state, in SQLite
   local.js                The local-only guard on /api and /mcp
-  auth.js                 Hosted mode: access-token checks and the protected resource metadata
-  library.js              Hosted mode: each user's saved designs (DynamoDB, or in memory)
   cfd/                    OpenFOAM cases (channel, half sink, duct), the runner, the comparison, the job queue
   su2/                    The SU2 pin-cell case (validation only)
 src/
   main.jsx, Pages.jsx     The entry point; pages by address, the navbar, the Settings drawer
   engine/thermal/         The solver: mesh, properties, correlations, assembly, sparse solver, Tier 0
+  engine/beam/            The beam solver and the section properties
+  engine/joint/           The bolted joint, a bolt pattern's shares and the pinned joint
   lib/thermal/            The design model, settings, geometry, probes and sensitivity shared by the page and the server
+  lib/beam/               The beam design model, the textbook cases and the unit systems
+  lib/joint/              The joint design model, threads, bolt grades, pins and the materials' tensile strengths
+  lib/route.js            Which page the address names
   lib/draw/               Canvas drawing: the 3D sink, sections, the CFD pictures
   features/thermal/       The Thermal page: field views, charts, settings, the CFD check
+  features/beam/          The Beam page: diagram, plots, numbers, section stresses, equations, settings
+  features/joint/         The Fasteners page: the joint's drawings, numbers, checks, hand calculation, settings
+  features/projects/      The Projects page
   features/agent/         An agent's proposal and pointer cards
   features/settings/      The Settings drawer
   components/, styles/    Layout, UI and chart components and the design system, shared with the sibling
@@ -513,16 +654,14 @@ cfd/
   su2/                    The SU2 build and run script
   runs/                   CFD case directories (ignored by git, except the reduced results in calibrate/*.json)
 docs/                     Method, calibration, validation and measurements
-infra/                    The hosted service on AWS: a CDK app (bin/app.js, lib/*-stack.js, check.js), the Lambda
-                          image (lambda.Dockerfile) and the Cognito user pool's script (user-pool.sh)
-data/, dist/              The SQLite file and the Vite build (both ignored by git)
+data/, dist/              The two databases and the Vite build (both ignored by git)
 Dockerfile, docker-compose.yml   The app's image and deployment
 .github/workflows/ci.yml  Lint, tests, build and the image on every push and pull request
 ```
 
 ## Testing
 
-`npm test` runs fourteen files with `node:test`: 92 tests, none of which needs Docker. Run one file at a time
+`npm test` runs eighteen files with `node:test`: 146 tests, none of which needs Docker. Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 
@@ -533,12 +672,16 @@ whose longest test takes about 54 s.
 | `test/optimizer.test.js` | The search and the expression parser on problems with known answers, without the solver |
 | `test/optimize.test.js` | The optimization tools on the real solver, against every point of a lattice |
 | `test/mcp.test.js` | The MCP tools through the SDK's in-memory client |
-| `test/store.test.js` | The store across restarts, and the pruning of CFD case directories |
+| `test/store.test.js` | This machine's store across restarts, the pruning of CFD case directories, the old saved designs moved into a project, and the saved heat sinks agents read |
+| `test/workspace.test.js` | Organizations and roles, projects, calculations and runs, what another organization's user reaches (nothing), and a restart |
+| `test/projects-api.test.js` | The projects' routes, as the page calls them |
 | `test/probe.test.js` | Probes and extremes on every fin type |
 | `test/sensitivity.test.js` | The settings moved for each kind of design, their steps and limits, the ranking, and one setting's range |
 | `test/local.test.js` | The local-only guard on `/api` and `/mcp` |
-| `test/auth.test.js` | [Hosted mode](#hosted-mode) over HTTP against a key made in the test: the challenge and metadata, which tokens get in, and that a signed-in caller gets the stateless tools and no stored state |
-| `test/library.test.js` | Hosted mode's saved designs: one user's library against a table (names in any case, replacing, the limits), and over `/mcp` as two signed-in users, where neither reads, uses or deletes the other's |
+| `test/beam.test.js` | The [beam solver](#beam-calculator) against closed forms, the section properties and the US unit conversions |
+| `test/beam-mcp.test.js` | The beam tools through the SDK's in-memory client |
+| `test/joint.test.js` | The [joint solver](#fastener-calculator) against Shigley's tables and worked examples (the joint of Example 8-4, the bolt pattern of 8-7), ISO 965 thread limits, and the pinned joint by hand |
+| `test/joint-mcp.test.js` | The fastener tools through the SDK's in-memory client |
 | `test/duct.test.js`, `test/foamField.test.js` | The open-sink CFD mesh definition and the OpenFOAM field reader, without running CFD |
 
 CI (`.github/workflows/ci.yml`) runs lint, the suite and the production build on Node 24 for every push to `main` and
@@ -598,6 +741,44 @@ Model:
 - Not built: thermal impedance (Z<sub>th</sub>) export, lumped source nodes, tabulated fan curves and multiple fans,
   flared fins, square, elliptical and short pins.
 
+Beam calculator:
+
+- One straight beam of constant section and material. No tapered or stepped beams, axial load, springs or settling
+  supports, and no frames.
+- The standard sections are the European IPE, HEA and HEB series only: no American shapes (W, S, C, HSS), no
+  European channels or hollow sections. Other shapes are typed from their sizes, without fillets or corner radii.
+- No timber or other materials whose strength is a code design value.
+- An agent cannot read a beam saved in a project, and the page's beam is not kept across a server restart for agents
+  (the page sends it again when it opens). `optimize_design` does not take beams; `optimize_beam` ranks the standard
+  sections only, not a section's own sizes.
+
+Fastener calculator:
+
+- A bolt pattern shares its loads as a rigid plate about the bolts' centroid, with one load point; it has no pivot
+  about the plate's edge, no flexible bracket, and a couple can only be given as a load at an offset. The page lays out
+  grids and circles; other layouts are points given through MCP.
+- No fatigue check, no loss of preload (embedding, relaxation, temperature), no prying or bending, no gaskets.
+- Thread stripping leaves out the dilation of a nut and thread bending (Alexander's factors), which the required
+  safety factor has to cover. Unified threads take the ISO 6g/6H tolerance formulas, which are close to 2A/2B.
+- Bearing under the head is held to the member's tensile strength, a single rule where VDI 2230 has a limit for each
+  material (0.8 to 1.5 times it).
+- A pinned joint's parts are checked by the three textbook failures, not by the chart method of aircraft lug analysis;
+  there is no hardened dowel grade (type its strengths as a custom material), no press fit and no contact stress.
+- The materials' tensile strengths sit in the joint's own table beside the beam page's materials, not in one shared
+  table.
+- An agent cannot read a joint saved in a project or propose one to the page, and the page's joint is not kept
+  across a server restart for agents (the page sends it again when it opens).
+
+Projects:
+
+- One user on this machine: there is no sign-in, and no page for an organization's members. Invitations are not built.
+- Agents read saved heat sinks only (`list_designs`, `"saved:<name>"`); no tool lists projects or saves into one.
+- A calculation cannot be copied, moved to another project, or have its earlier saves read back.
+- A calculation's CFD runs are counted on the Projects page but not listed; the heat sink page shows the last check of
+  the design on screen, as before.
+- The SQL is written for Aurora DSQL's subset but has only been run on PGlite.
+- The design on screen, proposals and jobs are still in SQLite, not under a project.
+
 CFD check:
 
 - Pins and strips are refused, as is a flow set by a fan or pump curve.
@@ -609,9 +790,8 @@ Engineering:
 
 - No LICENSE file. `package.json` marks the package private.
 - No contribution guide and no changelog.
-- No tests for the React components, no HTTP tests of the `/api` routes, and no end-to-end test of the page.
-- No authentication as it runs by default; [hosted mode](#hosted-mode) checks tokens but stores nothing per user
-  yet ([Security model](#security-model)).
+- No tests for the React components, HTTP tests of the projects' routes only, and no end-to-end test of the page.
+- No authentication ([Security model](#security-model)).
 - The suite and the app's image are checked on Linux x86-64 in CI; the CFD runs only on the arm64 M5. The OpenFOAM
   and SU2 images are set up as arm64 builds.
 

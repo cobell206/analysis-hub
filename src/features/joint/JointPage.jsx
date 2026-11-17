@@ -1,0 +1,218 @@
+// The Fasteners page: a bolted joint or a pinned joint. The joint drawn to scale beside its key numbers (the factor of
+// the check that governs first, and a bolt pattern in plan with each bolt's share); every way it can fail as a row of checks, with (a bolted joint) the bolt's and the
+// clamp's force against the axial load; under them the equations with this design's values. Every input is in the
+// Settings drawer (the navbar's gear); the solver (engine/joint) is closed form and takes microseconds, so the page
+// solves as it renders.
+import { useMemo } from 'react';
+import { Chart } from '../../components/charts/Chart.jsx';
+import { SaveBar } from '../../components/calc/SaveBar.jsx';
+import { Bento, PageHeader, Section, Tile } from '../../components/layout/Bento.jsx';
+import { Solved } from '../../components/layout/Solved.jsx';
+import { Legend, Stat, Status, StatusNote } from '../../components/ui/display.jsx';
+import { InfoTip } from '../../components/ui/InfoTip.jsx';
+import { Segmented } from '../../components/ui/Segmented.jsx';
+import { Table } from '../../components/ui/Table.jsx';
+import { usePalette } from '../../hooks/useTheme.js';
+import { solveJoint } from '../../engine/joint/index.js';
+import { KINDS } from '../../lib/joint/design.js';
+import { useJoint } from '../../state/joint.js';
+import { BoltDrawing } from './BoltDrawing.jsx';
+import { PinDrawing } from './PinDrawing.jsx';
+import { PatternDrawing } from './PatternDrawing.jsx';
+import { JointEquations } from './JointEquations.jsx';
+import { JointOptimize } from './JointOptimize.jsx';
+import { num, useUnits } from './format.js';
+
+export const SECTIONS = [['joint-results', 'Results'], ['joint-checks', 'Checks'], ['joint-optimization', 'Optimization'], ['joint-equations', 'Equations']];
+
+// The section links, in the navbar: the one way to move around the page.
+export function JointNav() {
+  return (
+    <nav className="navbar__links" aria-label="Sections">
+      {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
+    </nav>
+  );
+}
+
+const PAGE_HINT = 'A preloaded bolt and the members it clamps as two springs (Shigley, chapter 8), or a pin in shear with the parts it joins. Each way the joint can fail is a check of its own. Fatigue and the loss of preload over time are not checked.';
+const stateOf = (c) => (c.n < 1 ? 'crit' : c.ok ? 'good' : 'warn');
+const factor = (n) => (Number.isFinite(n) ? num(n) : '–');
+const Cautions = ({ lines }) => <span className="trust-tip">{lines.map((f) => <StatusNote key={f} as="span" state="warn" label="Caution">{f}</StatusNote>)}</span>;
+
+// The headline numbers. First the factor of the check that governs (the least against the factor it needs), over a
+// bar of how much of its capacity is used (its tick: the most the required factor allows); behind its info button,
+// what the model leaves out. Then three numbers of the joint's own.
+function JointNumbers({ result: r }) {
+  const U = useUnits(), g = r.governing, state = stateOf(g), finite = Number.isFinite(g.n), used = finite ? Math.min(1, g.demand / Math.max(g.capacity, 1e-300)) : 0;
+  const stats = r.kind === 'bolt' ? [
+    { key: 'preload', label: 'Preload', value: U.force(r.preload.nominal), sub: `${num(100 * r.preload.share)} % of proof, ${U.force(r.preload.min)} to ${U.force(r.preload.max)}` },
+    { key: 'torque', label: 'Torque', value: U.torque(r.torque.total), sub: `nut factor ${num(r.torque.K)}` },
+    { key: 'C', label: 'Bolt\'s share', value: `${num(100 * r.stiffness.C)} %`, sub: 'of an axial load' },
+  ] : [
+    { key: 'load', label: 'Load', value: U.force(r.load), sub: r.pin.planes === 2 ? 'half to each ear' : 'plate to plate' },
+    { key: 'shear', label: 'Pin shear', value: r.pin.spring ? U.force(r.load / r.pin.planes) : U.stress(r.load / (r.pin.planes * r.pin.area)), sub: r.pin.planes === 2 ? 'at each of two planes' : 'at one plane' },
+    { key: 'moment', label: 'Pin moment', value: r.moment === null ? '–' : U.moment(r.moment), sub: r.moment === null ? 'not checked' : 'at its middle' },
+  ];
+  return (
+    <Tile className="beam-numbers joint-numbers">
+      <div className="safety">
+        <Stat label={<>Safety factor<InfoTip label="what the safety factor leaves out"><Cautions lines={r.unchecked} /></InfoTip></>} value={factor(g.n)} state={finite ? state : undefined} sub={finite ? `${g.label.toLowerCase()} governs, needs ${+g.required.toFixed(2)}` : 'no load'} />
+        {finite && <>
+          <span className="visually-hidden">{state === 'crit' ? 'over its limit' : state === 'warn' ? 'under the required factor' : 'meets the required factor'}</span>
+          <div className={`safety__bar is-${state}`} aria-hidden="true">
+            <span className="safety__used" style={{ width: `${used * 100}%` }} />
+            <span className="safety__allowed" style={{ left: `${100 / g.required}%` }} />
+          </div>
+          <div className="safety__ends">
+            <span>{U.of(g.unit, g.demand)}</span>
+            <span>{`${U.of(g.unit, g.capacity)} limit`}</span>
+          </div>
+        </>}
+      </div>
+      <div className="beam-numbers__row">
+        {stats.map((st) => <div key={st.key} className="key-numbers__item"><Stat label={st.label} value={st.value} sub={st.sub} /></div>)}
+      </div>
+    </Tile>
+  );
+}
+
+// Where the tightening torque goes: the pitch's share stretches the bolt, the rest is friction.
+function TorqueSplit({ result: r }) {
+  const U = useUnits(), C = usePalette(), q = r.torque;
+  const parts = [['Stretching the bolt', q.pitch, C['t-fluid']], ['Friction in the threads', q.thread, C['t-fin']], ['Friction under the head', q.head, C['t-base']]];
+  return (
+    <Tile className="torque-split" title="Where the torque goes" hint="Only the thread's pitch turns torque into preload; the rest is friction, which is why the preload is only as sure as the friction is.">
+      <div className="torque-split__bar" role="img" aria-label={parts.map(([name, v]) => `${name} ${num(100 * v / q.total)} %`).join(', ')}>
+        {parts.map(([name, v, color]) => <span key={name} style={{ flexGrow: Math.max(v, 0), background: color }} />)}
+      </div>
+      <dl className="torque-split__list">
+        {parts.map(([name, v, color]) => <div key={name}><dt><i className="swatch" style={{ background: color }} />{name}</dt><dd>{`${num(100 * v / q.total)} %`}<span>{U.torque(v, q.total)}</span></dd></div>)}
+      </dl>
+    </Tile>
+  );
+}
+
+// Every check as a row: what is compared (behind its info button), the demand, the capacity, the factor and the
+// factor it needs. Above them, the cautions about this design.
+function Checks({ result: r, span }) {
+  const U = useUnits();
+  return (
+    <Tile span={span} spanMd={12} flush title="Checks" hint="Each row is one way the joint can fail: the factor is its capacity over its demand. The check with the least factor against the one it needs governs.">
+      {r.flags.length > 0 && <div className="joint-flags">{r.flags.map((f) => <StatusNote key={f} state="warn" label="Caution">{f}</StatusNote>)}</div>}
+      <Table variant="readout" className="joint-checks">
+        <thead><tr><th scope="col">Check</th><th scope="col">Demand</th><th scope="col">Capacity</th><th scope="col">Factor</th><th scope="col">Needs</th></tr></thead>
+        <tbody>
+          {r.checks.map((c) => (
+            <tr key={c.id} className={c === r.governing ? 'is-governing' : undefined}>
+              <th scope="row"><span className="joint-checks__name">{c.label}<InfoTip label={c.label}>{c.basis}</InfoTip></span></th>
+              <td>{U.of(c.unit, c.demand)}</td>
+              <td>{U.of(c.unit, c.capacity)}</td>
+              <td><span className="joint-checks__factor"><Status state={stateOf(c)} size="sm" label={c.ok ? 'meets its factor' : c.n < 1 ? 'over its limit' : 'under the required factor'} />{factor(c.n)}</span></td>
+              <td>{+c.required.toFixed(2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+    </Tile>
+  );
+}
+
+// The bolt's force at the highest preload and the clamp force at the lowest, against the axial load on one bolt: the
+// bolt takes its share until the members part, then all of it; the proof load across, the design's load marked.
+function LoadChart({ result: r }) {
+  const U = useUnits(), C = usePalette();
+  const plot = useMemo(() => {
+    const { min, max, proof } = r.preload, k = r.stiffness.C, P = r.load.axial, sepMin = min / (1 - k), sepMax = max / (1 - k), end = Math.max(1.15 * sepMax, 1.5 * P);
+    const [u, f] = U.unit('force', Math.max(proof, end));
+    const xs = [...new Set([0, P, sepMin, sepMax, end])].filter((x) => x >= 0 && x <= end).sort((a, b) => a - b);
+    const bolt = (x) => Math.max(max + k * x, x), clamp = (x) => Math.max(0, min - (1 - k) * x);
+    const peak = Math.max(proof, bolt(end)) / f, dec = Math.max(0, Math.min(3, 2 - Math.floor(Math.log10(peak || 1))));
+    return {
+      unit: u,
+      plot: {
+        zero: true, sfx: ` ${u}`, yUnit: u, dec,
+        series: [
+          { name: 'Bolt, highest preload', color: C['t-peak'], pts: xs.map((x) => [x / f, bolt(x) / f]) },
+          { name: 'Clamp, lowest preload', color: C['t-fluid'], pts: xs.map((x) => [x / f, clamp(x) / f]) },
+        ],
+        refs: [{ y: proof / f, color: C['ink-2'], label: 'Proof load', end: true }],
+        xRefs: P > 0 ? [{ x: P / f, color: C['ink-2'], label: 'Load' }] : [],
+      },
+    };
+  }, [r, U, C]);
+  return (
+    <Tile span={5} spanMd={12} title="Bolt and clamp force" hint="Against the axial load on one bolt. The bolt takes only its share of the load while the members stay clamped; where the clamp force reaches zero they part, and the bolt carries all of it.">
+      <Legend small items={[{ kind: 'line', color: C['t-peak'], label: 'Bolt, at the highest preload' }, { kind: 'line', color: C['t-fluid'], label: 'Clamp, at the lowest preload' }]} />
+      <Chart plot={plot.plot} label="Bolt force and clamp force against the axial load on one bolt" xLabel="Axial load on one bolt" xUnit={plot.unit} xZero height={210} />
+    </Tile>
+  );
+}
+
+// The line beside the title: which joint, and what is being solved.
+function SolveLine({ design }) {
+  const U = useUnits(), b = design.bolt, p = design.pin;
+  const what = design.kind === 'bolt'
+    ? `${b.thread === 'custom' ? `${U.length(b.custom.d)} thread` : b.thread} × ${U.length(b.length)}, ${b.fastening === 'tapped' ? 'tapped hole' : 'nut'}${b.pattern?.on ? ', the most loaded of a pattern' : b.count > 1 ? `, one of ${b.count}` : ''}`
+    : `${U.length(p.d)} ${p.kind === 'spring' ? 'spring pin' : 'pin'}, ${p.shear} shear`;
+  return (
+    <div className="solve-line">
+      <Segmented label="Joint" value={design.kind} onChange={(v) => useJoint.getState().set('kind', v)} options={KINDS.map((k) => ({ value: k.value, label: k.short }))} />
+      <span className="solve-line__what">{what}</span>
+    </div>
+  );
+}
+
+// The page under its header, for a design that solved.
+function JointContent({ design, result: r }) {
+  const bolt = r.kind === 'bolt';
+  // the part drawn face on: the one whose own checks are closest to their limit
+  const face = !bolt ? (r.checks.filter((c) => c.part).reduce((a2, c) => (c.margin < a2.margin ? c : a2)).part) : 'inner';
+  return <>
+    <Section id="joint-results" title="Results">
+      <Bento>
+        <Tile span={7} spanMd={12} title={bolt ? 'Bolted joint' : 'Pinned joint'} hint={bolt ? 'To scale, in section. Dashed: the 30° pressure cone that carries the clamp force through the members.' : 'To scale. Dashed across the pin: the planes it is sheared at. On the face: the section left beside the hole, and the two planes the part tears out along.'}>
+          {bolt ? <BoltDrawing design={design} result={r} /> : <PinDrawing design={design} result={r} face={face} />}
+        </Tile>
+        <div className="beam-side joint-side">
+          <JointNumbers result={r} />
+          {bolt && <TorqueSplit result={r} />}
+        </div>
+        {bolt && r.pattern && <Tile title="Bolt pattern" unit={`${r.pattern.bolts.length} bolts`} hint="The loads act at one point and the bolts share them as a rigid plate would: equally, plus what the loads' moment about the bolts' centroid adds. The checks use the largest tension and the largest shear any bolt takes.">
+          <PatternDrawing design={design} result={r} />
+        </Tile>}
+      </Bento>
+    </Section>
+    <Section id="joint-checks" title="Checks">
+      <Bento>
+        <Checks result={r} span={bolt ? 7 : 12} />
+        {bolt && <LoadChart result={r} />}
+      </Bento>
+    </Section>
+    <Section id="joint-optimization" title="Optimization">
+      <JointOptimize design={design} result={r} />
+    </Section>
+    <Section id="joint-equations" title="Equations">
+      <JointEquations design={design} result={r} />
+    </Section>
+  </>;
+}
+
+export function JointPage() {
+  const design = useJoint((s) => s.design);
+  const solved = useMemo(() => { try { return { result: solveJoint(design) }; } catch (e) { return { error: e.expose ? e.message : 'The solver stopped.' }; } }, [design]);
+  return (
+    <div className="page">
+      <main className="page__body">
+        <div className="thermal-head">
+          <PageHeader title="Fasteners" hint={PAGE_HINT} />
+          <SolveLine design={design} />
+          <SaveBar kind="joint" />
+        </div>
+        {/* a design that can't be solved leaves the last one that could on screen, under why (components/layout/Solved) */}
+        <Solved what="joint" design={design} result={solved.result} error={solved.error} onReset={() => useJoint.getState().reset()}>
+          {(s) => <JointContent design={s.design} result={s.result} />}
+        </Solved>
+      </main>
+    </div>
+  );
+}

@@ -8,6 +8,7 @@
 .chart__axis-title { font-size: var(--fs-caption); font-weight: 500; fill: var(--ink-2); }
 /* tick, mark and reference-line labels in the plot (lib/chartLayout tickWidth measures them at this size) */
 .chart__label { font-size: var(--fs-caption); fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+.chart__label--pill { font-weight: 600; fill: var(--ink); }
 .chart__svg:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: var(--radius-md); }
 /* hover readout: a value chip in the strip above the plot and an x chip on the axis, so neither covers the data */
 .chart__chip {

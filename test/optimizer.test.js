@@ -2,7 +2,8 @@
 // no heat sink, no solver, so these run in milliseconds. docs/optimization.md §7 has the measurements behind them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { search } from '../server/optimizer.js';
+import { better, search } from '../server/optimizer.js';
+import { byCost, rank } from '../src/lib/optimize/rank.js';
 import { compile } from '../server/expr.js';
 import { lane } from '../server/pool.js';
 
@@ -122,4 +123,16 @@ test('the budget, the batch and the seed are kept; a small lattice is enumerated
   // points that can't be evaluated or that cost nothing don't count against the budget
   const free = await search({ vars, start: [20, 1.2], budget: 60, evaluate: async (v) => { const r = saw(v); return r.c ? r : { ...r, free: true }; } });
   assert.ok(free.archive.filter((r) => !r.free).length <= 60 && free.archive.length >= free.solves);
+});
+
+test('a catalog ranked: those that pass by cost, those that don\'t nearest first, the unsolvable left out', () => {
+  // the same order as the search's own (better): feasible by cost, infeasible by how far each falls short
+  const rows = { a: { fails: [], used: 0.9, f: 3 }, b: { fails: ['x'], used: 1.4, f: 1 }, c: { fails: [], used: 0.5, f: 2 }, d: { fails: ['x', 'y'], used: 1.1, f: 9 }, e: null };
+  const { passing, failing, leftOut } = rank(Object.keys(rows), (k) => (rows[k] ? { name: k, ...rows[k] } : null), { cost: (r) => r.f });
+  assert.deepEqual(passing.map((r) => r.name), ['c', 'a']); assert.deepEqual(failing.map((r) => r.name), ['d', 'b']); assert.deepEqual(leftOut, ['e']);
+  const asSearch = [...passing, ...failing].map((r) => ({ f: r.f, h: r.fails.length ? r.used - 1 : 0 }));
+  for (let i = 1; i < asSearch.length; i++) assert.ok(!better(asSearch[i], asSearch[i - 1]));
+  // a list of costs compared in turn; infinities alike tie and fall to the next
+  const order = byCost((r) => [r.p, r.q]), list = [{ p: 2, q: 1 }, { p: 1, q: 5 }, { p: 1, q: 3 }, { p: -Infinity, q: 2 }, { p: -Infinity, q: 1 }].sort(order);
+  assert.deepEqual(list.map((r) => [r.p, r.q]), [[-Infinity, 1], [-Infinity, 2], [1, 3], [1, 5], [2, 1]]);
 });

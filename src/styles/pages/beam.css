@@ -1,0 +1,57 @@
+/* The beam page: the free-body diagram over its plots, the numbers and the section view beside them, the equations,
+   and a load's kind picker in Settings. */
+
+/* ---- along the beam: the diagram, then the plots on its x scale ---- */
+.beam-along { display: flex; flex-direction: column; }
+.beam-diagram svg { display: block; width: 100%; font-family: var(--body); touch-action: pan-y; }
+.beam-diagram__label { font: 600 var(--fs-caption) var(--body); font-variant-numeric: tabular-nums; }
+
+/* ---- beside them: the key numbers over the section view (side by side under the plots on a narrower screen) ---- */
+.beam-side { grid-column: span 4; display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.beam-side > .tile { grid-column: auto; }
+.beam-side > .section-stress { flex: 1 1 auto; display: flex; flex-direction: column; }
+@container workspace (max-width: 1099px) {
+  .beam-side { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; }
+  .beam-side > .tile { flex: 1 1 320px; }
+}
+/* the drawing takes the height the tile has left (the svg is out of flow so the box sets the size, not the drawing) */
+.section-stress__view { position: relative; flex: 1 1 auto; min-height: 170px; display: grid; align-items: center; }
+.section-stress svg { display: block; width: 100%; font-family: var(--body); }
+/* ---- the key numbers: the safety factor over its bar (how much of the yield is used; the tick is the most the
+   required factor allows), then the rest three to a row ---- */
+.beam-numbers { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-8); }
+.safety { display: flex; flex-direction: column; gap: var(--space-4); }
+.safety .stat__value { font-size: 40px; }
+.safety .stat__value .status { width: 24px; height: 24px; }
+.safety__bar { position: relative; height: 8px; border-radius: 999px; background: var(--line); }
+.safety__used { position: absolute; inset: 0 auto 0 0; min-width: 8px; border-radius: inherit; background: var(--good); }
+.safety__bar.is-warn .safety__used { background: var(--warn); }
+.safety__bar.is-crit .safety__used { background: var(--crit); }
+.safety__allowed { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink-2); }
+.safety__ends { display: flex; justify-content: space-between; gap: var(--space-6); font-size: var(--fs-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.beam-numbers__row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); }
+.beam-numbers__row .stat__value { font-size: 20px; }
+
+/* ---- a beam with no load: under the diagram, the loads to start from; beside it the section to scale ---- */
+.beam-unloaded { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-8); min-height: 260px; margin-top: var(--space-6); padding: var(--space-12); border: 1px dashed var(--axis); border-radius: var(--radius-xl); }
+.beam-unloaded h3 { margin: 0; font: 600 var(--fs-stat)/1.1 var(--display); }
+.beam-unloaded__kinds { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); }
+.beam-side > .section-card { flex: 1 1 auto; display: flex; flex-direction: column; }
+.section-card__view { flex: 1 1 auto; display: grid; align-items: center; min-height: 230px; }
+.section-card__view svg { display: block; width: 100%; font-family: var(--body); }
+.section-card__stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); padding-top: var(--space-6); border-top: 1px solid var(--line); }
+
+/* ---- Settings, Loads: the kind of a load and its remove button on one row ---- */
+.load-kind { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-2); }
+.load-kind .seg { flex: 1; }
+
+/* ---- the navbar's page links, after the brand: the page on screen is marked ---- */
+.navbar__pages { display: flex; gap: var(--space-1); padding-right: var(--space-7); border-right: 1px solid var(--line); }
+/* (a page with no section links: nothing to rule off) */
+.navbar__pages:not(:has(+ .navbar__links)) { border-right: 0; }
+.navbar__pages a {
+  display: inline-flex; align-items: center; height: var(--ctl-h); padding: 0 var(--space-6); border-radius: var(--ctl-r);
+  font: 600 var(--fs-text) var(--body); color: var(--ink-2); text-decoration: none; white-space: nowrap;
+}
+.navbar__pages a:hover { color: var(--ink); background: var(--glass-fill); }
+.navbar__pages a[aria-current="page"] { color: var(--ink); background: var(--glass-fill); }
