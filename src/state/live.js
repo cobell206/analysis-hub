@@ -18,11 +18,12 @@ export function startLive() {
   es.addEventListener('focus', (e) => { try { useLive.setState({ pointer: JSON.parse(e.data) }); } catch { /* not ours */ } });
 }
 
-// The Beam page's half of the link: its beam, whenever it changes, so an agent's evaluate_beam reads what the user
-// sees. (store: state/beam's, passed in so this file doesn't load it for the heat sink page.)
-export function startBeamLive(store) {
+// A calculator page's half of the link: its design (the Beam page's beam, the Fasteners page's joint), whenever it
+// changes, so an agent's evaluate_beam or evaluate_joint reads what the user sees. page: 'beam' | 'joint'. (store: the
+// page's own, passed in so this file doesn't load it for the heat sink page.)
+export function startPageLive(store, page) {
   let timer = null;
-  const send = () => fetch('/api/screen/beam', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ design: store.getState().design }) }).catch(() => {});
+  const send = () => fetch(`/api/screen/${page}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ design: store.getState().design }) }).catch(() => {});
   send();
   store.subscribe((s, prev) => { if (s.design !== prev.design) { clearTimeout(timer); timer = setTimeout(send, 300); } });
 }

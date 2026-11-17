@@ -1,0 +1,33 @@
+/* The Fasteners page: the joint drawn to scale, its key numbers and where the torque goes beside it, the checks. (The
+   safety factor's bar and the equation cards are the beam page's.) */
+
+/* ---- the drawing ---- */
+.joint-drawing svg { display: block; width: 100%; font-family: var(--body); }
+.joint-drawing__label { font: 600 var(--fs-caption) var(--body); font-variant-numeric: tabular-nums; }
+.joint-drawing__title { font: 500 var(--fs-small) var(--body); }
+
+/* ---- beside it: the key numbers over the torque's split (five columns to the drawing's seven) ---- */
+.joint-side { grid-column: span 5; }
+@container workspace (max-width: 1099px) { .joint-side { grid-column: 1 / -1; } }
+.joint-numbers .stat__sub { text-wrap: balance; }
+.torque-split { display: flex; flex-direction: column; gap: var(--space-6); }
+.torque-split__bar { display: flex; gap: 2px; height: 10px; border-radius: var(--radius-pill); overflow: hidden; }
+.torque-split__bar span { flex: 0 0 0; min-width: 2px; }
+.torque-split__list { display: flex; flex-direction: column; margin: 0; font-size: var(--fs-ui); }
+.torque-split__list > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-6); padding: var(--space-2) 0; }
+.torque-split__list dt { display: flex; align-items: center; color: var(--ink-2); }
+.torque-split__list dd { display: flex; gap: var(--space-6); margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.torque-split__list dd span { min-width: 9ch; font-weight: 400; color: var(--muted); text-align: right; }
+
+/* ---- the checks: cautions about this design, then a row for each way it can fail ---- */
+.joint-flags { display: flex; flex-direction: column; gap: var(--space-3); padding: 0 var(--tile-pad) var(--space-6); font-size: var(--fs-ui); }
+.joint-checks th:first-child { width: 38%; }
+.joint-checks__name { display: inline-flex; align-items: center; gap: var(--space-2); }
+.joint-checks__factor { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--space-3); font-weight: 600; }
+.joint-checks__factor .status { margin: 0; }
+.joint-checks tr.is-governing th[scope=row] { color: var(--ink); font-weight: 600; }
+
+/* ---- a bolt pattern: its plan beside each bolt's share (the most loaded marked) ---- */
+.pattern { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: var(--space-8); align-items: center; }
+@container workspace (max-width: 900px) { .pattern { grid-template-columns: minmax(0, 1fr); } }
+.pattern__table td.is-worst { color: var(--t-peak); font-weight: 700; }

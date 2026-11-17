@@ -10,7 +10,8 @@ The comparison with commercial software, and what still needs it, is in
 [docs/thermal-solver.md §7](docs/thermal-solver.md#7-what-a-laptop-can-do-and-what-needs-paid-software).
 
 A second page, the [beam calculator](#beam-calculator) at `/beam`, is a closed-form tool of a different kind: exact
-bending theory, with nothing to calibrate.
+bending theory, with nothing to calibrate. A third, the [fastener calculator](#fastener-calculator) at `/joints`, is
+closed form too: a preloaded bolted joint or a pinned joint, every way it can fail checked on its own.
 
 Status: version 0.1.0, a single-user tool for one machine. Every timing in this README was measured on an Apple M5
 laptop (10 cores, 16 GB, arm64).
@@ -23,6 +24,7 @@ marked, and the temperatures along the flow and up a fin](docs/images/thermal-pa
 - [Quick start](#quick-start)
 - [What it models](#what-it-models)
 - [Beam calculator](#beam-calculator)
+- [Fastener calculator](#fastener-calculator)
 - [Architecture](#architecture)
 - [Physics model](#physics-model)
 - [Verification and validation](#verification-and-validation)
@@ -194,6 +196,72 @@ factors, no code limits; the safety factor is against first yield only, not fati
 assumptions its design strains: bending or shear stress over yield, a beam shorter
 than ten depths, a deflection over 1/20 of the length. For open shapes it also says, once, that sideways buckling of
 the compression edge is unchecked.
+
+## Fastener calculator
+
+The Fasteners page (`/joints`) solves a bolted joint or a pinned joint, switched at the top of the page. It draws the
+joint to scale (a bolted joint in section with its pressure cone, grip and engaged thread; a pinned joint along the
+pin and face on, with its shear planes, the section beside the hole and the tear-out planes), and beside it the factor
+of the check that governs and the joint's key numbers. Under them every way the joint can fail is a row: its demand,
+its capacity, the factor between them and the factor it needs. A bolted joint also shows where the tightening torque
+goes and the bolt's and the clamp's force against the axial load. Last is the hand calculation: what is given, then
+each formula, the formula with the joint's numbers in it, and the result.
+
+| Aspect | Options |
+| --- | --- |
+| Threads | ISO metric coarse M1.6 to M36 and fine M8×1 to M36×3; Unified coarse and fine #4 to 1 in; or a custom diameter and pitch (`src/lib/joint/threads.js`) |
+| Bolt grades | ISO 898-1 classes 4.6 to 12.9, stainless A2 and A4 in classes 70 and 80, SAE grades 2, 5 and 8, or custom strengths (`src/lib/joint/grades.js`) |
+| Bolted joint | One to six clamped members, each its own material and thickness, into a nut or a tapped hole; the bolt's length, standard or full thread, head bearing diameter and clearance hole; any number of bolts sharing the loads equally |
+| Tightening | To a share of the proof load, a torque or a preload, by a nut factor or by the friction in the threads and under the head, with the scatter of the way it is tightened (±5 % measured stretch to ±35 % a torque wrench on dry threads) |
+| Loads | Bolted: an axial load that pulls the members apart and a transverse load across their interfaces, shared equally or over a bolt pattern. Pinned: the load along the joint |
+| Bolt pattern | A grid or a circle of bolts (any points through MCP) with the loads acting at one point, off the bolts' centre and above the joint's face: each bolt's tension and shear, drawn in plan, and the checks made on the most loaded |
+| Pinned joint | A solid pin of any material or a slotted spring pin (ISO 8752, 1.5 to 20 mm), in double shear (a tongue between two ears) or single shear (two plates), with each part's thickness, width, edge distance and material, the hole's clearance and the gap |
+| Materials | The beam page's twenty-nine metals, each with a tensile strength added (`src/lib/joint/materials.js`), or custom values |
+
+**Method, bolted** (`src/engine/joint/bolt.js`). Shigley's *Mechanical Engineering Design*, chapter 8: the bolt and
+the members are two springs. The bolt's stiffness is its shank and its threaded length in the grip in series; the
+members' is the frusta of a 30° pressure cone from the head and the nut, in series. Of an axial load P the bolt takes
+C·P, with C = k<sub>b</sub> / (k<sub>b</sub> + k<sub>m</sub>), and the members lose the rest until they part. The
+torque is T = F·(P/2π + μ<sub>t</sub>·d<sub>2</sub>/(2·cos 30°) + μ<sub>h</sub>·D<sub>m</sub>/2), the form of
+ISO 16047, so the page can show how little of it stretches the bolt; a nut factor K is the same thing gathered into
+one number, and one friction for both is backed out of it. The preload's scatter is carried through: yield while
+tightening, bolt tension, bearing under the head and thread stripping are checked at the highest preload, separation
+and slip at the lowest. With no scatter the factors are Shigley's own. A thread strips over the shear area of
+FED-STD-H28 (ASME B1.1, Appendix B) at the 6g/6H limits of ISO 965-1, at 0.6 of its material's tensile strength, and
+the page gives the engagement at which the screw breaks before either thread strips.
+
+**Method, bolt pattern** (`src/engine/joint/pattern.js`). The bolts share the loads as a rigid plate would (Shigley,
+section 8-12): the transverse load equally plus M<sub>z</sub>·r / Σr² at right angles to each bolt's radius from the
+centroid, added as vectors; the axial load equally plus M<sub>x</sub>·y / Σy² and M<sub>y</sub>·x / Σx² from the
+moments that tip the joint (the axial load off the centroid, the transverse load above the joint's face). A bolt the
+moments would push on carries no tension. Every check then uses the largest tension and the largest shear, which may
+be different bolts'.
+
+**Method, pinned** (`src/engine/joint/pin.js`). Each failure against yield on its own: the pin in shear at its shear
+planes and, in a clevis, in bending, M = (F/2)·(t<sub>ear</sub>/2 + gap + t<sub>tongue</sub>/4); each part in
+bearing, in tension across the hole and in shear tear-out on the two planes of ASME BTH-1. A spring pin is checked
+against the double shear load the standard makes it to carry.
+
+**Safety factors.** Every check is capacity over demand. The checks on the applied loads (load factor, separation,
+slip, bolt shear, stripping and every pinned check) must reach the design's required factor (1.5 unless set). The
+checks the preload itself drives (yield while tightening, bolt tension, bearing under the head) must reach 1, because
+the scatter is already in them. The check with the least factor against the one it needs governs.
+
+**Checks.** `test/joint.test.js` holds the thread areas to Shigley's Tables 8-1 and 8-2 (within 0.4 %), the 6g/6H
+limits of M10 to the ISO 965 tables (within 0.01 mm), the members' stiffness to Example 8-2 (9.378 Mlbf/in) and to
+the closed form for one material, and the pressure vessel of Example 8-4 to its stiffnesses, joint constant and three
+safety factors (5.21 and 8.95 Mlbf/in, 0.368, 2.18, 1.16, 3.80). The scatter, the torque's parts, the shear plane,
+stripping and every pinned check are held to the same formulas worked by hand, and every spring pin's load to the
+standard's own rule (about 700 MPa on its tube section). A bolt pattern is held to Example 8-7 (16 kN at 425 mm on
+four bolts: 21.0 kN on the near pair, 14.8 kN on the far), to equilibrium, and to the tipping loads by hand.
+
+**What it leaves out.** Fatigue; preload lost to embedding and relaxation or changed by temperature; prying, bending
+and members too narrow for the pressure cone; gaskets; a nut's own threads (a standard nut of the bolt's class is
+taken as stronger than the bolt). A bolt pattern is a rigid plate turning about the bolts' centroid: a flexible
+bracket, or one that pivots on its edge, loads its far bolts more. For a pinned joint: the stress concentration at the hole,
+splitting of the end on one plane, a pin's bending in single shear, press fits and contact stress in a loose hole.
+Strengths are specified minimums for bolts and typical values for most materials, and a nut factor is rarely known
+within 20 %. It is a designer's first check, not a design code.
 
 ## Architecture
 
@@ -386,8 +454,9 @@ The optimizer reports a gain smaller than the expected error as a tie and says w
 
 ## MCP interface
 
-Twenty tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
-syntax, so a client needs no other documentation; `describe_beam` does the same for the beam calculator.
+Twenty-three tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
+syntax, so a client needs no other documentation; `describe_beam` and `describe_joint` do the same for the beam and
+fastener calculators.
 
 | Group | Tools | Notes |
 | --- | --- | --- |
@@ -399,6 +468,7 @@ syntax, so a client needs no other documentation; `describe_beam` does the same 
 | The user's page | `show_user` | Point the user at part of their page with a note. The page goes there when they click Show me |
 | CFD | `run_cfd_check`, `check_cfd` | Queue a Tier 2 check and read its comparison |
 | Beam | `describe_beam`, `evaluate_beam`, `sweep_beam` | The [beam calculator](#beam-calculator), metric units only. A beam is `"current"` (the Beam page's, kept in memory since the server started), `"default"` or an object. `evaluate_beam` returns reactions, the largest moment, shear, deflection and stresses with their positions, the safety factor on yield, the textbook closed form when there is one, and values at up to 32 positions or along a diagram. `sweep_beam` solves one number setting at up to 101 values |
+| Fasteners | `describe_joint`, `evaluate_joint`, `sweep_joint` | The [fastener calculator](#fastener-calculator), metric units only. A joint is `"current"` (the Fasteners page's, kept in memory since the server started), `"default"` or an object with `kind` `"bolt"` or `"pin"`. `evaluate_joint` returns every check with its demand, capacity, factor and the factor it needs, the check that governs and whether all pass; for a bolted joint also the preload and its range, the torque and its split, the stiffnesses, in a tapped hole the engagement the screw needs and, with a bolt pattern, each bolt's tension and shear. `sweep_joint` solves one setting at up to 101 values, numbers or names, so it steps through thread sizes, grades and materials |
 
 The search method, its budgets and its checks against brute force are in
 [docs/optimization.md](docs/optimization.md).
@@ -477,6 +547,7 @@ server.js                 Express: Vite in development, dist/ in production, /ap
 server/
   mcp.js, study.js        MCP tools and the handlers behind them
   beam.js                 The beam tools' handlers
+  joint.js                The fastener tools' handlers
   report.js               A solve's result as an agent reads it, with the trust block
   optimize.js, optimizer.js, expr.js   The optimization jobs, the search, the expression parser
   pool.js, solve-worker.js             The solver thread pool and its lanes
@@ -489,12 +560,15 @@ src/
   main.jsx, Pages.jsx     The entry point; pages by address, the navbar, the Settings drawer
   engine/thermal/         The solver: mesh, properties, correlations, assembly, sparse solver, Tier 0
   engine/beam/            The beam solver and the section properties
+  engine/joint/           The bolted joint, a bolt pattern's shares and the pinned joint
   lib/thermal/            The design model, settings, geometry, probes and sensitivity shared by the page and the server
   lib/beam/               The beam design model, the textbook cases and the unit systems
+  lib/joint/              The joint design model, threads, bolt grades, pins and the materials' tensile strengths
   lib/route.js            Which page the address names
   lib/draw/               Canvas drawing: the 3D sink, sections, the CFD pictures
   features/thermal/       The Thermal page: field views, charts, settings, the CFD check
   features/beam/          The Beam page: diagram, plots, numbers, section stresses, equations, settings
+  features/joint/         The Fasteners page: the joint's drawings, numbers, checks, hand calculation, settings
   features/agent/         An agent's proposal and pointer cards
   features/settings/      The Settings drawer
   components/, styles/    Layout, UI and chart components and the design system, shared with the sibling
@@ -517,7 +591,7 @@ Dockerfile, docker-compose.yml   The app's image and deployment
 
 ## Testing
 
-`npm test` runs fourteen files with `node:test`: 108 tests, none of which needs Docker. Run one file at a time
+`npm test` runs sixteen files with `node:test`: 134 tests, none of which needs Docker. Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 
@@ -534,6 +608,8 @@ whose longest test takes about 54 s.
 | `test/local.test.js` | The local-only guard on `/api` and `/mcp` |
 | `test/beam.test.js` | The [beam solver](#beam-calculator) against closed forms, the section properties and the US unit conversions |
 | `test/beam-mcp.test.js` | The beam tools through the SDK's in-memory client |
+| `test/joint.test.js` | The [joint solver](#fastener-calculator) against Shigley's tables and worked examples (the joint of Example 8-4, the bolt pattern of 8-7), ISO 965 thread limits, and the pinned joint by hand |
+| `test/joint-mcp.test.js` | The fastener tools through the SDK's in-memory client |
 | `test/duct.test.js`, `test/foamField.test.js` | The open-sink CFD mesh definition and the OpenFOAM field reader, without running CFD |
 
 CI (`.github/workflows/ci.yml`) runs lint, the suite and the production build on Node 24 for every push to `main` and
@@ -602,6 +678,23 @@ Beam calculator:
 - No timber or other materials whose strength is a code design value.
 - A beam cannot be saved by name, and the page's beam is not kept across a server restart for agents (the page sends
   it again when it opens). The optimizer does not take beams.
+
+Fastener calculator:
+
+- A bolt pattern shares its loads as a rigid plate about the bolts' centroid, with one load point; it has no pivot
+  about the plate's edge, no flexible bracket, and a couple can only be given as a load at an offset. The page lays out
+  grids and circles; other layouts are points given through MCP.
+- No fatigue check, no loss of preload (embedding, relaxation, temperature), no prying or bending, no gaskets.
+- Thread stripping leaves out the dilation of a nut and thread bending (Alexander's factors), which the required
+  safety factor has to cover. Unified threads take the ISO 6g/6H tolerance formulas, which are close to 2A/2B.
+- Bearing under the head is held to the member's tensile strength, a single rule where VDI 2230 has a limit for each
+  material (0.8 to 1.5 times it).
+- A pinned joint's parts are checked by the three textbook failures, not by the chart method of aircraft lug analysis;
+  there is no hardened dowel grade (type its strengths as a custom material), no press fit and no contact stress.
+- The materials' tensile strengths sit in the joint's own table beside the beam page's materials, not in one shared
+  table.
+- A joint cannot be saved by name, an agent cannot propose one to the page, and the page's joint is not kept across a
+  server restart for agents (the page sends it again when it opens).
 
 CFD check:
 

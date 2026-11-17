@@ -1,10 +1,12 @@
-// Which page the address names: /beam is the beam calculator, anything else the heat sink. Page links are real
-// links (they open in a new tab, the back button works); a plain click swaps the page without a reload.
+// Which page the address names: /beam is the beam calculator, /joints the fasteners, anything else the heat sink.
+// Page links are real links (they open in a new tab, the back button works); a plain click swaps the page without a
+// reload.
 import { useSyncExternalStore } from 'react';
 
 export const PAGES = [
   { value: 'thermal', path: '/', label: 'Heat sink' },
   { value: 'beam', path: '/beam', label: 'Beam' },
+  { value: 'joint', path: '/joints', label: 'Fasteners' },
 ];
 
 const pageOf = (path) => PAGES.find((p) => p.path !== '/' && path.replace(/\/+$/, '') === p.path)?.value || 'thermal';
