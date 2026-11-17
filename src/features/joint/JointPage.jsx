@@ -5,6 +5,7 @@
 // solves as it renders.
 import { useMemo } from 'react';
 import { Chart } from '../../components/charts/Chart.jsx';
+import { SaveBar } from '../../components/calc/SaveBar.jsx';
 import { Bento, PageHeader, Section, Tile } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Legend, Stat, Status, StatusNote } from '../../components/ui/display.jsx';
@@ -205,6 +206,7 @@ export function JointPage() {
         <div className="thermal-head">
           <PageHeader title="Fasteners" hint={PAGE_HINT} />
           <SolveLine design={design} />
+          <SaveBar kind="joint" />
         </div>
         {/* a design that can't be solved leaves the last one that could on screen, under why (components/layout/Solved) */}
         <Solved what="joint" design={design} result={solved.result} error={solved.error} onReset={() => useJoint.getState().reset()}>

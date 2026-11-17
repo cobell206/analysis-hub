@@ -23,6 +23,7 @@ marked, and the temperatures along the flow and up a fin](docs/images/thermal-pa
 
 - [Quick start](#quick-start)
 - [What it models](#what-it-models)
+- [Projects](#projects)
 - [Beam calculator](#beam-calculator)
 - [Fastener calculator](#fastener-calculator)
 - [Architecture](#architecture)
@@ -153,8 +154,30 @@ The Thermal page shows:
   answer is shown as the other pages' optimizations are: the best, the designs the search found within the solver's
   expected error of it (as good: choose on what can be made), and this design, each one click to use, with what the
   run says about its limits and its gain.
-- Saved designs (Settings, Designs). From agents: proposed designs, which the user loads or dismisses, and notes
-  pointing at part of the page, which the page scrolls to and sets up when the user clicks Show me.
+- Save, beside the title, keeps the design in a [project](#projects). From agents: proposed designs, which the user
+  loads or dismisses, and notes pointing at part of the page, which the page scrolls to and sets up when the user
+  clicks Show me.
+
+## Projects
+
+What a user keeps is in projects, at `/projects`. A project holds calculations: heat sinks, beams and joints, each the
+page's design with its headline results as solved when saved. A calculation's CFD checks are recorded under it as its
+runs.
+
+- **Saving.** Save, beside a calculator's title, asks for a project (one of the user's or a new one) and a name. The
+  title row then names the project and the calculation, and Save is lit when the design has been edited since. The
+  plus beside it puts the page back to a new design of no calculation.
+- **The Projects page.** The projects, and the picked project's calculations: kind, name, results, when saved, and how
+  many CFD checks. A calculation opens on its own page; if that page holds work no save has kept, it asks first.
+  Projects and calculations are renamed and deleted here.
+- **Organizations.** A project belongs to an organization: a company's account, or one person's own. Everyone has one
+  of their own, with a first project in it. Members read and write its projects; an admin also manages members; an
+  owner also makes owners, and an organization always keeps one. To anyone outside an organization its projects are
+  not there. On this machine there is one user in one organization, so the page shows neither; the member operations
+  exist in the store (`server/workspace.js`) and are tested, with no page for them yet.
+- **Limits.** 100 projects to an organization, 100 calculations to a project, the newest 20 runs to a calculation,
+  names of 48 characters, 200 kB of inputs. A run's case files may be deleted 30 days after it finishes (on this
+  machine `CFD_KEEP` deletes them sooner); its record and results stay.
 
 ## Beam calculator
 
@@ -293,7 +316,7 @@ within 20 %. It is a designer's first check, not a design code.
  │        │ postMessage           │                    ▼
  │        ▼                       │  /api   ┌──────────────────────────────────────┐
  │ Web worker  (src/workers)      │◄───────►│ Express server  (server.js)          │
- │   engine: src/engine/thermal   │ REST,   │   /api  designs, screen, events,     │
+ │   engine: src/engine/thermal   │ REST,   │   /api  projects, screen, events,    │
  └────────────────────────────────┘ SSE     │         proposals, CFD jobs          │
                                             │   /mcp  tools  (server/mcp.js)       │
         the same ES modules                 │   thread pool  (server/pool.js)      │
@@ -303,9 +326,10 @@ within 20 %. It is a designer's first check, not a design code.
                                                    │ node:sqlite       │ docker run --rm --cpus=N
                                                    ▼                   ▼
                                           data/analysis.db    OpenFOAM container, one per run
-                                          designs, screen,    image  analysis/openfoam-build
-                                          proposals, jobs     volume openfoam-develop (read-only)
-                                                              case files in cfd/runs/job-<id>
+                                          screen, proposals,  image  analysis/openfoam-build
+                                          jobs                volume openfoam-develop (read-only)
+                                          data/projects       case files in cfd/runs/job-<id>
+                                          (Postgres: PGlite)
 ```
 
 | Component | Where | Role |
@@ -317,15 +341,16 @@ within 20 %. It is a designer's first check, not a design code.
 | Thread pool | `server/pool.js` | `worker_threads` running the engine for agents: one per core less two, at most eight. |
 | Optimizer | `server/optimize.js`, `server/optimizer.js`, `server/expr.js` | A search over the engine, run as a job on its own lane of the pool. |
 | CFD jobs | `server/cfd/` | Writes an OpenFOAM case, runs it in a container, reads its monitors and compares them with the engine. |
-| Store | `server/db.js` | One SQLite file. See [Storage](#storage). |
+| Projects | `server/workspace.js`, `server/pg.js`, `server/projects.js` | Organizations, projects, calculations and runs in Postgres (PGlite, in this process), and their routes. See [Storage](#storage). |
+| Store | `server/db.js` | This machine's own state, in one SQLite file. See [Storage](#storage). |
 
 How the parts interact:
 
 1. **Editing.** The page solves locally in its worker. It also sends the design to `PUT /api/screen`, so an agent can
    read what the user is looking at.
 2. **An agent's call.** Each `POST /mcp` is one JSON-RPC exchange with a fresh MCP server instance. A tool resolves
-   its design (`"current"`, `"default"`, `"saved:<name>"` or an object), solves it on a pool thread and returns a
-   report with its trust block.
+   its design (`"current"`, `"default"`, `"saved:<name>"`, a heat sink saved in one of the user's projects, or an
+   object), solves it on a pool thread and returns a report with its trust block.
 3. **A proposal or a pointer.** `propose_design` stores a proposal and pushes it to open pages over server-sent events
    (`GET /api/events`). The user's click is posted to `/api/proposals/:id`; `check_proposal` reads the answer.
    `show_user` pushes a pointer (a section, a sensitivity row, a temperature view, probes or a playback time) over the
@@ -339,19 +364,40 @@ SU2 is not part of the running app. Only the pin-fin validation scripts use it (
 
 ### Storage
 
-State that should outlive a restart is in `data/analysis.db` (WAL mode), in four tables:
+There are two databases, both in `DATA_DIR`.
+
+**What users keep** is in Postgres, in the folder `data/projects`. On this machine the Postgres is
+[PGlite](https://pglite.dev): Postgres built to run inside the server's own process, from an npm package, with no
+service to run. The hosted service is to use Aurora DSQL, which takes the same SQL, so `server/pg.js` keeps to what
+DSQL accepts: no triggers, sequences or temporary tables, ids made as UUIDs in the server, one schema statement to a
+transaction, and never more than 3,000 rows changed in one (the [limits](#projects) keep a project under that).
 
 | Table | Holds |
 | --- | --- |
-| `designs` | The user's saved designs, unique by name, with the metrics as solved when saved |
+| `orgs` | Organizations |
+| `members` | Who is in each, and as what: owner, admin or member |
+| `projects` | An organization's projects, unique by name in any case |
+| `calculations` | A project's calculations: kind, name (unique in the project for its kind), inputs, results, and a version that counts its saves, so a save over someone else's newer one is refused |
+| `runs` | A calculation's runs: request, result, where its files are, their size and when they may go |
+
+Every operation in `server/workspace.js` names the user it is for and joins through `members`, so a user reaches only
+their organizations' rows. On this machine the user is always `local`. The schema is a list of statements run in order
+and counted in `schema_version`.
+
+**This machine's own state** is in `data/analysis.db` (SQLite, WAL mode):
+
+| Table | Holds |
+| --- | --- |
 | `screen` | The design last on screen (one row) |
 | `proposals` | Agents' proposals and the user's answers (newest 200 kept) |
 | `jobs` | CFD checks and optimizations with their requests and results (newest 200 kept) |
+| `designs` | The saved designs from before there were projects. At start-up any not yet moved are copied into a project named Saved designs, once |
 
-Schema migrations run in order at start-up and are counted in `PRAGMA user_version`. A job that was queued or running
+Its migrations run in order at start-up and are counted in `PRAGMA user_version`. A job that was queued or running
 when the server stopped is marked failed at the next start. CFD case files stay on disk for the newest checks only
 (`CFD_KEEP`, about 80 MB each); the stored result holds everything the page and the agents read, and the page shows
-the last finished check again when it opens. The design being edited is also kept in the browser's local storage.
+the last finished check again when it opens. The design being edited on each page is also kept in the browser's local
+storage, with which saved calculation it is.
 
 ## Physics model
 
@@ -504,7 +550,8 @@ The search method, its budgets and its checks against brute force are in
 | OpenFOAM's `develop` branch with two patches, not a release | The patches, and tests of other people's, are only useful against the code that becomes the next release | A build of over an hour, and a moving base: the documented measurements are from commit `0d268a7ddd` |
 | Slow on purpose. An optimization holds two solves in flight (four at most), and only one optimization runs at a time. CFD runs one job at a time on 4 processes under a `--cpus` limit | Nothing here is urgent, and the laptop should stay cool. Eight MPI processes were slower than four on this machine | Wall time. Batches and sweeps still use the whole pool |
 | Long work is a job polled by id; the MCP transport is stateless | No session state on the server, and a restart loses nothing that had finished | No progress notifications; a client must poll |
-| SQLite through `node:sqlite` | No database service to run and no native module to build | One process and one machine. It sets the minimum Node version |
+| SQLite through `node:sqlite` for this machine's state | No database service to run and no native module to build | One process and one machine. It sets the minimum Node version |
+| Postgres for what users keep: PGlite here, Aurora DSQL hosted | Organizations, members and projects are relational, and both run the same SQL; PGlite needs no service, and DSQL costs nothing idle | Two databases on this machine until the screen, proposals and jobs move too. PGlite is one process's; the SQL is held to DSQL's subset, which has not been run against DSQL yet |
 | The app container starts CFD containers through the host's Docker socket | Each CFD run is already a short-lived container; the app image stays small | The container controls the host's Docker: see [Security model](#security-model). Case files must live on a named volume, because the daemon resolves bind-mount paths on the host (`caseMount` in `server/cfd/run.js`) |
 | Docker Compose, not Kubernetes | One machine and one user; a control plane would run all the time for nothing | No scheduling, scaling or rollout tooling |
 | Expressions from agents go through a hand-written arithmetic parser (`server/expr.js`) | Agent text is never evaluated as code | Only arithmetic and eight functions are available |
@@ -540,7 +587,7 @@ Environment variables read by the server:
 | --- | --- | --- | --- |
 | `PORT` | `3100` | `3100` | The listening port. In Compose it sets the published host port only |
 | `HOST` | `127.0.0.1` | `0.0.0.0` | The listening address |
-| `DATA_DIR` | `./data` | `/data` | The directory holding `analysis.db` |
+| `DATA_DIR` | `./data` | `/data` | The directory holding `analysis.db` and the projects' database (`projects/`) |
 | `NODE_ENV` | unset | `production` | `production` serves `dist/`. `npm start` sets it through the `--production` flag |
 | `CFD_KEEP` | `5` | `5` | How many CFD case directories to keep (at least 1) |
 | `CFD_RUNS_VOLUME` | unset | `analysis-cfd-runs` | The named volume that holds `cfd/runs` when the server runs in a container. Unset, cases are bind-mounted from their own path |
@@ -554,7 +601,7 @@ Fixed names:
 
 | Name | Kind | Holds |
 | --- | --- | --- |
-| `analysis-data` | Compose volume | The SQLite file |
+| `analysis-data` | Compose volume | The SQLite file and the projects' database |
 | `analysis-cfd-runs` | Compose volume | CFD case directories, shared by the app and the OpenFOAM containers |
 | `openfoam-develop` | Docker volume | OpenFOAM's source and build |
 | `analysis/openfoam-build` | Image | The OpenFOAM toolchain |
@@ -571,8 +618,10 @@ server/
   report.js               A solve's result as an agent reads it, with the trust block
   optimize.js, optimizer.js, expr.js   The optimization jobs, the search, the expression parser
   pool.js, solve-worker.js             The solver thread pool and its lanes
-  screen.js, designs.js   The page link (screen, events, proposals, pointers) and the saved designs
-  db.js                   The SQLite store
+  screen.js               The page link (screen, events, proposals, pointers)
+  workspace.js, pg.js     What users keep (organizations, projects, calculations, runs) and its Postgres database
+  projects.js, library.js The projects' routes; the saved heat sinks as agents read them
+  db.js                   This machine's own state, in SQLite
   local.js                The local-only guard on /api and /mcp
   cfd/                    OpenFOAM cases (channel, half sink, duct), the runner, the comparison, the job queue
   su2/                    The SU2 pin-cell case (validation only)
@@ -589,6 +638,7 @@ src/
   features/thermal/       The Thermal page: field views, charts, settings, the CFD check
   features/beam/          The Beam page: diagram, plots, numbers, section stresses, equations, settings
   features/joint/         The Fasteners page: the joint's drawings, numbers, checks, hand calculation, settings
+  features/projects/      The Projects page
   features/agent/         An agent's proposal and pointer cards
   features/settings/      The Settings drawer
   components/, styles/    Layout, UI and chart components and the design system, shared with the sibling
@@ -604,14 +654,14 @@ cfd/
   su2/                    The SU2 build and run script
   runs/                   CFD case directories (ignored by git, except the reduced results in calibrate/*.json)
 docs/                     Method, calibration, validation and measurements
-data/, dist/              The SQLite file and the Vite build (both ignored by git)
+data/, dist/              The two databases and the Vite build (both ignored by git)
 Dockerfile, docker-compose.yml   The app's image and deployment
 .github/workflows/ci.yml  Lint, tests, build and the image on every push and pull request
 ```
 
 ## Testing
 
-`npm test` runs sixteen files with `node:test`: 139 tests, none of which needs Docker. Run one file at a time
+`npm test` runs eighteen files with `node:test`: 146 tests, none of which needs Docker. Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 
@@ -622,7 +672,9 @@ whose longest test takes about 54 s.
 | `test/optimizer.test.js` | The search and the expression parser on problems with known answers, without the solver |
 | `test/optimize.test.js` | The optimization tools on the real solver, against every point of a lattice |
 | `test/mcp.test.js` | The MCP tools through the SDK's in-memory client |
-| `test/store.test.js` | The store across restarts, and the pruning of CFD case directories |
+| `test/store.test.js` | This machine's store across restarts, the pruning of CFD case directories, the old saved designs moved into a project, and the saved heat sinks agents read |
+| `test/workspace.test.js` | Organizations and roles, projects, calculations and runs, what another organization's user reaches (nothing), and a restart |
+| `test/projects-api.test.js` | The projects' routes, as the page calls them |
 | `test/probe.test.js` | Probes and extremes on every fin type |
 | `test/sensitivity.test.js` | The settings moved for each kind of design, their steps and limits, the ranking, and one setting's range |
 | `test/local.test.js` | The local-only guard on `/api` and `/mcp` |
@@ -696,9 +748,9 @@ Beam calculator:
 - The standard sections are the European IPE, HEA and HEB series only: no American shapes (W, S, C, HSS), no
   European channels or hollow sections. Other shapes are typed from their sizes, without fillets or corner radii.
 - No timber or other materials whose strength is a code design value.
-- A beam cannot be saved by name, and the page's beam is not kept across a server restart for agents (the page sends
-  it again when it opens). `optimize_design` does not take beams; `optimize_beam` ranks the standard sections only,
-  not a section's own sizes.
+- An agent cannot read a beam saved in a project, and the page's beam is not kept across a server restart for agents
+  (the page sends it again when it opens). `optimize_design` does not take beams; `optimize_beam` ranks the standard
+  sections only, not a section's own sizes.
 
 Fastener calculator:
 
@@ -714,8 +766,18 @@ Fastener calculator:
   there is no hardened dowel grade (type its strengths as a custom material), no press fit and no contact stress.
 - The materials' tensile strengths sit in the joint's own table beside the beam page's materials, not in one shared
   table.
-- A joint cannot be saved by name, an agent cannot propose one to the page, and the page's joint is not kept across a
-  server restart for agents (the page sends it again when it opens).
+- An agent cannot read a joint saved in a project or propose one to the page, and the page's joint is not kept
+  across a server restart for agents (the page sends it again when it opens).
+
+Projects:
+
+- One user on this machine: there is no sign-in, and no page for an organization's members. Invitations are not built.
+- Agents read saved heat sinks only (`list_designs`, `"saved:<name>"`); no tool lists projects or saves into one.
+- A calculation cannot be copied, moved to another project, or have its earlier saves read back.
+- A calculation's CFD runs are counted on the Projects page but not listed; the heat sink page shows the last check of
+  the design on screen, as before.
+- The SQL is written for Aurora DSQL's subset but has only been run on PGlite.
+- The design on screen, proposals and jobs are still in SQLite, not under a project.
 
 CFD check:
 
@@ -728,7 +790,7 @@ Engineering:
 
 - No LICENSE file. `package.json` marks the package private.
 - No contribution guide and no changelog.
-- No tests for the React components, no HTTP tests of the `/api` routes, and no end-to-end test of the page.
+- No tests for the React components, HTTP tests of the projects' routes only, and no end-to-end test of the page.
 - No authentication ([Security model](#security-model)).
 - The suite and the app's image are checked on Linux x86-64 in CI; the CFD runs only on the arm64 M5. The OpenFOAM
   and SU2 images are set up as arm64 builds.

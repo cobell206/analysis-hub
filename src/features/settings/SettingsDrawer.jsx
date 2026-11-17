@@ -6,7 +6,6 @@ import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { Segmented } from '../../components/ui/Segmented.jsx';
 import { useSettingsDrawer } from '../../state/settingsDrawer.js';
 import { CoolantSettings, LoadSettings, SinkSettings, SolverSettings } from '../thermal/ThermalSettings.jsx';
-import { SavedDesigns } from '../thermal/SavedDesigns.jsx';
 import { BeamSettings, LoadSettings as BeamLoads } from '../beam/BeamSettings.jsx';
 import { JointLoads, JointSettings, TightenSettings } from '../joint/JointSettings.jsx';
 import { useJoint } from '../../state/joint.js';
@@ -22,7 +21,6 @@ const TABS = {
     { value: 'load', label: 'Heat load' },
     { value: 'coolant', label: 'Coolant' },
     { value: 'solver', label: 'Solver' },
-    { value: 'designs', label: 'Designs' },
   ],
   beam: [
     { value: 'beam', label: 'Beam' },
@@ -56,7 +54,6 @@ export function SettingsDrawer({ page = 'thermal' }) {
         {section === 'load' && <LoadSettings />}
         {section === 'coolant' && <CoolantSettings />}
         {section === 'solver' && <SolverSettings />}
-        {section === 'designs' && <SavedDesigns />}
         {section === 'beam' && <BeamSettings />}
         {section === 'loads' && <BeamLoads />}
         {section === 'joint' && <JointSettings />}

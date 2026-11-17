@@ -20,7 +20,7 @@ export const INSTRUCTIONS = `Heat sink design tools: a plate, offset strip or pi
 
 How to work:
 - Start with describe_model: every setting (path, unit, limits), the choices, the metrics (unit, which way is better) and how accurate the solver is. Use its paths; don't invent settings.
-- A design is "current" (what the user's Thermal page shows, or showed last), "default", "saved:<name>" (one the user saved: list_designs), or a design object (missing fields filled from the defaults). changes edit it in order: { path, value } or { path, by }. Setting fin.type gives that type's default sizes: set fin sizes after it. Sources are sources.<i>.P / x / y / l / w.
+- A design is "current" (what the user's Thermal page shows, or showed last), "default", "saved:<name>" (a heat sink saved in one of the user's projects: list_designs), or a design object (missing fields filled from the defaults). changes edit it in order: { path, value } or { path, by }. Setting fin.type gives that type's default sizes: set fin sizes after it. Sources are sources.<i>.P / x / y / l / w.
 - evaluate_design for one design; evaluate_designs to try up to 64 at once in parallel (your search step); sweep_setting to see how every metric moves with one setting; compare_fin_types for every fin type on the same base and flow.
 - sensitivity says which small change helps most: every setting the user tunes moved 10% either way, ranked by the gain in the hottest source (or any quantity), with what each costs in pressure drop and mass. Use it to tell the user where the leverage is, and to pick optimize_design's variables.
 - evaluate_design also says where the field is hottest and coolest (extremes: the solid, the fins, the coolant, each point's part and position) and reads probes at points you give (x, y, z mm, describe_model's coordinates): steady, and through the run with transient.
@@ -162,7 +162,7 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = bea
   }, safe((a) => h.cancelOptimization(a)));
   server.registerTool('list_designs', {
     title: 'The user\'s saved designs',
-    description: 'The designs the user saved on their Thermal page (Settings, Designs), newest first: name, when, their note and the metrics as solved when saved. Pass "saved:<name>" as a design to any tool.',
+    description: 'The heat sinks the user saved in their projects, the last saved first: name, project, when, the metrics as solved when saved, and design: what to pass any tool as its design ("saved:<name>", or "saved:<project>/<name>" where two projects share the name).',
     inputSchema: {}, annotations: READ,
   }, safe(() => h.designs()));
   server.registerTool('current_design', {

@@ -1,0 +1,226 @@
+// What users keep (in server/pg.js's database): organizations, their members, projects, the calculations in them and
+// the runs made from a calculation.
+//   an organization (a company's account, or one person's: everyone has one)  →  projects
+//   a project  →  calculations: a heat sink, a beam or a joint, each its inputs (the page's design) and the headline
+//                 results as solved when saved
+//   a calculation  →  runs: its CFD checks, each the request, the result and where its files are (kept LIMITS.days)
+// Every operation names the user it is for and reaches only what that user's organizations hold; to anyone else a
+// thing is not there (404, never 403: its existence isn't theirs to know). Roles: a member reads and writes projects;
+// an admin also manages members; an owner also makes owners. An organization always has an owner.
+// Errors meant for the caller carry expose and an HTTP status.
+import { randomUUID } from 'node:crypto';
+
+export const KINDS = ['heatsink', 'beam', 'joint'];
+export const ROLES = ['owner', 'admin', 'member'];
+// how much one organization, project and calculation may hold (a project stays under what one transaction of the
+// hosted database may delete: 100 calculations × 20 runs)
+export const LIMITS = { name: 48, note: 1000, bytes: 200_000, projects: 100, calculations: 100, runs: 20, days: 30 };
+
+const bad = (message, status = 400) => Object.assign(new Error(message), { expose: true, status });
+const gone = (what) => bad(`No such ${what}.`, 404);
+const now = () => new Date().toISOString();
+const iso = (d) => (d ? new Date(d).toISOString() : null);
+const json = (t) => (t == null ? null : JSON.parse(t));
+const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function named(v, what = 'name') {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!s || s.length > LIMITS.name) throw bad(`${what}: 1–${LIMITS.name} characters.`);
+  return s;
+}
+const noted = (v) => (typeof v === 'string' ? v.slice(0, LIMITS.note) : '');
+// an object as the text kept, within the size one may be
+function kept(v, what) {
+  if (!plain(v)) throw bad(`${what}: an object.`);
+  const t = JSON.stringify(v);
+  if (t.length > LIMITS.bytes) throw bad(`${what}: at most ${LIMITS.bytes / 1000} kB.`);
+  return t;
+}
+// a name already taken (the database's unique rule) as the caller's error
+const unique = async (fn, message) => { try { return await fn(); } catch (e) { if (e.code === '23505') throw bad(message, 409); throw e; } };
+
+const projectView = (p) => ({ id: p.id, org: p.org_id, name: p.name, note: p.note, updatedAt: iso(p.updated_at) });
+const summary = (c) => ({ id: c.id, kind: c.kind, name: c.name, results: json(c.results), updatedAt: iso(c.updated_at) });
+const runView = (r) => ({ id: r.id, kind: r.kind, status: r.status, request: json(r.request), result: json(r.result), error: r.error, files: r.files, bytes: Number(r.bytes), expiresAt: iso(r.expires_at), submitted: iso(r.created_at), finished: iso(r.finished_at) });
+
+export function createWorkspace(db) {
+  const role = async (q, user, org) => (await q.query('SELECT role FROM members WHERE org_id = $1 AND user_id = $2', [org, user]))[0]?.role || null;
+  const inOrg = async (q, user, org) => { const r = typeof org === 'string' ? await role(q, user, org) : null; if (!r) throw gone('organization'); return r; };
+  const manages = async (q, user, org) => { const r = await inOrg(q, user, org); if (r === 'member') throw bad('Only an owner or an admin manages members.', 403); return r; };
+  const owners = async (q, org) => (await q.query("SELECT COUNT(*)::int AS n FROM members WHERE org_id = $1 AND role = 'owner'", [org]))[0].n;
+  // a project or a calculation, if the user's organizations hold it
+  const projectRow = async (q, user, id) => {
+    const [p] = await q.query('SELECT p.* FROM projects p JOIN members m ON m.org_id = p.org_id AND m.user_id = $2 WHERE p.id = $1', [id, user]);
+    if (!p) throw gone('project');
+    return p;
+  };
+  const calcRow = async (q, user, id) => {
+    const [c] = await q.query('SELECT c.*, p.name AS project_name FROM calculations c JOIN projects p ON p.id = c.project_id JOIN members m ON m.org_id = p.org_id AND m.user_id = $2 WHERE c.id = $1', [id, user]);
+    if (!c) throw gone('calculation');
+    return c;
+  };
+  const touch = (q, project, at) => q.run('UPDATE projects SET updated_at = $2 WHERE id = $1', [project, at]);
+  const calcView = async (q, c) => ({
+    ...summary(c), project: { id: c.project_id, name: c.project_name }, inputs: json(c.inputs), version: c.version,
+    runs: (await q.query('SELECT * FROM runs WHERE calculation_id = $1 ORDER BY created_at DESC', [c.id])).map(runView),
+  });
+
+  const orgs = (user) => db.query('SELECT o.id, o.name, m.role FROM orgs o JOIN members m ON m.org_id = o.id WHERE m.user_id = $1 ORDER BY o.created_at, o.id', [user]);
+  const createOrg = async (user, name) => {
+    const id = randomUUID(), at = now(), nm = named(name);
+    await db.tx(async (q) => {
+      await q.run('INSERT INTO orgs (id, name, created_at) VALUES ($1, $2, $3)', [id, nm, at]);
+      await q.run("INSERT INTO members (org_id, user_id, role, joined_at) VALUES ($1, $2, 'owner', $3)", [id, user, at]);
+    });
+    return { id, name: nm, role: 'owner' };
+  };
+
+  return {
+    // The user's organizations: [{ id, name, role }], the first they joined first. Someone with none gets their own,
+    // named `name`, with a first project in it, so everyone has somewhere to save.
+    enter: async (user, name = 'Personal') => {
+      const mine = await orgs(user);
+      if (mine.length) return mine;
+      const o = await createOrg(user, name), at = now();
+      await db.run('INSERT INTO projects (id, org_id, name, name_key, created_by, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $6)', [randomUUID(), o.id, 'First project', 'first project', user, at]);
+      return [o];
+    },
+    orgs,
+    createOrg,
+
+    // members: [{ user, role, joinedAt }]
+    members: async (user, org) => {
+      await inOrg(db, user, org);
+      return (await db.query('SELECT user_id, role, joined_at FROM members WHERE org_id = $1 ORDER BY joined_at, user_id', [org])).map((m) => ({ user: m.user_id, role: m.role, joinedAt: iso(m.joined_at) }));
+    },
+    // adds target to the organization, or changes their role
+    setMember: (user, org, target, as) => db.tx(async (q) => {
+      if (!ROLES.includes(as)) throw bad(`role: ${ROLES.join(', ')}.`);
+      if (typeof target !== 'string' || !target) throw bad('user: who to add.');
+      const mine = await manages(q, user, org), theirs = await role(q, target, org);
+      if ((as === 'owner' || theirs === 'owner') && mine !== 'owner') throw bad('Only an owner makes or changes an owner.', 403);
+      if (theirs === 'owner' && as !== 'owner' && await owners(q, org) === 1) throw bad('An organization keeps an owner: make another first.');
+      await q.run('INSERT INTO members (org_id, user_id, role, joined_at) VALUES ($1, $2, $3, $4) ON CONFLICT (org_id, user_id) DO UPDATE SET role = EXCLUDED.role', [org, target, as, now()]);
+    }),
+    // takes target out (anyone may leave; an admin or owner removes others)
+    removeMember: (user, org, target) => db.tx(async (q) => {
+      const mine = user === target ? await inOrg(q, user, org) : await manages(q, user, org), theirs = await role(q, target, org);
+      if (!theirs) throw gone('member');
+      if (theirs === 'owner' && mine !== 'owner') throw bad('Only an owner removes an owner.', 403);
+      if (theirs === 'owner' && await owners(q, org) === 1) throw bad('An organization keeps an owner: make another first.');
+      await q.run('DELETE FROM members WHERE org_id = $1 AND user_id = $2', [org, target]);
+    }),
+
+    // an organization's projects, the last changed first: [{ id, org, name, note, updatedAt, calculations (how many) }]
+    projects: async (user, org) => {
+      await inOrg(db, user, org);
+      const rows = await db.query('SELECT p.*, (SELECT COUNT(*) FROM calculations c WHERE c.project_id = p.id)::int AS calculations FROM projects p WHERE p.org_id = $1 ORDER BY p.updated_at DESC, p.name_key', [org]);
+      return rows.map((p) => ({ ...projectView(p), calculations: p.calculations }));
+    },
+    createProject: async (user, org, { name, note } = {}) => {
+      await inOrg(db, user, org);
+      const nm = named(name), at = now(), id = randomUUID();
+      if ((await db.query('SELECT COUNT(*)::int AS n FROM projects WHERE org_id = $1', [org]))[0].n >= LIMITS.projects) throw bad(`An organization holds ${LIMITS.projects} projects.`);
+      await unique(() => db.run('INSERT INTO projects (id, org_id, name, name_key, note, created_by, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $7)', [id, org, nm, nm.toLowerCase(), noted(note), user, at]), `There is already a project named “${nm}”.`);
+      return { id, org, name: nm, note: noted(note), updatedAt: at, calculations: 0 };
+    },
+    // a project with its calculations, the last changed first: each { id, kind, name, results, updatedAt, runs (how many) }
+    project: async (user, id) => {
+      const p = await projectRow(db, user, id);
+      const rows = await db.query('SELECT c.*, (SELECT COUNT(*) FROM runs r WHERE r.calculation_id = c.id)::int AS runs FROM calculations c WHERE c.project_id = $1 ORDER BY c.updated_at DESC, c.name_key', [id]);
+      return { ...projectView(p), calculations: rows.map((c) => ({ ...summary(c), runs: c.runs })) };
+    },
+    updateProject: async (user, id, { name, note } = {}) => {
+      const p = await projectRow(db, user, id), nm = name === undefined ? p.name : named(name), nt = note === undefined ? p.note : noted(note), at = now();
+      await unique(() => db.run('UPDATE projects SET name = $2, name_key = $3, note = $4, updated_at = $5 WHERE id = $1', [id, nm, nm.toLowerCase(), nt, at]), `There is already a project named “${nm}”.`);
+      return { ...projectView(p), name: nm, note: nt, updatedAt: at };
+    },
+    // a project and all it holds
+    removeProject: (user, id) => db.tx(async (q) => {
+      await projectRow(q, user, id);
+      await q.run('DELETE FROM runs WHERE calculation_id IN (SELECT id FROM calculations WHERE project_id = $1)', [id]);
+      await q.run('DELETE FROM calculations WHERE project_id = $1', [id]);
+      await q.run('DELETE FROM projects WHERE id = $1', [id]);
+    }),
+
+    // A calculation: { id, project { id, name }, kind, name, inputs, results, version (counts its saves), updatedAt,
+    // runs (the newest first) }. A name is unique among a project's calculations of one kind.
+    createCalculation: async (user, project, { kind, name, inputs, results = null } = {}) => {
+      const p = await projectRow(db, user, project);
+      if (!KINDS.includes(kind)) throw bad(`kind: ${KINDS.join(', ')}.`);
+      const nm = named(name), at = now(), id = randomUUID(), i = kept(inputs, 'inputs'), r = results == null ? null : kept(results, 'results');
+      if ((await db.query('SELECT COUNT(*)::int AS n FROM calculations WHERE project_id = $1', [project]))[0].n >= LIMITS.calculations) throw bad(`A project holds ${LIMITS.calculations} calculations.`);
+      await unique(() => db.tx(async (q) => {
+        await q.run('INSERT INTO calculations (id, project_id, kind, name, name_key, inputs, results, created_by, updated_by, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $9)', [id, project, kind, nm, nm.toLowerCase(), i, r, user, at]);
+        await touch(q, project, at);
+      }), `“${p.name}” already has one named “${nm}”.`);
+      return { id, kind, name: nm, results: json(r), updatedAt: at, project: { id: project, name: p.name }, inputs: json(i), version: 1, runs: [] };
+    },
+    calculation: async (user, id) => calcView(db, await calcRow(db, user, id)),
+    // saves over it: any of name, inputs, results. With version (the one it was opened at), a save by someone else
+    // since is not written over: 409.
+    saveCalculation: async (user, id, { name, inputs, results, version } = {}) => {
+      const c = await calcRow(db, user, id);
+      if (version !== undefined && version !== c.version) throw bad('It was saved by someone else since you opened it.', 409);
+      const nm = name === undefined ? c.name : named(name), at = now();
+      const i = inputs === undefined ? c.inputs : kept(inputs, 'inputs'), r = results === undefined ? c.results : results === null ? null : kept(results, 'results');
+      await unique(() => db.tx(async (q) => {
+        await q.run('UPDATE calculations SET name = $2, name_key = $3, inputs = $4, results = $5, version = version + 1, updated_by = $6, updated_at = $7 WHERE id = $1', [id, nm, nm.toLowerCase(), i, r, user, at]);
+        await touch(q, c.project_id, at);
+      }), `“${c.project_name}” already has one named “${nm}”.`);
+      return calcView(db, { ...c, name: nm, inputs: i, results: r, version: c.version + 1, updated_at: at });
+    },
+    removeCalculation: (user, id) => db.tx(async (q) => {
+      const c = await calcRow(q, user, id);
+      await q.run('DELETE FROM runs WHERE calculation_id = $1', [id]);
+      await q.run('DELETE FROM calculations WHERE id = $1', [id]);
+      await touch(q, c.project_id, now());
+    }),
+    // every calculation of a kind the user can reach, the last changed first (an agent's list):
+    // [{ id, kind, name, results, updatedAt, project { id, name } }]
+    calculations: async (user, kind) => {
+      const rows = await db.query('SELECT c.*, p.name AS project_name FROM calculations c JOIN projects p ON p.id = c.project_id JOIN members m ON m.org_id = p.org_id AND m.user_id = $1 WHERE c.kind = $2 ORDER BY c.updated_at DESC, c.name_key', [user, kind]);
+      return rows.map((c) => ({ ...summary(c), project: { id: c.project_id, name: c.project_name } }));
+    },
+    // those named `name` (any case), in the project named `project` if one is given
+    named: async (user, kind, name, project = null) => {
+      const rows = await db.query(`SELECT c.*, p.name AS project_name FROM calculations c JOIN projects p ON p.id = c.project_id JOIN members m ON m.org_id = p.org_id AND m.user_id = $1
+        WHERE c.kind = $2 AND c.name_key = $3 AND ($4::text IS NULL OR p.name_key = $4) ORDER BY c.updated_at DESC`, [user, kind, String(name).trim().toLowerCase(), project == null ? null : String(project).trim().toLowerCase()]);
+      return rows.map((c) => ({ ...summary(c), project: { id: c.project_id, name: c.project_name }, inputs: json(c.inputs) }));
+    },
+
+    // A run of a calculation, written as it is submitted and again as it finishes (by its id):
+    // { id, kind ('cfd'), status, request, result, error, files (where its files are, if kept), bytes (their size),
+    // submitted, finished }. Its files may go LIMITS.days after it finishes (expiresAt); a calculation keeps its
+    // newest LIMITS.runs runs.
+    putRun: async (user, calculation, run) => {
+      const c = await calcRow(db, user, calculation), finished = run.finished || null, files = run.files || null;
+      const expires = files && finished ? new Date(Date.parse(finished) + LIMITS.days * 864e5).toISOString() : null;
+      await db.tx(async (q) => {
+        await q.run(`INSERT INTO runs (id, calculation_id, kind, status, request, result, error, files, bytes, expires_at, created_by, created_at, finished_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, result = EXCLUDED.result, error = EXCLUDED.error, files = EXCLUDED.files, bytes = EXCLUDED.bytes, expires_at = EXCLUDED.expires_at, finished_at = EXCLUDED.finished_at
+          WHERE runs.calculation_id = EXCLUDED.calculation_id`,
+        [run.id, c.id, run.kind, run.status, JSON.stringify(run.request ?? {}), run.result == null ? null : JSON.stringify(run.result), run.error ?? null, files, files ? Math.round(run.bytes || 0) : 0, expires, user, run.submitted || now(), finished]);
+        await q.run('DELETE FROM runs WHERE calculation_id = $1 AND id NOT IN (SELECT id FROM runs WHERE calculation_id = $1 ORDER BY created_at DESC LIMIT $2)', [c.id, LIMITS.runs]);
+      });
+    },
+    // what an organization's runs keep in files now: { bytes, runs }
+    storage: async (user, org) => {
+      await inOrg(db, user, org);
+      const [s] = await db.query(`SELECT COALESCE(SUM(r.bytes), 0)::float8 AS bytes, COUNT(*)::int AS runs FROM runs r JOIN calculations c ON c.id = r.calculation_id JOIN projects p ON p.id = c.project_id
+        WHERE p.org_id = $1 AND r.files IS NOT NULL`, [org]);
+      return s;
+    },
+    // The runs whose files are past their time (as of `at`): their records stop naming files, and the locations come
+    // back for the caller to delete.
+    expireFiles: async (at = now()) => {
+      const rows = await db.query('SELECT id, files FROM runs WHERE files IS NOT NULL AND expires_at <= $1', [at]);
+      for (const r of rows) await db.run('UPDATE runs SET files = NULL, bytes = 0 WHERE id = $1', [r.id]);
+      return rows.map((r) => r.files);
+    },
+    // files deleted elsewhere (this machine keeps only its last few CFD cases): the runs that named them stop
+    dropFiles: async (locations) => { for (const f of locations) await db.run('UPDATE runs SET files = NULL, bytes = 0 WHERE files = $1', [f]); },
+    close: () => db.close(),
+  };
+}

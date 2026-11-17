@@ -5,6 +5,7 @@
 // solver (engine/beam) is exact and takes microseconds, so the page solves as it renders.
 import { useMemo, useState } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
+import { SaveBar } from '../../components/calc/SaveBar.jsx';
 import { Bento, PageHeader, Section, Tile } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Stat, StatusNote } from '../../components/ui/display.jsx';
@@ -170,6 +171,7 @@ export function BeamPage() {
         <div className="thermal-head">
           <PageHeader title="Beam" hint={PAGE_HINT} />
           <SolveLine design={design} />
+          <SaveBar kind="beam" />
         </div>
         {/* a design that can't be solved leaves the last one that could on screen, under why (components/layout/Solved) */}
         <Solved what="beam" design={design} result={solved.result} error={solved.error} onReset={() => useBeam.getState().reset()}>

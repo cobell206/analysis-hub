@@ -2,6 +2,7 @@
 // for the design on screen (looked up whenever the design changes), and the design it was for.
 import { create } from 'zustand';
 import { useThermal } from './thermal.js';
+import { useProjects } from './projects.js';
 
 export const useCfd = create(() => ({ job: null, error: null, forDesign: null }));
 let timer = null;
@@ -42,7 +43,8 @@ export async function startCfd(mesh = 'base') {
   const design = useThermal.getState().design;
   useCfd.setState({ job: { status: 'queued', progress: { stage: 'queued' } }, error: null, forDesign: JSON.stringify(design) });
   try {
-    const res = await fetch('/api/cfd/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ design, mesh }) });
+    // (a run of the saved calculation on the page, if it is one: the server records it under it)
+    const res = await fetch('/api/cfd/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ design, mesh, calculation: useProjects.getState().open.heatsink?.id }) });
     const job = await res.json();
     if (!res.ok) { useCfd.setState({ job: null, error: job.error || 'The CFD check could not start.' }); return; }
     useCfd.setState({ job });

@@ -47,19 +47,6 @@
 .key-numbers__item { min-width: 0; }
 
 
-/* ---- Settings, Designs: the name and its button on one row, then the saved designs, one to a row ---- */
-.save-design { display: flex; gap: var(--space-4); }
-.save-design .ctl-wrap { flex: 1; min-width: 0; }
-.save-design__note { margin: 0; font-size: var(--fs-small); color: var(--muted); }
-.saved-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.saved-row { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-4) 0; border-top: 1px solid var(--line); }
-.saved-row:first-child { border-top: 0; padding-top: 0; }
-.saved-row__text { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; min-width: 0; }
-.saved-row__name { display: flex; align-items: center; gap: var(--space-4); font: 600 var(--fs-ui) var(--body); color: var(--ink); overflow-wrap: anywhere; }
-.saved-row__tag { display: inline-block; padding: 1px var(--space-3); border-radius: var(--radius-pill); background: var(--glass-fill); font: 500 var(--fs-caption) var(--body); color: var(--ink-2); }
-.saved-row__meta { font-size: var(--fs-small); color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.saved-row__actions { display: flex; gap: var(--space-3); flex: none; }
-
 /* ---- the fin type picker (Settings, Heat sink) ---- */
 .fin-types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
 .fin-type {

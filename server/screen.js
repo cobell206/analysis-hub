@@ -14,7 +14,8 @@ import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { openStore } from './db.js';
 
-export function createScreen(store = openStore()) {
+// library: the saved heat sink designs agents read (server/library.js), if the server has projects
+export function createScreen(store = openStore(), library = null) {
   const events = new EventEmitter();
   events.setMaxListeners(50);
   const state = { pages: 0, beam: null, joint: null };
@@ -60,7 +61,7 @@ export function createScreen(store = openStore()) {
   });
 
   return {
-    router, events, store,
+    router, events, store, library,
     current: () => store.screen(),
     // the beam on the Beam page, as last sent: { design, at } or null
     currentBeam: () => state.beam,

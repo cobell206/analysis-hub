@@ -30,5 +30,7 @@ export const useJoint = create((set, get) => {
     // the standard head and hole (null: they follow the thread), or the sizes given
     setSeat: (head, hole) => edit((d) => { d.bolt.head = head; d.bolt.hole = hole; }),
     reset: () => put(clone(DEFAULT_DESIGN)),
+    // a whole design (a calculation opened from a project)
+    load: (d) => put(over(clone(DEFAULT_DESIGN), d)),
   };
 });

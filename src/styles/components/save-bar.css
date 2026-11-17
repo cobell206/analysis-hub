@@ -1,0 +1,18 @@
+/* A calculator's place in the user's projects (components/calc SaveBar): the project and the calculation's name, Save
+   and New, at the end of the title row; and the panel Save opens for a design not saved yet: in the middle of the
+   window, the project, the name and its button. */
+.save-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); font-size: var(--fs-ui); min-width: 0; }
+.save-bar__project { color: var(--ink-2); text-decoration: none; }
+.save-bar__project:hover { color: var(--ink); text-decoration: underline; }
+.save-bar__project::after { content: "›"; margin-left: var(--space-4); color: var(--muted); display: inline-block; }
+.save-bar__name { color: var(--ink); font-weight: 600; margin-right: var(--space-3); overflow-wrap: anywhere; }
+.save-bar__error, .save-panel__error { margin: 0; font-size: var(--fs-small); color: var(--crit); }
+.save-bar__error { flex-basis: 100%; text-align: right; }
+
+.save-panel {
+  position: fixed; inset: 0; margin: auto; width: min(340px, calc(100vw - 2 * var(--space-8))); height: fit-content;
+  padding: var(--space-8); border-radius: var(--radius-xl); color: var(--ink);
+}
+.save-panel:popover-open { display: flex; flex-direction: column; gap: var(--space-6); }
+.save-panel::backdrop { background: color-mix(in srgb, var(--ink) 18%, transparent); }
+.save-panel .btn { align-self: flex-end; }

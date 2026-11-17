@@ -1,12 +1,14 @@
 // The app: the navbar with the page links and the page's section links, the page on screen (the heat sink at /, its
-// sections at #th-*; the beam calculator at /beam; the fasteners at /joints), the Settings drawer beside it and, on
-// the heat sink page, an agent's cards over it (where to look, a design to load).
+// sections at #th-*; the beam calculator at /beam; the fasteners at /joints; the user's projects at /projects), the
+// Settings drawer beside a calculator and, on the heat sink page, an agent's cards over it (where to look, a design
+// to load).
 import { useEffect } from 'react';
 import { Navbar } from './components/layout/Navbar.jsx';
 import { SettingsDrawer } from './features/settings/SettingsDrawer.jsx';
 import { ThermalNav, ThermalPage } from './features/thermal/ThermalPage.jsx';
 import { BeamNav, BeamPage } from './features/beam/BeamPage.jsx';
 import { JointNav, JointPage } from './features/joint/JointPage.jsx';
+import { ProjectsPage } from './features/projects/ProjectsPage.jsx';
 import { useSettingsDrawer } from './state/settingsDrawer.js';
 import { ProposalBanner } from './features/agent/ProposalBanner.jsx';
 import { PointerCard } from './features/agent/PointerCard.jsx';
@@ -24,20 +26,21 @@ const started = {};
 function start(page) {
   if (started[page]) return;
   started[page] = true;
+  if (page === 'projects') return;
   if (page === 'thermal') { startSolver(); startLive(); restoreCfd(); return; }
   if (page === 'beam') startPageLive(useBeam, 'beam'); else startPageLive(useJoint, 'joint');
   if (window.matchMedia('(min-width: 1100px)').matches) useSettingsDrawer.getState().setOpen(true);
 }
 
 export default function Pages() {
-  const open = useSettingsDrawer((s) => s.open), page = usePage(), thermal = page === 'thermal';
+  const page = usePage(), thermal = page === 'thermal', calculator = page !== 'projects', open = useSettingsDrawer((s) => s.open) && calculator;
   useEffect(() => { start(page); }, [page]);
   return <>
     <div className={open ? 'workspace workspace--open' : 'workspace'}>
-      <Navbar page={page}>{thermal ? <ThermalNav /> : page === 'beam' ? <BeamNav /> : <JointNav />}</Navbar>
-      {thermal ? <ThermalPage /> : page === 'beam' ? <BeamPage /> : <JointPage />}
+      <Navbar page={page}>{thermal ? <ThermalNav /> : page === 'beam' ? <BeamNav /> : page === 'joint' ? <JointNav /> : null}</Navbar>
+      {thermal ? <ThermalPage /> : page === 'beam' ? <BeamPage /> : page === 'joint' ? <JointPage /> : <ProjectsPage />}
     </div>
-    <SettingsDrawer page={page} />
+    {calculator && <SettingsDrawer page={page} />}
     {thermal && <div className="agent-cards">
       <PointerCard />
       <ProposalBanner />
