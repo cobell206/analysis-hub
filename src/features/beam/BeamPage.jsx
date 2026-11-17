@@ -1,6 +1,7 @@
 // The beam page: a beam calculator. Along the beam: the free-body diagram over the shear, moment, deflection and
-// bending stress plots on one x axis; beside them the key numbers and the stresses through the section's depth; under
-// them the equations with this design's values. Every input is in the Settings drawer (the navbar's gear); the
+// bending stress plots on one x axis; beside them the key numbers (the safety factor first) and the stresses through
+// the section's depth; under them the lightest standard section that meets the design's criteria, and the hand
+// calculation: the equations with this design's values. Every input is in the Settings drawer (the navbar's gear); the
 // solver (engine/beam) is exact and takes microseconds, so the page solves as it renders.
 import { useMemo, useState } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
@@ -9,16 +10,17 @@ import { Stat, Status, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { usePalette } from '../../hooks/useTheme.js';
 import { solveBeam } from '../../engine/beam/index.js';
-import { SUPPORTS } from '../../lib/beam/design.js';
+import { SUPPORTS, deflectionLimit, requiredSafety } from '../../lib/beam/design.js';
 import { SHAPES } from '../../engine/beam/section.js';
 import { standardName } from '../../lib/beam/sections.js';
 import { useBeam } from '../../state/beam.js';
 import { BeamDiagram } from './BeamDiagram.jsx';
 import { BeamEquations } from './BeamEquations.jsx';
+import { BeamOptimize } from './BeamOptimize.jsx';
 import { SectionStress } from './SectionStress.jsx';
 import { num, useUnits } from './format.js';
 
-export const SECTIONS = [['beam-results', 'Results'], ['beam-equations', 'Equations']];
+export const SECTIONS = [['beam-results', 'Analysis'], ['beam-optimization', 'Optimization'], ['beam-equations', 'Hand calculation']];
 
 // The section links, in the navbar: the one way to move around the page.
 export function BeamNav() {
@@ -40,43 +42,68 @@ function plots(r, C, U) {
   // the readout's decimals: three significant figures at the plot's largest value
   const dec = (max) => (max > 0 ? Math.max(0, Math.min(5, 2 - Math.floor(Math.log10(max)))) : 2);
   // one plot: its lines [name, values, color] in the unit of `kind` that suits their largest value
+  // and each line's largest and smallest value marked where it is (not one that is zero: an end, a free tip)
   const plot = (key, name, kind, lines) => {
     const max = Math.max(...lines.map((l) => peak(l[1]))), [u, k] = U.unit(kind, max);
-    return { key, name, height: 104, plot: { zero: true, sfx: ` ${u}`, yUnit: u, dec: dec(max / k), series: lines.map(([n, ys, color]) => ({ name: n, color, pts: r.x.map((x, i) => [x / xk, ys[i] / k]) })) } };
+    const marks = lines.flatMap(([, ys, color]) => {
+      const hi = ys.indexOf(Math.max(...ys)), lo = ys.indexOf(Math.min(...ys));
+      return [[hi, false], [lo, true]].filter(([i]) => Math.abs(ys[i]) > 1e-9 * max && max > 0)
+        .map(([i, below]) => ({ x: r.x[i] / xk, y: ys[i] / k, color, label: `${num(ys[i] / k)} ${u}`, below, pill: true }));
+    });
+    return { key, name, height: 104, plot: { zero: true, sfx: ` ${u}`, yUnit: u, dec: dec(max / k), marks, series: lines.map(([n, ys, color]) => ({ name: n, color, pts: r.x.map((x, i) => [x / xk, ys[i] / k]) })) } };
   };
   return { xUnit: xu, xk, stack: [
-    plot('V', 'Shear force', 'force', [['Shear force', r.V, C['t-fluid']]]),
-    plot('M', 'Bending moment', 'moment', [['Bending moment', r.M, C['t-fluid']]]),
-    plot('v', 'Deflection', 'length', [['Deflection', r.v, C['t-fluid']]]),
-    plot('s', 'Bending stress, top and bottom', 'stress', [['Top', r.sigmaTop, C['t-peak']], ['Bottom', r.sigmaBot, C['t-fin']]]),
+    plot('V', 'Shear force, V', 'force', [['Shear force', r.V, C['t-fluid']]]),
+    plot('M', 'Bending moment, M', 'moment', [['Bending moment', r.M, C['t-fluid']]]),
+    plot('v', 'Deflection, δ', 'length', [['Deflection', r.v, C['t-fluid']]]),
+    plot('s', 'Bending stress at the extreme fibres, σ', 'stress', [['Top fibre', r.sigmaTop, C['t-peak']], ['Bottom fibre', r.sigmaBot, C['t-fin']]]),
   ] };
 }
 
-// The headline numbers, two to a row. The bending stress carries the verdict against yield and, behind its info
-// button, what the theory leaves out; the deflection carries the cautions about it.
+// The headline numbers. First the safety factor: yield over the largest stress, in bending or in shear, whichever is
+// smaller, against the factor the design asks for, over a bar of how much of the yield is used (its tick: the most the
+// required factor allows). Behind its info button, what the theory leaves out. Then the deflection (with the cautions
+// about it), the load and the mass.
 function BeamNumbers({ result, design }) {
-  const U = useUnits(), { max: m, summary: s, material: mat, flags, unchecked } = result, n = s.n;
-  const state = n < 1 ? 'crit' : n < 1.5 ? 'warn' : 'good';
+  const U = useUnits(), { max: m, summary: s, material: mat, flags, unchecked } = result;
+  const need = requiredSafety(design), n = s.safety, shear = s.governs === 'shear';
+  const state = n < 1 ? 'crit' : n < need ? 'warn' : 'good';
+  // the stress that governs and the stress it yields at
+  const stress = shear ? m.tau.value : m.sigma.value, limit = shear ? mat.Sy / Math.sqrt(3) : mat.Sy, used = Math.min(1, stress / limit);
   const defl = flags.filter((f) => /deflection|shear adds/.test(f));
+  // the deflection against its limit, the length over a number
+  const dLimit = deflectionLimit(design), over = dLimit > 0 && s.ratio < dLimit;
   const tip = (label, lines) => (lines.length ? <InfoTip label={label}><span className="trust-tip">{lines.map((f) => <StatusNote key={f} as="span" state="warn" label="Caution">{f}</StatusNote>)}</span></InfoTip> : null);
   const stats = [
-    { key: 'sigma', label: <>Bending stress{tip('what the bending stress leaves out', unchecked)}</>, value: U.stress(m.sigma.value), state: mat.Sy > 0 ? state : undefined,
-      sub: mat.Sy > 0 ? `${num(n)}× under ${U.stress(mat.Sy)} yield` : `at ${U.length(m.sigma.x)}`, aria: state === 'crit' ? 'over yield' : state === 'warn' ? 'close to yield' : 'under yield' },
-    { key: 'v', label: <>Deflection{tip('the deflection', defl)}</>, value: U.length(Math.abs(m.v.value)), state: defl.length ? 'warn' : undefined,
-      sub: `L/${num(s.ratio)} at ${U.length(m.v.x)}`, aria: defl.length ? 'a caution: see its info' : undefined },
-    { key: 'M', label: 'Bending moment', value: U.moment(Math.abs(m.M.value)), sub: `at ${U.length(m.M.x)}` },
-    { key: 'V', label: 'Shear force', value: U.force(Math.abs(m.V.value)), sub: `${U.stress(m.tau.value)} shear stress` },
-    { key: 'load', label: 'Load', value: U.force(s.load), sub: design.selfWeight ? `${U.force(s.selfWeight)} its own weight` : 'own weight left out' },
-    { key: 'mass', label: 'Mass', value: U.mass(s.mass), sub: U.lineMass(s.mass / (design.L / 1000)) },
+    { key: 'v', label: <>Maximum deflection{tip('the deflection', defl)}</>, value: U.length(Math.abs(m.v.value)), state: over || defl.length ? 'warn' : dLimit > 0 ? 'good' : undefined,
+      sub: `L/${num(s.ratio)}${dLimit > 0 ? `, limit L/${dLimit}` : ''}`, aria: over ? 'over its limit' : defl.length ? 'a caution: see its info' : undefined },
+    { key: 'load', label: 'Total load', value: U.force(s.load), sub: design.selfWeight ? 'incl. self-weight' : 'self-weight excluded' },
+    { key: 'mass', label: 'Beam mass', value: U.mass(s.mass), sub: U.lineMass(s.mass / (design.L / 1000)) },
   ];
   return (
-    <Tile className="key-numbers">
-      {stats.map((st) => (
-        <div key={st.key} className="key-numbers__item">
-          <Stat label={st.label} value={st.value} sub={st.sub} state={st.state} />
-          {st.aria && <span className="visually-hidden">{st.aria}</span>}
-        </div>
-      ))}
+    <Tile className="beam-numbers">
+      <div className="safety">
+        <Stat label={<>Factor of safety{tip('what the factor of safety leaves out', unchecked)}</>} value={Number.isFinite(n) ? num(n) : '–'} state={Number.isFinite(n) ? state : undefined} sub={`required ≥ ${+need.toFixed(2)}`} />
+        {Number.isFinite(n) && <>
+          <span className="visually-hidden">{state === 'crit' ? 'over yield' : state === 'warn' ? 'under the required factor' : 'meets the required factor'}</span>
+          <div className={`safety__bar is-${state}`} aria-hidden="true">
+            <span className="safety__used" style={{ width: `${used * 100}%` }} />
+            <span className="safety__allowed" style={{ left: `${100 / need}%` }} />
+          </div>
+          <div className="safety__ends">
+            <span>{`${U.stress(stress)} ${shear ? 'shear stress' : 'bending stress'}`}</span>
+            <span>{`${U.stress(limit)} ${shear ? 'shear yield strength' : 'yield strength'}`}</span>
+          </div>
+        </>}
+      </div>
+      <div className="beam-numbers__row">
+        {stats.map((st) => (
+          <div key={st.key} className="key-numbers__item">
+            <Stat label={st.label} value={st.value} sub={st.sub} state={st.state} />
+            {st.aria && <span className="visually-hidden">{st.aria}</span>}
+          </div>
+        ))}
+      </div>
     </Tile>
   );
 }
@@ -111,7 +138,7 @@ export function BeamPage() {
           <SolveLine design={design} error={solved.error} />
         </div>
         {r && <>
-          <Section id="beam-results" title="Results">
+          <Section id="beam-results" title="Analysis">
             <Bento>
               <Tile span={8} spanMd={12} className="beam-along">
                 <BeamDiagram design={design} result={r} left={left} right={RIGHT} hoverX={hoverX} onHoverX={setHoverX} />
@@ -124,8 +151,11 @@ export function BeamPage() {
               </div>
             </Bento>
           </Section>
-          <Section id="beam-equations" title="Equations">
-            <Bento><BeamEquations design={design} result={r} /></Bento>
+          <Section id="beam-optimization" title="Optimization">
+            <BeamOptimize design={design} result={r} />
+          </Section>
+          <Section id="beam-equations" title="Hand calculation" hint="The textbook formulas behind the numbers above, worked with this beam's values so they can be checked on paper.">
+            <BeamEquations design={design} result={r} />
           </Section>
         </>}
       </main>

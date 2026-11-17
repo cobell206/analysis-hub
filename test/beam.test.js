@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { solveBeam } from '../src/engine/beam/index.js';
 import { sectionProps, stressProfile } from '../src/engine/beam/section.js';
 import { standardCase } from '../src/lib/beam/cases.js';
-import { DEFAULT_DESIGN, MATERIALS, designErrors } from '../src/lib/beam/design.js';
+import { DEFAULT_DESIGN, MATERIALS, deflectionLimit, designErrors, requiredSafety } from '../src/lib/beam/design.js';
+import { rankSections, verdict, withSection } from '../src/lib/beam/optimize.js';
+import { STANDARD_SECTIONS } from '../src/lib/beam/sections.js';
 import { SYSTEMS, unitFor } from '../src/lib/beam/units.js';
 
 const design = (over) => ({ ...structuredClone(DEFAULT_DESIGN), ...over });
@@ -154,6 +156,20 @@ test('the bending and shear stress of the default beam', () => {
   close(Math.max(...r.sigmaBot), r.max.sigma.value); close(Math.min(...r.sigmaTop), -r.max.sigma.value);
 });
 
+test('the safety factor: yield over the bending stress or, on a stubby beam, yield in shear over the shear stress', () => {
+  // a long beam is governed by bending
+  const long = solveBeam(DEFAULT_DESIGN).summary;
+  assert.equal(long.governs, 'bending'); close(long.safety, long.n); assert.ok(long.nShear > long.n);
+  // at the middle of a span, bending is 2L/h times the shear stress: under √3 of it, shear governs (L < 0.866 h)
+  const stubby = solveBeam({ ...DEFAULT_DESIGN, L: 60, loads: [{ id: 1, kind: 'point', x: 30, P: 1e5 }] });
+  assert.equal(stubby.summary.governs, 'shear');
+  close(stubby.summary.nShear, 250 / Math.sqrt(3) / stubby.max.tau.value); close(stubby.summary.safety, stubby.summary.nShear);
+  assert.ok(stubby.summary.safety < stubby.summary.n);
+  // the required factor is the design's, 1.5 unless it says; out of range it is refused
+  assert.equal(DEFAULT_DESIGN.safety, 1.5); assert.equal(requiredSafety({}), 1.5); assert.equal(requiredSafety({ safety: 3 }), 3);
+  assert.match(designErrors({ ...DEFAULT_DESIGN, safety: 0.5 }).join(' '), /safety factor/);
+});
+
 test('what can\'t be solved says why', () => {
   assert.throws(() => solveBeam(design({ support: 'custom', supports: [{ x: 0, kind: 'pin' }] })), /mechanism/);
   assert.match(designErrors(design({ loads: [point(2500, 1)] })).join(' '), /off the beam/);
@@ -211,4 +227,48 @@ test('standard sections: the catalog gives the published properties', async () =
   const ipe = standardSection('IPE 200'), sharp = sectionProps({ ...ipe, r: 0 }), round = sectionProps(ipe);
   assert.ok(round.qb / round.I < sharp.qb / sharp.I && round.qb / round.I > 0.97 * sharp.qb / sharp.I);
   assert.match(designErrors(design({ section: { ...ipe, r: 60 } })).join(' '), /root radius/);
+});
+
+test('the lightest standard section: the whole catalog against the two criteria', () => {
+  // 30 kN at the middle of 4 m, S235: needs a factor of safety of 1.5 and no more than L/360
+  const d = { ...DEFAULT_DESIGN, L: 4000, material: 's235', loads: [{ id: 1, kind: 'point', x: 2000, P: 30000 }] };
+  assert.equal(deflectionLimit(d), 360); assert.equal(deflectionLimit({ deflectionLimit: 0 }), 0);
+  const { passing, failing } = rankSections(d);
+  assert.equal(passing.length + failing.length, STANDARD_SECTIONS.length);
+  assert.ok(passing.length > 0 && failing.length > 0);
+  // every one of them is the solver's own answer for that section, held to the criteria
+  for (const r of [...passing, ...failing]) {
+    const s = solveBeam(withSection(d, STANDARD_SECTIONS.find((x) => x.name === r.name))).summary;
+    close(r.mass, s.mass); close(r.safety, s.safety); close(r.ratio, s.ratio);
+    const ok = s.safety >= 1.5 && s.ratio >= 360;
+    assert.equal(r.fails.length === 0, ok); assert.equal(r.used <= 1, ok);
+    if (s.safety < 1.5) assert.ok(r.fails.includes('safety'));
+    if (s.ratio < 360) assert.ok(r.fails.includes('deflection'));
+  }
+  // lightest first; the ones that fall short, nearest first
+  for (let i = 1; i < passing.length; i++) assert.ok(passing[i].mass >= passing[i - 1].mass);
+  for (let i = 1; i < failing.length; i++) assert.ok(failing[i].used >= failing[i - 1].used);
+  // by hand: M = PL/4 = 30 kN·m needs S ≥ 1.5 M / 235 = 191.5 cm³; δ = PL³/48EI ≤ L/360 needs I ≥ 1714 cm⁴. IPE 200
+  // (S 194.3 cm³, I 1943 cm⁴, 22.4 kg/m) is the lightest with both; IPE 180 (S 146.3) is not
+  assert.equal(passing[0].name, 'IPE 200'); close(passing[0].perMetre, 22.4, 0.01);
+  assert.ok(failing.some((r) => r.name === 'IPE 180' && r.fails.includes('safety')));
+  // one series alone; the design's own verdict; no limit, no deflection failure; none that pass
+  assert.ok(rankSections(d, { series: ['HEB'] }).passing.every((r) => r.series === 'HEB'));
+  assert.deepEqual(verdict(DEFAULT_DESIGN).fails, []);
+  assert.ok(rankSections({ ...d, deflectionLimit: 0 }).failing.every((r) => !r.fails.includes('deflection')));
+  assert.equal(rankSections({ ...d, loads: [{ id: 1, kind: 'point', x: 2000, P: 5e7 }] }).passing.length, 0);
+  assert.match(designErrors({ ...d, deflectionLimit: -1 }).join(' '), /deflection limit/);
+
+  // by deflection: lightest first, each stiffer than every lighter one, and every section left out is beaten on both
+  const stiff = rankSections(d, { objective: 'deflection' }).passing;
+  assert.equal(stiff[0].name, 'IPE 200');
+  for (let i = 1; i < stiff.length; i++) assert.ok(stiff[i].mass > stiff[i - 1].mass && stiff[i].deflection < stiff[i - 1].deflection);
+  const kept = new Set(stiff.map((r) => r.name));
+  for (const r of passing.filter((x) => !kept.has(x.name))) assert.ok(stiff.some((k) => k.mass <= r.mass && k.deflection <= r.deflection), r.name);
+  assert.ok(!kept.has('HEA 180')); // IPE 240 is lighter and stiffer
+  // by outer bounds: depth × width, the smallest first, the same sections as by mass
+  const compact = rankSections(d, { objective: 'size' }).passing;
+  assert.equal(compact.length, passing.length);
+  for (let i = 1; i < compact.length; i++) assert.ok(compact[i].size >= compact[i - 1].size);
+  assert.equal(compact[0].size, Math.min(...passing.map((r) => r.depth * r.width)));
 });

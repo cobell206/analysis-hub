@@ -203,7 +203,15 @@ const Plot = memo(function Plot({ layout, C, xZero, xAxis, xTitle, yTitle, yTitl
         return <path key={se.name} d={d} fill="none" stroke={se.color} strokeWidth={width} strokeDasharray={typeof se.dash === 'string' ? se.dash : dash ? '5 4' : undefined} strokeOpacity={opacity} strokeLinejoin="round" strokeLinecap="round" />;
       })}
       {(pn.marks || []).filter((m) => isFinite(m.y)).map((m, i) => <circle key={`m${i}`} cx={X(m.x)} cy={Y(m.y)} r="5" fill={m.color} stroke={C.surface} strokeWidth="2.5" />)}
-      {labels.map((lb, i) => <text key={`l${i}`} x={lb.x} y={lb.y} textAnchor={lb.anchor} className="chart__label">{lb.text}</text>)}
+      {labels.map((lb, i) => {
+        if (!lb.pill) return <text key={`l${i}`} x={lb.x} y={lb.y} textAnchor={lb.anchor} className="chart__label">{lb.text}</text>;
+        // a pill: the label on the chart's surface, kept inside the plot
+        const left = Math.max(L, Math.min(L + pw - lb.w, lb.anchor === 'end' ? lb.x - lb.w + 7 : lb.anchor === 'start' ? lb.x - 7 : lb.x - lb.w / 2));
+        return <g key={`l${i}`}>
+          <rect x={left} y={lb.y - 12} width={lb.w} height={17} rx="8.5" fill={C.surface} stroke={C.axis} strokeWidth="1" />
+          <text x={left + lb.w / 2} y={lb.y} textAnchor="middle" className="chart__label chart__label--pill">{lb.text}</text>
+        </g>;
+      })}
     </g>
   );
 });

@@ -22,7 +22,7 @@ const near = (got, want, rel = 1e-4) => assert.ok(Math.abs(got - want) <= rel * 
 test('describe_beam names the fields, the units and the metrics', async () => {
   const { value } = await call('describe_beam');
   assert.match(value.units, /mm.*N.*kN\/m/);
-  assert.deepEqual(value.metrics.map((m) => m.id), ['sigma', 'n', 'tau', 'deflection', 'ratio', 'M', 'V', 'load', 'mass']);
+  assert.deepEqual(value.metrics.map((m) => m.id), ['sigma', 'n', 'tau', 'safety', 'deflection', 'ratio', 'M', 'V', 'load', 'mass']);
   assert.ok(value.fields.section.shape.some((s) => s.value === 'ibeam' && s.sizes.includes('tw')));
   assert.equal(value.default.L, 2000);
 });
@@ -33,6 +33,7 @@ test('evaluate_beam: the default beam, with its closed form', async () => {
   assert.equal(error, null);
   near(value.metrics.M, 500); near(value.metrics.V, 500); near(value.metrics.sigma, 500e3 / (40 * 80 * 80 / 6));
   near(value.metrics.n, 250 / value.metrics.sigma, 1e-3);
+  near(value.metrics.safety, value.metrics.n); assert.deepEqual(value.safety, { required: 1.5, governs: 'bending', meets: true });
   assert.deepEqual(value.reactions.map((r) => [r.x, r.kind, r.force]), [[0, 'pin', 500], [2000, 'pin', 500]]);
   assert.equal(value.closedForm.case, 'simple-point'); near(value.closedForm.values.M, 500); near(value.closedForm.values.delta, value.metrics.deflection);
   assert.deepEqual([value.at[0].x, value.at[0].V, value.at[0].M], [500, 500, 250]);

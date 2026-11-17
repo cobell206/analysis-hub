@@ -148,15 +148,26 @@ The Thermal page shows:
 ## Beam calculator
 
 The Beam page (`/beam`) solves a straight beam of constant section in bending and shows the free-body diagram with its
-reactions, the shear force, bending moment, deflection and bending stress along the beam on one x axis, the bending and
-shear stress through the section's depth at the crosshair, and the equations with the design's values in them.
+reactions, and the shear force, bending moment, deflection and bending stress along the beam on one x axis, each
+line's largest and smallest value marked where it is. Beside them are the factor of safety against yield, and the
+stress distribution: the section shaded by its bending stress with the bending and shear stress through its depth
+(at the largest moment and shear force, or at the crosshair). Under them is the hand calculation: what is given, in
+one consistent set of units, then a line for each quantity with its textbook formula, the formula with the beam's
+numbers in it, and the result, so the page can be checked on paper. Between the two is the optimization: every
+standard section solved under the beam's own loads, held to the design's two criteria (the required factor of
+safety and a deflection limit, the length over a number; `src/lib/beam/optimize.js`) and ranked by one of three
+objectives: mass; deflection for the mass (the sections that deflect less than every lighter one, since the least
+deflection alone is just the largest section); or outer bounds (depth × width). It shows the best few that pass and
+the nearest few that don't, each one click to use. It tries the whole catalog, so the best it names is the best
+there is; like the solver, it checks no buckling. The inputs are in
+Settings, which the page opens with when the window has room for it.
 
 | Aspect | Options |
 | --- | --- |
 | Supports | Simply supported, cantilever, fixed both ends, fixed and propped, overhanging (two supports anywhere). The solver takes any list of pins and fixed ends, so continuous beams work through MCP |
 | Loads | Any number of point loads, distributed loads (uniform or sloping, over any part) and moments; the beam's own weight on request |
 | Section | Rectangular bar, round bar, round tube, rectangular tube, I-beam, channel, T-section, each from its own sizes; or a standard rolled I-section by name: 56 sizes of the European IPE, HEA and HEB series (`src/lib/beam/sections.js`), root fillets included |
-| Material | Ten steels, stainless steels, aluminium alloys and a titanium alloy with typical E, yield and density, or custom values |
+| Material | Twenty-nine metals (structural, carbon and alloy steels, stainless steels, aluminium alloys, titanium, copper, brass, magnesium, ductile iron) with E, yield and density, or custom values. Yield is the specified minimum for the structural steel grades and a typical value for the rest |
 | Units | Metric (mm, N, kN/m, N·m, MPa) or US (in, lbf, lbf/ft, lbf·ft, ksi). The design is stored metric; US is how it is shown and typed (`src/lib/beam/units.js`) |
 
 **Method.** Euler–Bernoulli bending by the direct stiffness method (`src/engine/beam/index.js`). Nodes sit at the ends,
@@ -165,7 +176,9 @@ that the cubic beam element with consistent nodal loads gives the exact nodal de
 moment, slope and deflection between nodes are integrated from each element's left end in closed form. Nothing is
 approximated beyond the theory's own assumptions, and a solve takes well under a millisecond, so the page solves as it
 renders with no worker. The bending stress is M·c / I at the extreme fibre; the shear stress is V·Q / (I·b), read
-through the depth of the actual shape (`src/engine/beam/section.js`).
+through the depth of the actual shape (`src/engine/beam/section.js`). The safety factor is the smaller of the yield
+strength over the largest bending stress and the yield strength in shear (1/√3 of it, von Mises) over the largest
+shear stress; the design names the factor it must reach (1.5 unless set), and the page marks a beam under it.
 
 **Checks.** `test/beam.test.js` holds the solver to closed forms to rounding error (1 part in 10⁹): fourteen textbook
 cases (one point or uniform load on a simple, cantilever, fixed and propped beam: Roark, Table 8.1; AISC Manual,
@@ -177,7 +190,8 @@ shows the same closed forms as the equations of a textbook case (`src/lib/beam/c
 
 **What it leaves out.** Small deflections, plane sections and a linear elastic material are assumed. Shear deflection,
 buckling of any kind, stress concentrations and twisting are not modelled, and it is not a design-code check (no load
-factors, no code limits). A result flags the assumptions its design strains: bending stress over yield, a beam shorter
+factors, no code limits; the safety factor is against first yield only, not fatigue or fracture). A result flags the
+assumptions its design strains: bending or shear stress over yield, a beam shorter
 than ten depths, a deflection over 1/20 of the length. For open shapes it also says, once, that sideways buckling of
 the compression edge is unchecked.
 
@@ -503,7 +517,7 @@ Dockerfile, docker-compose.yml   The app's image and deployment
 
 ## Testing
 
-`npm test` runs fourteen files with `node:test`: 106 tests, none of which needs Docker. Run one file at a time
+`npm test` runs fourteen files with `node:test`: 108 tests, none of which needs Docker. Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 

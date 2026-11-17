@@ -16,12 +16,15 @@ import { useBeam } from './state/beam.js';
 import { restoreCfd } from './state/cfd.js';
 
 // The heat sink's solver, its link to the server and its last CFD check start the first time its page is shown
-// (the beam page's link to the server likewise, the first time it is)
+// (the beam page's link to the server likewise, the first time it is). The beam page is all inputs and their answer,
+// so it opens with Settings showing where the window has room for the drawer beside the page.
 const started = {};
 function start(page) {
   if (started[page]) return;
   started[page] = true;
-  if (page === 'thermal') { startSolver(); startLive(); restoreCfd(); } else startBeamLive(useBeam);
+  if (page === 'thermal') { startSolver(); startLive(); restoreCfd(); return; }
+  startBeamLive(useBeam);
+  if (window.matchMedia('(min-width: 1100px)').matches) useSettingsDrawer.getState().setOpen(true);
 }
 
 export default function Pages() {

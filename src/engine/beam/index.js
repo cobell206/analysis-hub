@@ -60,7 +60,8 @@ function loadsOf(d, A, rho) {
 //     where the shear or the moment jumps),
 //   reactions: [{ x, kind, F (N, up), M (N·m, counter-clockwise; fixed ends only) }],
 //   max: { M, V, v, sigma, tau } each { x, value } (the largest in size, with its sign),
-//   summary: { EI, mass (kg), load (N, the total downward), n (yield / largest bending stress), ratio (L / deflection),
+//   summary: { EI, mass (kg), load (N, the total downward), n (yield / largest bending stress), nShear (yield in shear,
+//     Sy/√3, / largest shear stress), safety (the smaller of the two), governs ('bending' | 'shear'), ratio (L / deflection),
 //     residual (what is left of the equilibrium at the right end, as a share of the load) }, flags (cautions about this
 //     design), unchecked (what the theory leaves out for this shape), section, material
 export function solveBeam(design) {
@@ -167,9 +168,12 @@ export function solveBeam(design) {
   const load = -points.reduce((s, p) => s + p.F, 0) - dist.reduce((s, q) => s + (q.q0 + q.q1) / 2 * (q.x1 - q.x0), 0);
   const size = Math.max(...Array.from(F, Math.abs), ...Array.from(react, Math.abs), 1e-300);
   const nYield = mat.Sy > 0 && sigma.value > 0 ? mat.Sy / sigma.value : Infinity;
+  // in shear the material yields at Sy/√3 (von Mises); the safety factor is the smaller of the two
+  const nShear = mat.Sy > 0 && tau.value > 0 ? mat.Sy / Math.sqrt(3) / tau.value : Infinity;
 
   const flags = [];
   if (nYield < 1) flags.push('The bending stress is over yield: the beam deforms permanently, and these numbers assume it doesn\'t.');
+  if (nShear < 1) flags.push('The shear stress is over yield in shear (0.58 of the yield strength).');
   if (L / sec.H < 10) flags.push('A short, deep beam (length under 10 depths): shear adds deflection that this leaves out.');
   if (Math.abs(mv.value) > L / 20) flags.push('The deflection is large (over 1/20 of the length): small-deflection theory reads it wrong.');
   // what this theory never checks for this shape (not a fault of the design: said once, not flagged)
@@ -184,7 +188,7 @@ export function solveBeam(design) {
     max: { M: mM, V: mV, v: mv, sigma, tau },
     summary: {
       EI, mass: (mat.rho || 0) * 1e-9 * sec.A * L, load, selfWeight: self * L,
-      n: nYield, ratio: mv.value ? L / Math.abs(mv.value) : Infinity,
+      n: nYield, nShear, safety: Math.min(nYield, nShear), governs: nShear < nYield ? 'shear' : 'bending', ratio: mv.value ? L / Math.abs(mv.value) : Infinity,
       residual: Math.max(Math.abs(Vend), Math.abs(Mend) / L) / size,
     },
     flags, unchecked, section: sec, material: mat,

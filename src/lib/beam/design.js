@@ -6,24 +6,44 @@ import { SHAPES, sectionErrors } from '../../engine/beam/section.js';
 export const SUPPORTS = [
   { value: 'simple', label: 'Simply supported', short: 'Simple' },
   { value: 'cantilever', label: 'Cantilever', short: 'Cantilever' },
-  { value: 'fixed', label: 'Fixed both ends', short: 'Fixed' },
-  { value: 'propped', label: 'Fixed and propped', short: 'Propped' },
+  { value: 'fixed', label: 'Fixed at both ends', short: 'Fixed' },
+  { value: 'propped', label: 'Propped cantilever', short: 'Propped' },
   { value: 'overhang', label: 'Overhanging', short: 'Overhang' },
 ];
 
-// Typical room-temperature values: Young's modulus E (GPa), yield strength Sy (MPa, the specified minimum where the
-// grade has one), density rho (kg/m³).
+// Room-temperature values: Young's modulus E (GPa), yield strength Sy (MPa), density rho (kg/m³). Sy is the specified
+// minimum for the structural steel grades (ASTM, EN) and a typical value for the rest, in the temper or condition
+// named: a part's own certificate or the governing code's value replaces it for design.
 export const MATERIALS = {
   a36: { label: 'Steel A36', E: 200, Sy: 250, rho: 7850 },
+  a572: { label: 'Steel A572 Gr 50', E: 200, Sy: 345, rho: 7850 },
   a992: { label: 'Steel A992', E: 200, Sy: 345, rho: 7850 },
+  a500rect: { label: 'Steel A500 Gr C, rectangular tube', E: 200, Sy: 345, rho: 7850 },
+  a500round: { label: 'Steel A500 Gr C, round tube', E: 200, Sy: 317, rho: 7850 },
   s235: { label: 'Steel S235', E: 210, Sy: 235, rho: 7850 },
+  s275: { label: 'Steel S275', E: 210, Sy: 275, rho: 7850 },
   s355: { label: 'Steel S355', E: 210, Sy: 355, rho: 7850 },
+  s460: { label: 'Steel S460', E: 210, Sy: 460, rho: 7850 },
+  st1018: { label: 'Steel 1018, cold drawn', E: 205, Sy: 370, rho: 7870 },
+  st1045: { label: 'Steel 1045, cold drawn', E: 205, Sy: 530, rho: 7850 },
+  st4140: { label: 'Steel 4140, normalized', E: 205, Sy: 655, rho: 7850 },
   ss304: { label: 'Stainless 304', E: 193, Sy: 215, rho: 8000 },
   ss316: { label: 'Stainless 316', E: 193, Sy: 205, rho: 8000 },
+  ss2205: { label: 'Stainless duplex 2205', E: 200, Sy: 450, rho: 7800 },
+  ss174: { label: 'Stainless 17-4 PH, H900', E: 197, Sy: 1170, rho: 7800 },
   al6061: { label: 'Aluminium 6061-T6', E: 68.9, Sy: 276, rho: 2700 },
   al6063: { label: 'Aluminium 6063-T5', E: 68.9, Sy: 145, rho: 2700 },
+  al6082: { label: 'Aluminium 6082-T6', E: 70, Sy: 260, rho: 2700 },
+  al5052: { label: 'Aluminium 5052-H32', E: 70.3, Sy: 193, rho: 2680 },
+  al5083: { label: 'Aluminium 5083-H116', E: 71, Sy: 228, rho: 2660 },
+  al2024: { label: 'Aluminium 2024-T3', E: 73.1, Sy: 345, rho: 2780 },
   al7075: { label: 'Aluminium 7075-T6', E: 71.7, Sy: 503, rho: 2810 },
+  ti2: { label: 'Titanium Grade 2', E: 103, Sy: 275, rho: 4510 },
   ti64: { label: 'Titanium Ti-6Al-4V', E: 113.8, Sy: 880, rho: 4430 },
+  cu110: { label: 'Copper C110, half hard', E: 115, Sy: 250, rho: 8940 },
+  brass360: { label: 'Brass C360, half hard', E: 97, Sy: 310, rho: 8500 },
+  mgaz31: { label: 'Magnesium AZ31B-H24', E: 45, Sy: 220, rho: 1770 },
+  di654512: { label: 'Ductile iron 65-45-12', E: 169, Sy: 310, rho: 7100 },
   custom: { label: 'Custom' },
 };
 
@@ -33,6 +53,13 @@ export const LOAD_KINDS = [
   { value: 'moment', label: 'Moment' },
 ];
 
+// the required safety factor of a design that names none
+export const SAFETY = 1.5;
+export const requiredSafety = (d) => d.safety ?? SAFETY;
+// and its deflection limit: the span over this number (0: no limit)
+export const DEFLECTION_LIMIT = 360;
+export const deflectionLimit = (d) => d.deflectionLimit ?? DEFLECTION_LIMIT;
+
 export const DEFAULT_DESIGN = {
   L: 2000,
   support: 'simple',
@@ -41,6 +68,10 @@ export const DEFAULT_DESIGN = {
   // every shape's sizes are kept, so switching shape and back loses nothing
   section: { shape: 'rect', b: 40, h: 80, d: 60, t: 4, tf: 8, tw: 5, r: 0 },
   material: 'a36',
+  // the safety factor the beam must have against yield
+  safety: SAFETY,
+  // the most it may deflect: its length over this (0: no limit)
+  deflectionLimit: DEFLECTION_LIMIT,
   custom: { E: 200, Sy: 250, rho: 7850 },
   selfWeight: false,
   loads: [{ id: 1, kind: 'point', x: 1000, P: 1000 }],
@@ -75,6 +106,8 @@ export function designErrors(d) {
   if (!SHAPES.some((s) => s.value === d.section?.shape)) e.push('Unknown section shape.'); else e.push(...sectionErrors(d.section));
   const m = materialOf(d);
   if (!m || !(m.E > 0)) e.push('The material needs a Young\'s modulus.');
+  if (d.safety !== undefined && !(d.safety >= 1 && d.safety <= 20)) e.push('The required safety factor must be 1–20.');
+  if (d.deflectionLimit !== undefined && !(d.deflectionLimit >= 0 && d.deflectionLimit <= 10000)) e.push('The deflection limit must be the length over 0 (none) to 10000.');
   const sup = supportsOf(d);
   if (!sup.length) e.push('The beam has no supports.');
   if (sup.some((s) => !(s.x >= 0 && s.x <= d.L))) e.push('A support is off the beam.');

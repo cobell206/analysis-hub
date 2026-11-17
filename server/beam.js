@@ -5,7 +5,7 @@
 import { solveBeam } from '../src/engine/beam/index.js';
 import { DIM_LABELS, SHAPES } from '../src/engine/beam/section.js';
 import { standardCase } from '../src/lib/beam/cases.js';
-import { DEFAULT_DESIGN, LOAD_KINDS, MATERIALS, SUPPORTS, designErrors } from '../src/lib/beam/design.js';
+import { DEFAULT_DESIGN, LOAD_KINDS, MATERIALS, SUPPORTS, designErrors, requiredSafety } from '../src/lib/beam/design.js';
 import { STANDARD_SECTIONS, standardName, standardSection } from '../src/lib/beam/sections.js';
 
 const bad = (message) => Object.assign(new Error(message), { expose: true });
@@ -17,6 +17,7 @@ export const BEAM_METRICS = [
   ['sigma', 'MPa', 'lower', 'Largest bending stress, at the extreme fibre (where.sigma: its x)'],
   ['n', '', 'higher', 'Yield strength over the largest bending stress; under 1 the beam yields'],
   ['tau', 'MPa', 'lower', 'Largest shear stress, at the neutral axis where the shear force is largest'],
+  ['safety', '', 'higher', 'The safety factor against yield: the smaller of n and the same in shear (yield/√3 over tau). The report\'s safety block says which governs and whether it meets the design\'s required factor (safety, default 1.5)'],
   ['deflection', 'mm', 'lower', 'Largest deflection, as a size (where.deflection: its x)'],
   ['ratio', '', 'higher', 'Length over the largest deflection (L/360 and the like)'],
   ['M', 'N·m', 'lower', 'Largest bending moment, as a size (signed in at/diagram: sagging positive)'],
@@ -93,7 +94,8 @@ function read(r, x) {
 function report(d, { at, diagram } = {}) {
   const r = solveBeam(d), m = r.max, s = r.summary, sec = r.section, c = standardCase(d, s.EI);
   const out = {
-    metrics: { sigma: r5(m.sigma.value), n: r5(s.n), tau: r5(m.tau.value), deflection: r5(Math.abs(m.v.value)), ratio: r5(s.ratio), M: r5(Math.abs(m.M.value) / 1000), V: r5(Math.abs(m.V.value)), load: r5(s.load), mass: r5(s.mass) },
+    metrics: { sigma: r5(m.sigma.value), n: r5(s.n), tau: r5(m.tau.value), safety: r5(s.safety), deflection: r5(Math.abs(m.v.value)), ratio: r5(s.ratio), M: r5(Math.abs(m.M.value) / 1000), V: r5(Math.abs(m.V.value)), load: r5(s.load), mass: r5(s.mass) },
+    safety: { required: requiredSafety(d), governs: s.governs, meets: s.safety >= requiredSafety(d) },
     where: { sigma: r5(m.sigma.x), deflection: r5(m.v.x), M: r5(m.M.x), V: r5(m.V.x) },
     reactions: r.reactions.map((q) => ({ x: r5(q.x), kind: q.kind, force: r5(q.F), ...(q.kind === 'fixed' ? { moment: r5(q.M) } : {}) })),
     section: { ...(standardName(d.section) ? { standard: standardName(d.section) } : {}), area: r5(sec.A), I: r5(sec.I), S: r5(sec.S), depth: r5(sec.H), centroid: r5(sec.yBar) },
@@ -135,7 +137,7 @@ export function beamHandlers(screen) {
         selfWeight: 'true adds the beam\'s own weight as a uniform load',
         loads: ['{ kind: "point", x, P }: P newtons at x', '{ kind: "dist", x0, x1, w0, w1 }: from w0 at x0 to w1 at x1, kN/m (equal for a uniform load, one zero for a triangle)', '{ kind: "moment", x, M }: M newton-metres at x'],
       },
-      paths: 'changes edit a design in order: { path, value } or { path, by }. Paths: L, support, a, b, material, selfWeight, section.shape, section.<size>, section.standard (a catalog name), custom.E, loads.<i>.<field> (i from 0), or loads with a whole list.',
+      paths: 'changes edit a design in order: { path, value } or { path, by }. Paths: L, support, a, b, material, safety (the required safety factor, 1–20), selfWeight, section.shape, section.<size>, section.standard (a catalog name), custom.E, loads.<i>.<field> (i from 0), or loads with a whole list.',
       default: DEFAULT_DESIGN,
       metrics: BEAM_METRICS.map(([id, unit, better, meaning]) => ({ id, unit, better, meaning })),
       solver: 'Euler–Bernoulli bending by the direct stiffness method, integrated in closed form between the loads: exact for these loads, to rounding (the tests hold it to the textbook formulas). A solve takes well under a millisecond.',

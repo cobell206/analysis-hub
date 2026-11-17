@@ -1,7 +1,9 @@
 // The two unit systems the beam page shows. The design and the solver stay in one set of units (mm, N, kN/m = N/mm,
 // N·m for a load's moment, N·mm for a result's, MPa, GPa, kg/m³, kg); a system only says how a quantity is written
 // and typed: [unit, how many of the stored unit make one of it]. The agents' tools (server/beam.js) are metric only.
-const LBF = 4.4482216152605, IN = 25.4, FT = 304.8, PSI = LBF / (IN * IN), LB = 0.45359237;
+// (the hand calculation, features/beam/BeamEquations, writes its numbers in lbf, in and psi)
+export const LBF = 4.4482216152605, IN = 25.4, PSI = LBF / (IN * IN);
+const FT = 304.8, LB = 0.45359237;
 
 export const SYSTEMS = {
   si: {
