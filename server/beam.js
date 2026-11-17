@@ -5,7 +5,8 @@
 import { solveBeam } from '../src/engine/beam/index.js';
 import { DIM_LABELS, SHAPES } from '../src/engine/beam/section.js';
 import { standardCase } from '../src/lib/beam/cases.js';
-import { DEFAULT_DESIGN, LOAD_KINDS, MATERIALS, SUPPORTS, designErrors, requiredSafety } from '../src/lib/beam/design.js';
+import { DEFAULT_DESIGN, LOAD_KINDS, MATERIALS, SUPPORTS, deflectionLimit, designErrors, requiredSafety } from '../src/lib/beam/design.js';
+import { rankSections, verdict } from '../src/lib/beam/optimize.js';
 import { STANDARD_SECTIONS, standardName, standardSection } from '../src/lib/beam/sections.js';
 
 const bad = (message) => Object.assign(new Error(message), { expose: true });
@@ -111,6 +112,12 @@ function report(d, { at, diagram } = {}) {
   return out;
 }
 
+// a ranked section as an agent reads it (lib/beam/optimize's rows, rounded)
+const sectionRow = (r) => ({
+  ...(r.name ? { name: r.name, series: r.series } : {}), mass: r5(r.mass), perMetre: r5(r.perMetre), safety: r5(r.safety), governs: r.governs,
+  ratio: r5(r.ratio), deflection: r5(r.deflection), ...(r.depth ? { depth: r.depth, width: r.width } : {}), fails: r.fails, used: r5(r.used),
+});
+
 // screen: the page link (server/screen.js), for the beam on the user's Beam page
 export function beamHandlers(screen) {
   const resolve = (spec = 'current') => {
@@ -132,7 +139,7 @@ export function beamHandlers(screen) {
         L: 'Length, mm',
         support: SUPPORTS.map((s) => `${s.value}: ${s.label}`).concat('custom: with supports, a list of { x, kind: "pin" | "fixed" } for any number of spans'),
         'a, b': 'The two supports of an overhanging beam, mm from the left end',
-        section: { shape: SHAPES.map((s) => ({ value: s.value, label: s.label, sizes: s.dims })), sizes: Object.fromEntries(Object.entries(DIM_LABELS).map(([k, v]) => [k, `${v}, mm`])), note: 'Bent about its horizontal axis. A T has its flange on top. An I-beam may have a root radius r (mm) between web and flange.', standard: `Or { standard: name } for a rolled section, sizes and root radius from the catalog: ${['IPE', 'HEA', 'HEB'].map((f) => `${f} ${STANDARD_SECTIONS.filter((s) => s.series === f).map((s) => s.name.split(' ')[1]).join(', ')}`).join('; ')}. sweep_beam can't step through names: evaluate each.` },
+        section: { shape: SHAPES.map((s) => ({ value: s.value, label: s.label, sizes: s.dims })), sizes: Object.fromEntries(Object.entries(DIM_LABELS).map(([k, v]) => [k, `${v}, mm`])), note: 'Bent about its horizontal axis. A T has its flange on top. An I-beam may have a root radius r (mm) between web and flange.', standard: `Or { standard: name } for a rolled section, sizes and root radius from the catalog: ${['IPE', 'HEA', 'HEB'].map((f) => `${f} ${STANDARD_SECTIONS.filter((s) => s.series === f).map((s) => s.name.split(' ')[1]).join(', ')}`).join('; ')}. sweep_beam can't step through names: optimize_beam ranks them all.` },
         material: Object.entries(MATERIALS).filter(([k]) => k !== 'custom').map(([value, m]) => ({ value, ...m })).concat({ value: 'custom', label: 'Custom: set custom.E (GPa), custom.Sy (MPa), custom.rho (kg/m³)' }),
         selfWeight: 'true adds the beam\'s own weight as a uniform load',
         loads: ['{ kind: "point", x, P }: P newtons at x', '{ kind: "dist", x0, x1, w0, w1 }: from w0 at x0 to w1 at x1, kN/m (equal for a uniform load, one zero for a triangle)', '{ kind: "moment", x, M }: M newton-metres at x'],
@@ -144,6 +151,18 @@ export function beamHandlers(screen) {
       accuracy: 'Exact within the theory. The theory assumes small deflections, plane sections and an elastic material, and leaves out shear deflection, buckling of any kind, stress concentrations and twisting. flags name the assumptions this design strains (over yield, a short deep beam, a large deflection); unchecked names what is never checked for its shape. It is not a design-code check: no load factors, no code limits.',
     }),
     evaluate: (a) => report(prepare(a), a),
+    // the best standard section: the Beam page's own ranking (lib/beam/optimize), the whole catalog tried
+    optimize: ({ design, changes, objective = 'mass', series, top = 10 }) => {
+      const d = prepare({ design, changes }), { passing, failing } = rankSections(d, { series, objective });
+      return {
+        objective, criteria: { safety: requiredSafety(d), deflectionLimit: deflectionLimit(d) || null },
+        current: { standard: standardName(d.section), ...sectionRow(verdict(d)) },
+        best: passing[0] ? sectionRow(passing[0]) : null,
+        passing: passing.slice(0, top).map(sectionRow), failing: failing.slice(0, top).map(sectionRow),
+        counts: { passing: passing.length, failing: failing.length },
+        unchecked: 'Only yielding and the deflection limit are checked: buckling of any kind (lateral-torsional buckling of the compression flange often governs a slender I-section) is not.',
+      };
+    },
     // one number setting over a range: the metrics at each value, or why that value can't be solved
     sweep: ({ design, changes, path, values, from, to, steps }) => {
       const base = prepare({ design, changes });

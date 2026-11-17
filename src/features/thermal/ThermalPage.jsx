@@ -13,10 +13,11 @@ import { OperatingPoint } from './OperatingPoint.jsx';
 import { AxialProfile } from './ProfileCharts.jsx';
 import { KeyNumbers } from './KeyNumbers.jsx';
 import { Sensitivity } from './Sensitivity.jsx';
+import { ThermalOptimize } from './ThermalOptimize.jsx';
 import { ThermalDock, TimeTile } from './Transient.jsx';
 import { cx } from '../../lib/format.js';
 
-export const SECTIONS = [['th-field', 'Results'], ['th-sensitivity', 'Sensitivity']];
+export const SECTIONS = [['th-field', 'Results'], ['th-sensitivity', 'Sensitivity'], ['th-optimization', 'Optimization']];
 
 // The section links, in the navbar: the one way to move around the page.
 export function ThermalNav() {
@@ -80,6 +81,9 @@ export function ThermalPage() {
         {r && <>
           <Results result={r} design={design} busy={ok && !solve.steady} running={ok && solve.status === 'solving'} />
           <Sensitivity solve={solve} design={design} />
+          <Section id="th-optimization" title="Optimization">
+            <ThermalOptimize design={design} result={r} />
+          </Section>
         </>}
       </main>
       <ThermalDock result={r} />

@@ -144,6 +144,15 @@ The Thermal page shows:
   selected row's setting from half to double its value (the same four on one axis) shows where the gains fade and the
   costs climb. Then each other fin type at its default sizes, as the change from this design; clicking one switches
   the design to it, with a button back.
+- **Optimization**: the best design under limits, from the optimizer the MCP tools run (`optimize_design`), over the
+  page's solver, no CFD: a goal (the coolest, the lightest, the least pressure drop), the settings it may change
+  (the fins' and base's sizes to start with, each from half to double its value) and limits on the other two (to
+  start with: the source under its limit, and no more pressure drop or mass than now). It searches on the coarse grid
+  and solves the winner again on the normal one, 10–30 s on the default sink; the page asks over `/api/optimize`, in
+  the same queue as an agent's runs (`src/lib/thermal/optimize.js`, `src/features/thermal/ThermalOptimize.jsx`). The
+  answer is shown as the other pages' optimizations are: the best, the designs the search found within the solver's
+  expected error of it (as good: choose on what can be made), and this design, each one click to use, with what the
+  run says about its limits and its gain.
 - Saved designs (Settings, Designs). From agents: proposed designs, which the user loads or dismisses, and notes
   pointing at part of the page, which the page scrolls to and sets up when the user clicks Show me.
 
@@ -207,8 +216,16 @@ joint to scale (a bolted joint in section with its pressure cone, grip and engag
 pin and face on, with its shear planes, the section beside the hole and the tear-out planes), and beside it the factor
 of the check that governs and the joint's key numbers. Under them every way the joint can fail is a row: its demand,
 its capacity, the factor between them and the factor it needs. A bolted joint also shows where the tightening torque
-goes and the bolt's and the clamp's force against the axial load. Last is the hand calculation: what is given, then
-each formula, the formula with the joint's numbers in it, and the result.
+goes and the bolt's and the clamp's force against the axial load. Then the optimization: every single change a
+designer can make to the joint (the next thread size up or down, the other pitch, the next grade, a bolt more or
+fewer, the preload aimed at, a more exact way of tightening, lubricated threads, the length, the thread run to the
+head, a washer; for a pin its diameter and its parts' sizes), each made alone and solved again
+(`src/lib/joint/optimize.js`). A fastener has no one catalog to rank: what helps depends on the check that governs,
+and a change that lifts one check can sink another, so each row gives the factor on the loads, the check that governs
+and the factor at preload (the checks the bolt's own preload drives), one click to use. A change the joint can't be
+solved with, or that moves neither factor, is left out. It is shown by the same ranking component as the Beam page's
+lightest section (`src/components/calc/Ranking.jsx`). Last is the hand
+calculation: what is given, then each formula, the formula with the joint's numbers in it, and the result.
 
 | Aspect | Options |
 | --- | --- |
@@ -457,7 +474,7 @@ The optimizer reports a gain smaller than the expected error as a tie and says w
 
 ## MCP interface
 
-Twenty-three tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
+Twenty-four tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
 syntax, so a client needs no other documentation; `describe_beam` and `describe_joint` do the same for the beam and
 fastener calculators.
 
@@ -470,7 +487,7 @@ fastener calculators.
 | The user's designs | `list_designs`, `current_design`, `propose_design`, `check_proposal` | Read the saved designs and the design on screen; propose a design to the user |
 | The user's page | `show_user` | Point the user at part of their page with a note. The page goes there when they click Show me |
 | CFD | `run_cfd_check`, `check_cfd` | Queue a Tier 2 check and read its comparison |
-| Beam | `describe_beam`, `evaluate_beam`, `sweep_beam` | The [beam calculator](#beam-calculator), metric units only. A beam is `"current"` (the Beam page's, kept in memory since the server started), `"default"` or an object. `evaluate_beam` returns reactions, the largest moment, shear, deflection and stresses with their positions, the safety factor on yield, the textbook closed form when there is one, and values at up to 32 positions or along a diagram. `sweep_beam` solves one number setting at up to 101 values |
+| Beam | `describe_beam`, `evaluate_beam`, `sweep_beam`, `optimize_beam` | The [beam calculator](#beam-calculator), metric units only. A beam is `"current"` (the Beam page's, kept in memory since the server started), `"default"` or an object. `evaluate_beam` returns reactions, the largest moment, shear, deflection and stresses with their positions, the safety factor on yield, the textbook closed form when there is one, and values at up to 32 positions or along a diagram. `sweep_beam` solves one number setting at up to 101 values. `optimize_beam` ranks every standard section by mass, deflection for the mass or outer bounds against the beam's criteria: the Beam page's own optimization (`src/lib/optimize/rank.js`) |
 | Fasteners | `describe_joint`, `evaluate_joint`, `sweep_joint` | The [fastener calculator](#fastener-calculator), metric units only. A joint is `"current"` (the Fasteners page's, kept in memory since the server started), `"default"` or an object with `kind` `"bolt"` or `"pin"`. `evaluate_joint` returns every check with its demand, capacity, factor and the factor it needs, the check that governs and whether all pass; for a bolted joint also the preload and its range, the torque and its split, the stiffnesses, in a tapped hole the engagement the screw needs and, with a bolt pattern, each bolt's tension and shear. `sweep_joint` solves one setting at up to 101 values, numbers or names, so it steps through thread sizes, grades and materials |
 
 The search method, its budgets and its checks against brute force are in
@@ -594,7 +611,7 @@ Dockerfile, docker-compose.yml   The app's image and deployment
 
 ## Testing
 
-`npm test` runs sixteen files with `node:test`: 135 tests, none of which needs Docker. Run one file at a time
+`npm test` runs sixteen files with `node:test`: 139 tests, none of which needs Docker. Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 
@@ -680,7 +697,8 @@ Beam calculator:
   European channels or hollow sections. Other shapes are typed from their sizes, without fillets or corner radii.
 - No timber or other materials whose strength is a code design value.
 - A beam cannot be saved by name, and the page's beam is not kept across a server restart for agents (the page sends
-  it again when it opens). The optimizer does not take beams.
+  it again when it opens). `optimize_design` does not take beams; `optimize_beam` ranks the standard sections only,
+  not a section's own sizes.
 
 Fastener calculator:
 

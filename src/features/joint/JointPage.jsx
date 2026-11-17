@@ -19,9 +19,10 @@ import { BoltDrawing } from './BoltDrawing.jsx';
 import { PinDrawing } from './PinDrawing.jsx';
 import { PatternDrawing } from './PatternDrawing.jsx';
 import { JointEquations } from './JointEquations.jsx';
+import { JointOptimize } from './JointOptimize.jsx';
 import { num, useUnits } from './format.js';
 
-export const SECTIONS = [['joint-results', 'Results'], ['joint-checks', 'Checks'], ['joint-equations', 'Equations']];
+export const SECTIONS = [['joint-results', 'Results'], ['joint-checks', 'Checks'], ['joint-optimization', 'Optimization'], ['joint-equations', 'Equations']];
 
 // The section links, in the navbar: the one way to move around the page.
 export function JointNav() {
@@ -185,6 +186,9 @@ function JointContent({ design, result: r }) {
         <Checks result={r} span={bolt ? 7 : 12} />
         {bolt && <LoadChart result={r} />}
       </Bento>
+    </Section>
+    <Section id="joint-optimization" title="Optimization">
+      <JointOptimize design={design} result={r} />
     </Section>
     <Section id="joint-equations" title="Equations">
       <JointEquations design={design} result={r} />

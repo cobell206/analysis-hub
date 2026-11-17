@@ -5,10 +5,14 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import express from 'express';
 import { mcpServer } from '../server/mcp.js';
+import { pose } from '../server/optimize.js';
+import { optimizeRouter, studyHandlers } from '../server/study.js';
 import { createScreen } from '../server/screen.js';
 import { lane } from '../server/pool.js';
 import { applyChanges, checkDesign, completeDesign } from '../src/lib/thermal/settings.js';
+import { GOALS, candidates, defaultLimits, problem, rangeOf } from '../src/lib/thermal/optimize.js';
 
 const [a, b] = InMemoryTransport.createLinkedPair();
 const client = new Client({ name: 'test', version: '1' });
@@ -254,4 +258,44 @@ test('pareto_front with three objectives: resistance, pressure drop and mass, ev
   assert.equal(v.evaluations.solves, 36); assert.ok(v.evaluations.searches >= 4 && v.evaluations.searches + v.evaluations.cellsSkipped === 12);
   assert.match(v.notes.at(-1), /a sample of \d+ points.*beaten by no other/);
   assert.match((await call('pareto_front', { design: 'default', variables: NT, objective: { minimize: 'Rth' }, against: [{ minimize: 'dp' }] })).error, /Invalid|list of two|too_small/i);
+});
+
+test('the Heat sink page\'s optimization: its problem is optimize_design\'s, run by the same optimizer over HTTP', async () => {
+  const d = completeDesign(), now = { Tpeak: 47.4, dp: 17.2, mass: 388.4 };
+  // the sizes ticked to start with; the interface left out (lower is always better); half to double, whole fins
+  assert.deepEqual(candidates(d).filter((c) => c.sized).map((c) => c.path), ['fin.H', 'fin.N', 'fin.t', 'base.t']);
+  assert.ok(!candidates(d).some((c) => c.path === 'tim'));
+  assert.deepEqual(rangeOf(d, 'fin.N'), { min: d.fin.N / 2, max: d.fin.N * 2 }); assert.deepEqual(rangeOf(d, 'fin.t'), { min: d.fin.t / 2, max: d.fin.t * 2 });
+  // the limits: the source's own, and no more pressure drop or mass than now (rounded up); not the goal's own
+  assert.deepEqual(defaultLimits('Tpeak', d, now), { Tpeak: null, dp: 17.6, mass: 389 });
+  assert.deepEqual(defaultLimits('mass', d, now), { Tpeak: d.limit, dp: 17.6, mass: null });
+  assert.equal(problem(d, { goal: 'Tpeak', paths: ['fin.N'], limits: {}, robust: true }).robust, true);
+  // every goal, on plates and on pins, is a problem the optimizer takes as it stands
+  const pins = applyChanges(d, [{ path: 'fin.type', value: 'pin-inline' }]);
+  for (const design of [d, pins]) for (const goal of Object.keys(GOALS)) {
+    const paths = candidates(design).filter((c) => c.sized).map((c) => c.path), a = problem(design, { goal, paths, limits: defaultLimits(goal, design, now) });
+    assert.doesNotThrow(() => pose(design, a), `${design.fin.type} ${goal}`);
+    assert.ok(!a.constraints.some((c) => c.quantity === goal));
+  }
+  assert.throws(() => problem(d, { goal: 'Tpeak', paths: [], limits: {} }), /at least one setting/);
+
+  // the route: an id at once, then the job as check_optimization reads it, a mistake refused with why
+  const app = express().use('/api/optimize', optimizeRouter(studyHandlers(createScreen())));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const url = `http://127.0.0.1:${server.address().port}/api/optimize`;
+  try {
+    const ask = { ...problem(d, { goal: 'Tpeak', paths: ['fin.N', 'fin.t'], limits: defaultLimits('Tpeak', d, now) }), budget: 24, confirm: 'none' };
+    let j = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ask) })).json();
+    assert.match(j.id, /^[0-9a-f]{8}$/); assert.ok(['queued', 'running'].includes(j.status));
+    while (j.status === 'queued' || j.status === 'running') j = await (await fetch(`${url}/${j.id}?wait=10`)).json();
+    assert.equal(j.status, 'done'); assert.equal(j.problem.objective, 'minimize Tpeak'); assert.deepEqual(j.problem.limits, ['dp ≤ 17.6', 'mass ≤ 389']);
+    assert.ok(j.best.meetsLimits && j.best.metrics.dp <= 17.6 && j.best.metrics.mass <= 389);
+    assert.equal(j.start.meetsLimits, true, 'the design as it stands meets the limits it starts with');
+    assert.ok(j.best.values['fin.N'] >= 10 && j.best.values['fin.N'] <= 40 && j.best.values['fin.t'] >= 0.6 && j.best.values['fin.t'] <= 2.4);
+    assert.ok(j.evaluations.solves <= 24);
+    const bad = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...ask, variables: [{ path: 'fin.nope', min: 1, max: 2 }] }) });
+    assert.equal(bad.status, 400); assert.match((await bad.json()).error, /No setting fin\.nope/);
+    assert.equal((await fetch(`${url}/nothing`)).status, 400);
+  } finally { server.close(); }
 });

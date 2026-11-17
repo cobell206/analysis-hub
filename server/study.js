@@ -5,6 +5,7 @@ import { FIN_TYPES, FIN_DEFAULTS, FLUIDS, MATERIALS, LOADS } from '../src/lib/th
 import { CHOICES, NUMBERS, SOURCE_NUMBERS, applyChanges, checkDesign, completeDesign } from '../src/lib/thermal/settings.js';
 import { METRICS, RUN_METRICS } from './report.js';
 import { poolSize, run } from './pool.js';
+import express from 'express';
 import { OPTIMIZE, createOptimizer, quantity } from './optimize.js';
 import { STEP, rangePlan, readTweaks, tweakPlan, tweakable } from '../src/lib/thermal/sensitivity.js';
 
@@ -224,4 +225,23 @@ export function studyHandlers(screen, cfd) {
       return { id: p.id, name: p.name, status: p.status, answeredAt: p.answeredAt || null };
     },
   };
+}
+
+// The Heat sink page's optimization (features/thermal/ThermalOptimize): the same optimizer and queue as the MCP tools'
+// optimize_design, over HTTP. POST / starts one (optimize_design's arguments, design a design object) and answers at
+// once with its id; GET /:id?wait=s waits up to s seconds (at most 10) for it to finish; POST /:id/cancel stops it,
+// keeping the best so far. A mistake in the problem is a 400 with what is wrong.
+export function optimizeRouter(h) {
+  const r = express.Router();
+  r.use(express.json({ limit: '1mb' }));
+  const answer = (fn) => async (req, res) => {
+    try { res.json(await fn(req)); } catch (e) {
+      if (!e.expose) console.error(e);
+      res.status(e.expose ? 400 : 500).json({ error: e.expose ? e.message : `Server error: ${e.message}` });
+    }
+  };
+  r.post('/', answer((req) => h.optimize({ ...req.body, wait: 0 })));
+  r.get('/:id', answer((req) => h.optimizationStatus({ id: req.params.id, wait: Math.max(0, Math.min(10, Number(req.query.wait) || 0)) })));
+  r.post('/:id/cancel', answer((req) => h.cancelOptimization({ id: req.params.id })));
+  return r;
 }

@@ -18,6 +18,7 @@
 @import "./components/figure.css";
 @import "./components/heat-legend.css";
 @import "./components/calc.css";
+@import "./components/ranking.css";
 
 @import "./pages/settings-drawer.css";
 @import "./pages/agent.css";
