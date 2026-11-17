@@ -10,6 +10,7 @@ import { patternBolts, patternLoads } from '../src/engine/joint/pattern.js';
 import { DEFAULT_DESIGN, designErrors } from '../src/lib/joint/design.js';
 import { GRADES, gradeOf } from '../src/lib/joint/grades.js';
 import { MATERIALS } from '../src/lib/joint/materials.js';
+import { PRELOAD_DRIVEN, changed, designChanges, verdict } from '../src/lib/joint/optimize.js';
 import { SPRING_PINS } from '../src/lib/joint/pins.js';
 import { THREADS, stripAreas, threadGeometry, threadLength, threadLimits, threadNamed, threadOf } from '../src/lib/joint/threads.js';
 
@@ -269,4 +270,61 @@ test('a bolt pattern in the joint: the worst bolt\'s loads are the checks\' load
   const even = solveJoint(design({ count: 4, load: { axial: 0, shear: 16000 }, thread: 'M16', length: 50 }));
   close(even.load.shear, 4000); assert.equal(even.pattern, null);
   assert.match(designErrors(design({ pattern: { ...pattern, nx: 0 } })).join(' '), /grid of bolts/);
+});
+
+test('design changes: each single change to the joint, solved again', () => {
+  // the default bolted joint: every row is the solver's own answer for the design with that one value changed
+  const d = design(), base = solveJoint(d), { now, passing, failing } = designChanges(d), rows = [...passing, ...failing];
+  assert.deepEqual(now, verdict(base)); assert.deepEqual(now.fails, []);
+  const loads = (r) => Math.min(...r.checks.filter((c) => !PRELOAD_DRIVEN.includes(c.id)).map((c) => c.n));
+  const preload = (r) => Math.min(...r.checks.filter((c) => PRELOAD_DRIVEN.includes(c.id)).map((c) => c.n));
+  close(now.n, loads(base)); close(now.preload, preload(base)); assert.equal(now.governs, 'Slip'); assert.equal(now.required, 1.5);
+  for (const row of rows) {
+    const r = solveJoint(changed(d, row.path, row.value));
+    close(row.n, loads(r)); close(row.preload, preload(r)); close(row.margin, r.governing.margin);
+    assert.equal(row.fails.length === 0, r.ok, row.path); assert.equal(row.fails.includes('load'), loads(r) < 1.5); assert.equal(row.fails.includes('preload'), preload(r) < 1);
+    // a change that moves neither factor is left out
+    assert.ok(Math.abs(row.n - now.n) > 0.02 * now.n || Math.abs(row.preload - now.preload) > 0.02 * now.preload, row.path);
+  }
+  assert.deepEqual(changed(d, 'bolt.tighten.percent', 75).bolt.tighten.percent, 75); assert.equal(d.bolt.tighten.percent, 65);
+  // the most factor on the loads first; of those that fall short, the nearest first
+  for (let i = 1; i < passing.length; i++) assert.ok(passing[i].n <= passing[i - 1].n);
+  for (let i = 1; i < failing.length; i++) assert.ok(failing[i].margin <= failing[i - 1].margin);
+  const row = (lever, value) => rows.find((r) => r.lever === lever && r.value === value);
+  // one step each way of each lever
+  for (const [lever, value] of [['size', 'M12'], ['size', 'M8'], ['pitch', 'M10×1.25'], ['grade', '10.9'], ['grade', '5.8'], ['count', 2], ['preload', 75], ['preload', 55], ['method', 15], ['finish', 0.18], ['threaded', true], ['washer', 20]]) assert.ok(row(lever, value), `${lever} ${value}`);
+  // a bolt 5 mm longer or shorter clamps the same members with the same force: no row
+  assert.ok(!rows.some((r) => r.lever === 'length'));
+  // M8 slips; a second bolt halves each one's load; fine pitch holds a little more (its stress area is 6 % more)
+  assert.deepEqual(row('size', 'M8').fails, ['load']); assert.equal(row('size', 'M8').governs, 'Slip');
+  assert.ok(passing.includes(row('count', 2)) && row('count', 2).n > 2 * now.n);
+  assert.ok(row('pitch', 'M10×1.25').n > now.n && row('pitch', 'M10×1.25').n < 1.15 * now.n);
+  // a stronger class is tightened harder: it holds the loads better and crushes the seat under the head
+  const strong = row('grade', '10.9');
+  assert.ok(strong.n > now.n); assert.deepEqual(strong.fails, ['preload']); assert.equal(strong.governs, 'Bearing under the head and nut');
+  // a washer spreads it
+  assert.ok(row('washer', 20).preload > now.preload);
+
+  // a tapped hole too shallow: only the longer screw clears the threads' stripping
+  const t = design({ fastening: 'tapped', members: [d.bolt.members[0]], length: 18, load: { axial: 12000, shear: 0 } }), tapped = designChanges(t);
+  assert.equal(tapped.now.governs, 'Thread stripping');
+  const longer = [...tapped.passing, ...tapped.failing].find((r) => r.lever === 'length' && r.value === 20);
+  assert.ok(longer && longer.margin > tapped.now.margin);
+  assert.ok([...tapped.passing, ...tapped.failing].filter((r) => r.lever === 'grade' && r.value === '10.9').every((r) => r.margin < tapped.now.margin));
+  // the bolts of a pattern are counted by its layout, a custom thread has no next size, torque is stepped by a tenth
+  assert.ok(!designChanges(design({ pattern: { ...d.bolt.pattern, on: true } })).passing.some((r) => r.lever === 'count'));
+  const custom = designChanges(design({ thread: 'custom' }));
+  assert.ok(![...custom.passing, ...custom.failing].some((r) => r.lever === 'size' || r.lever === 'pitch'));
+  const byTorque = designChanges(design({ tighten: { ...d.bolt.tighten, by: 'torque', torque: 50 } }));
+  assert.deepEqual([...byTorque.passing, ...byTorque.failing].filter((r) => r.lever === 'preload').map((r) => r.value).sort(), [45, 55]);
+
+  // pins: the next standard diameters and each part's sizes; every check is on the load
+  const p = pinned(), pins = designChanges(p), all = [...pins.passing, ...pins.failing];
+  assert.equal(pins.now.preload, null);
+  for (const r of all) { const s = solveJoint(changed(p, r.path, r.value)); close(r.n, s.governing.n); assert.equal(r.fails.length === 0, s.ok); assert.equal(r.governs, s.governing.label); }
+  assert.deepEqual(all.filter((r) => r.lever === 'size').map((r) => r.value).sort((a, b) => a - b), [8, 12]);
+  // the pin's bending governs, which the parts' thicknesses set and their widths and end distances don't
+  assert.ok(all.some((r) => r.lever === 't' && r.part === 'inner' && r.value === 15) && !all.some((r) => r.lever === 'e' || r.lever === 'w'));
+  const spring = designChanges(pinned({ kind: 'spring', d: 10 }));
+  assert.ok([...spring.passing, ...spring.failing].filter((r) => r.lever === 'size').every((r) => SPRING_PINS.some((x) => x.d === r.value)));
 });

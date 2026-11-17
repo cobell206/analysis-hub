@@ -13,6 +13,7 @@ import { openStore } from './server/db.js';
 import { designsRouter } from './server/designs.js';
 import { createScreen } from './server/screen.js';
 import { mcpRouter } from './server/mcp.js';
+import { optimizeRouter, studyHandlers } from './server/study.js';
 import { createCfdJobs } from './server/cfd/jobs.js';
 import { localOnly } from './server/local.js';
 
@@ -36,7 +37,10 @@ app.use('/api', ...localOnly());
 app.use('/api/designs', designsRouter(store));
 app.use('/api', screen.router);
 app.use('/api/cfd', cfd.router);
-app.use('/mcp', mcpRouter(screen, cfd));
+// the heat sink tools, one set for agents (MCP) and the page (its optimization): one optimizer, one queue
+const study = studyHandlers(screen, cfd);
+app.use('/api/optimize', optimizeRouter(study));
+app.use('/mcp', mcpRouter(screen, cfd, study));
 
 if (isProd) {
   const dist = path.join(root, 'dist');

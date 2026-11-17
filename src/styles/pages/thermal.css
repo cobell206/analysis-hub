@@ -173,3 +173,20 @@ p.sensitivity__none { margin: 0; padding: var(--tile-pad); }
 .air-split th:first-child { text-align: left; color: var(--ink); }
 .air-split thead th { color: var(--muted); border-bottom: 1px solid var(--rule); }
 .air-split td { color: var(--ink); font-weight: 600; }
+
+/* ---- the optimization (ThermalOptimize, in the ranking tile): what may change as chips, the limits, the run; then
+   what the run found ---- */
+.opt-setup { display: flex; flex-direction: column; gap: var(--space-6); }
+.opt-setup__row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.opt-setup__label { padding-top: var(--space-2); font-size: var(--fs-small); font-weight: 600; color: var(--ink-2); }
+.opt-chips { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.opt-chip { height: var(--ctl-h-sm); padding: 0 var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-pill); background: transparent; font: 500 var(--fs-small) var(--body); color: var(--ink-2); cursor: pointer; }
+.opt-chip:hover { background: var(--glass-fill); color: var(--ink); }
+.opt-chip[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--ink); }
+.opt-chip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.opt-limits { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-10); }
+.opt-limit { display: flex; align-items: center; gap: var(--space-5); min-height: var(--ctl-h-sm); }
+.opt-setup__run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); }
+.opt-progress { display: inline-flex; align-items: center; gap: var(--space-3); font-size: var(--fs-small); color: var(--ink-2); }
+.opt-outcome { display: flex; flex-direction: column; gap: var(--space-3); font-size: var(--fs-ui); }
+.opt-outcome p { margin: 0; color: var(--ink); }

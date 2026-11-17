@@ -11,7 +11,9 @@
 //               two the same)
 // What it does not check is what the solver does not: buckling of any kind. Lateral-torsional buckling of the
 // compression flange often governs a slender I-section, so the lightest here can be one a design code would refuse.
+// The ranking is the one every catalog optimization shares (lib/optimize/rank); optimize_beam (server/beam.js) is this.
 import { solveBeam } from '../../engine/beam/index.js';
+import { rank } from '../optimize/rank.js';
 import { deflectionLimit, requiredSafety } from './design.js';
 import { STANDARD_SECTIONS } from './sections.js';
 
@@ -38,10 +40,10 @@ export const withSection = (d, s) => ({ ...d, section: { ...d.section, shape: s.
 //            mm²), ...verdict }); for deflection, only those no lighter section is stiffer than
 //   failing: the rest, the nearest to passing first
 export function rankSections(design, { series, objective = 'mass' } = {}) {
-  const rows = STANDARD_SECTIONS.filter((s) => !series?.length || series.includes(s.series))
-    .map((s) => ({ name: s.name, series: s.series, depth: s.h, width: s.b, size: s.h * s.b, ...verdict(withSection(design, s)) }));
-  let passing = rows.filter((r) => !r.fails.length).sort((a, b) => a.mass - b.mass);
-  if (objective === 'deflection') { let least = Infinity; passing = passing.filter((r) => (r.deflection < least ? ((least = r.deflection), true) : false)); }
-  if (objective === 'size') passing.sort((a, b) => a.size - b.size || a.mass - b.mass);
-  return { passing, failing: rows.filter((r) => r.fails.length).sort((a, b) => a.used - b.used) };
+  const { passing, failing } = rank(STANDARD_SECTIONS.filter((s) => !series?.length || series.includes(s.series)),
+    (s) => ({ name: s.name, series: s.series, depth: s.h, width: s.b, size: s.h * s.b, ...verdict(withSection(design, s)) }),
+    { cost: objective === 'size' ? (r) => [r.size, r.mass] : (r) => r.mass });
+  if (objective !== 'deflection') return { passing, failing };
+  let least = Infinity;
+  return { passing: passing.filter((r) => (r.deflection < least ? ((least = r.deflection), true) : false)), failing };
 }

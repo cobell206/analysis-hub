@@ -6,6 +6,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { mcpServer } from '../server/mcp.js';
 import { createScreen } from '../server/screen.js';
 import { applyBeamChanges, completeBeam } from '../server/beam.js';
+import { rankSections } from '../src/lib/beam/optimize.js';
 
 const screen = createScreen();
 const [a, b] = InMemoryTransport.createLinkedPair();
@@ -92,4 +93,24 @@ test('a standard section by name', async () => {
   assert.equal(bigger.value.section.standard, 'HEB 200'); assert.ok(bigger.value.metrics.sigma < value.metrics.sigma / 2);
   assert.match((await call('evaluate_beam', { design: { section: { standard: 'W8x10' } } })).error, /No standard section named "W8x10"/);
   assert.match(JSON.stringify((await call('describe_beam')).value.fields.section.standard), /IPE 80, 100/);
+});
+
+test('optimize_beam: the Beam page\'s own ranking of the catalog', async () => {
+  // 30 kN at the middle of 4 m, S235, needing 1.5 and L/360: IPE 200 is the lightest that meets both (test/beam.test.js)
+  const design = { L: 4000, material: 's235', loads: [{ kind: 'point', x: 2000, P: 30000 }] };
+  const { value, error } = await call('optimize_beam', { design, top: 3 });
+  assert.equal(error, null);
+  const page = rankSections(completeBeam(design));
+  assert.equal(value.best.name, 'IPE 200'); assert.deepEqual(value.passing.map((r) => r.name), page.passing.slice(0, 3).map((r) => r.name));
+  assert.deepEqual(value.failing.map((r) => r.name), page.failing.slice(0, 3).map((r) => r.name));
+  assert.deepEqual(value.counts, { passing: page.passing.length, failing: page.failing.length });
+  assert.deepEqual(value.criteria, { safety: 1.5, deflectionLimit: 360 });
+  assert.ok(value.failing.every((r) => r.used > 1 && r.fails.length)); assert.equal(value.current.standard, null);
+  // its best goes straight into evaluate_beam, and meets the criteria there
+  const best = await call('evaluate_beam', { design, changes: [{ path: 'section.standard', value: value.best.name }] });
+  assert.ok(best.value.safety.meets && best.value.metrics.ratio >= 360);
+  // by outer bounds, one series
+  const heb = await call('optimize_beam', { design, objective: 'size', series: ['HEB'] });
+  assert.ok(heb.value.passing.every((r) => r.series === 'HEB')); assert.ok(heb.value.passing.every((r, i, a) => !i || r.depth * r.width >= a[i - 1].depth * a[i - 1].width));
+  assert.match((await call('optimize_beam', { design, objective: 'cost' })).error ?? '', /objective|Invalid/);
 });

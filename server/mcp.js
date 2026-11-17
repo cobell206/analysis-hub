@@ -1,6 +1,6 @@
 // /mcp: the heat sink design tools for agents (Claude Code, any MCP client) over MCP's Streamable HTTP transport, as
 // in the suspension project. Thin wrappers on server/study.js, so an agent gets the page's own solver and numbers;
-// also the beam calculator's three (server/beam.js) and the joint calculator's three (server/joint.js).
+// also the beam calculator's four (server/beam.js) and the joint calculator's three (server/joint.js).
 // Stateless: each POST is one JSON-RPC exchange with a fresh server. Every tool reads, except propose_design, which
 // puts a design in front of the user to load or dismiss (only their click changes their design), and show_user, which
 // points them at a part of their page (it goes there when they click). Long work is a job
@@ -12,6 +12,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { studyHandlers } from './study.js';
 import { beamHandlers } from './beam.js';
+import { OBJECTIVES, SERIES } from '../src/lib/beam/optimize.js';
 import { jointHandlers } from './joint.js';
 import { localOnly } from './local.js';
 
@@ -30,7 +31,7 @@ How to work:
 - Report an optimum as the result says: a gain inside the expected error is a tie (improvement.tie), the designs in ties are as good as the winner, a limit with holdsWithExpectedError false is met only at the solver's own value, and "converged" means no adjoining design is better, not a proven global best. best.changes with the same design goes to evaluate_design or propose_design.
 - run_cfd_check sends a design to OpenFOAM (plate or strip fins, ducted or open; pins ducted; a ducted channel seconds to a minute, an open sink in its duct one to five minutes) and compares it with the solver; check_cfd reads it. Use it to confirm a finalist, not to search.
 - To show the user a design, propose_design: their page shows it with your name and note, and they load or dismiss it; check_proposal says which. Tell them in the chat what it changes and what it gains, with numbers.
-- Beams are a separate, exact calculator (the user's Beam page): describe_beam for its fields and units (metric only), evaluate_beam for one beam (reactions, largest moment, shear, deflection, bending and shear stress, the safety factor on yield; at: positions to read; diagram: points along it) and sweep_beam for one size over a range (to find the depth that meets a deflection limit, say). A beam is "current" (the user's Beam page), "default" or a beam object; none of the heat sink tools apply to it. Read flags and unchecked before calling a beam safe: it is bending theory, not a design-code check.
+- Beams are a separate, exact calculator (the user's Beam page): describe_beam for its fields and units (metric only), evaluate_beam for one beam (reactions, largest moment, shear, deflection, bending and shear stress, the safety factor on yield; at: positions to read; diagram: points along it), sweep_beam for one size over a range (to find the depth that meets a deflection limit, say), and optimize_beam for the lightest (or stiffest for its mass, or most compact) rolled section that meets the beam's criteria: the Beam page's own ranking. A beam is "current" (the user's Beam page), "default" or a beam object; none of the heat sink tools apply to it. Read flags and unchecked before calling a beam safe: it is bending theory, not a design-code check.
 - Bolted and pinned joints are a third calculator (the user's Fasteners page): describe_joint for the fields, thread sizes, bolt grades, materials and checks, evaluate_joint for one joint, sweep_joint for one setting over numbers or names (bolt.thread over sizes to pick a bolt, pin.d to pick a pin). A joint is "current" (the user's Fasteners page), "default" or a joint object with kind "bolt" or "pin". Every failure mode comes back as a check with its factor n and the factor it must have: quote the governing one, and say a joint is adequate only when ok is true. For bolts in a pattern under a load off its centre (a bracket), set bolt.pattern (on, the layout, where the load acts) and read each bolt's tension and shear in pattern. For "what torque": tighten by proof and read metrics.torque with the preload's range; for "is this engagement enough": fastening tapped, and read strip. Read flags and unchecked before calling a joint safe: fatigue and loss of preload are not checked, and it is not a design code.
 - To point the user at something on their page (a setting's sensitivity curve, the temperature field sliced through a hot spot, probes on it, a moment of the transient), show_user with a note saying what to look at and why. Their page shows the note and goes there when they click Show me; it doesn't move until they do.`;
 
@@ -234,6 +235,16 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = bea
       values: z.array(z.number()).optional(), from: z.number().optional(), to: z.number().optional(), steps: z.number().int().min(2).max(101).optional(),
     }, annotations: READ,
   }, safe((a) => b.sweep(a)));
+  server.registerTool('optimize_beam', {
+    title: 'Find the best standard section',
+    description: 'Every rolled section of the catalog (IPE, HEA, HEB) solved under the beam\'s own supports, loads and material, held to its required safety factor and deflection limit, and ranked: the Beam page\'s own optimization. objective mass: the lightest first; deflection: the least deflection for the mass (only sections no lighter one is stiffer than); size: the smallest depth × width. Returns the best, the top that pass and the nearest that don\'t (used: the most of either allowance taken, over 1 fails), and the beam\'s own section for comparison. Put the best in with changes [{ path: "section.standard", value: name }]. Buckling is not checked.',
+    inputSchema: {
+      design: beam, changes,
+      objective: z.enum(OBJECTIVES).optional().describe('mass (the default), deflection or size'),
+      series: z.array(z.enum(SERIES)).optional().describe('The series to try (default all)'),
+      top: z.number().int().min(1).max(56).optional().describe('How many of each list to return (default 10)'),
+    }, annotations: READ,
+  }, safe((a) => b.optimize(a)));
   // the joint calculator (server/joint.js): a bolted or a pinned joint, closed form and instant
   const joint = z.union([z.enum(['current', 'default']), z.record(z.string(), z.any())]).optional()
     .describe('"current" (the user\'s Fasteners page, the default), "default", or a joint object (missing fields from the default): describe_joint has the fields');
@@ -264,8 +275,10 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = bea
   return server;
 }
 
-export function mcpRouter(screen, cfd = null) {
-  const h = studyHandlers(screen, cfd), r = express.Router();
+// h: the heat sink handlers, shared with the page's own optimization route (server/study.js optimizeRouter), so an
+// agent's runs and the page's queue one after another
+export function mcpRouter(screen, cfd = null, h = studyHandlers(screen, cfd)) {
+  const r = express.Router();
   r.use(...localOnly(), express.json({ limit: '1mb' }));
   r.post('/', async (req, res) => {
     const server = mcpServer(screen, h, cfd);
