@@ -9,6 +9,9 @@ be trusted, and the evidence behind that statement is in this repository.
 The comparison with commercial software, and what still needs it, is in
 [docs/thermal-solver.md §7](docs/thermal-solver.md#7-what-a-laptop-can-do-and-what-needs-paid-software).
 
+A second page, the [beam calculator](#beam-calculator) at `/beam`, is a closed-form tool of a different kind: exact
+bending theory, with nothing to calibrate.
+
 Status: version 0.1.0, a single-user tool for one machine. Every timing in this README was measured on an Apple M5
 laptop (10 cores, 16 GB, arm64).
 
@@ -19,6 +22,7 @@ marked, and the temperatures along the flow and up a fin](docs/images/thermal-pa
 
 - [Quick start](#quick-start)
 - [What it models](#what-it-models)
+- [Beam calculator](#beam-calculator)
 - [Architecture](#architecture)
 - [Physics model](#physics-model)
 - [Verification and validation](#verification-and-validation)
@@ -140,6 +144,56 @@ The Thermal page shows:
   the design to it, with a button back.
 - Saved designs (Settings, Designs). From agents: proposed designs, which the user loads or dismisses, and notes
   pointing at part of the page, which the page scrolls to and sets up when the user clicks Show me.
+
+## Beam calculator
+
+The Beam page (`/beam`) solves a straight beam of constant section in bending and shows the free-body diagram with its
+reactions, and the shear force, bending moment, deflection and bending stress along the beam on one x axis, each
+line's largest and smallest value marked where it is. Beside them are the factor of safety against yield, and the
+stress distribution: the section shaded by its bending stress with the bending and shear stress through its depth
+(at the largest moment and shear force, or at the crosshair). Under them is the hand calculation: what is given, in
+one consistent set of units, then a line for each quantity with its textbook formula, the formula with the beam's
+numbers in it, and the result, so the page can be checked on paper. Between the two is the optimization: every
+standard section solved under the beam's own loads, held to the design's two criteria (the required factor of
+safety and a deflection limit, the length over a number; `src/lib/beam/optimize.js`) and ranked by one of three
+objectives: mass; deflection for the mass (the sections that deflect less than every lighter one, since the least
+deflection alone is just the largest section); or outer bounds (depth × width). It shows the best few that pass and
+the nearest few that don't, each one click to use. It tries the whole catalog, so the best it names is the best
+there is; like the solver, it checks no buckling. The inputs are in
+Settings, which the page opens with when the window has room for it.
+
+| Aspect | Options |
+| --- | --- |
+| Supports | Simply supported, cantilever, fixed both ends, fixed and propped, overhanging (two supports anywhere). The solver takes any list of pins and fixed ends, so continuous beams work through MCP |
+| Loads | Any number of point loads, distributed loads (uniform or sloping, over any part) and moments; the beam's own weight on request |
+| Section | Rectangular bar, round bar, round tube, rectangular tube, I-beam, channel, T-section, each from its own sizes; or a standard rolled I-section by name: 56 sizes of the European IPE, HEA and HEB series (`src/lib/beam/sections.js`), root fillets included |
+| Material | Twenty-nine metals (structural, carbon and alloy steels, stainless steels, aluminium alloys, titanium, copper, brass, magnesium, ductile iron) with E, yield and density, or custom values. Yield is the specified minimum for the structural steel grades and a typical value for the rest |
+| Units | Metric (mm, N, kN/m, N·m, MPa) or US (in, lbf, lbf/ft, lbf·ft, ksi). The design is stored metric; US is how it is shown and typed (`src/lib/beam/units.js`) |
+
+**Method.** Euler–Bernoulli bending by the direct stiffness method (`src/engine/beam/index.js`). Nodes sit at the ends,
+the supports and wherever a load starts, ends or acts, so the load between two nodes is at most a straight line. For
+that the cubic beam element with consistent nodal loads gives the exact nodal deflections and slopes, and the shear,
+moment, slope and deflection between nodes are integrated from each element's left end in closed form. Nothing is
+approximated beyond the theory's own assumptions, and a solve takes well under a millisecond, so the page solves as it
+renders with no worker. The bending stress is M·c / I at the extreme fibre; the shear stress is V·Q / (I·b), read
+through the depth of the actual shape (`src/engine/beam/section.js`). The safety factor is the smaller of the yield
+strength over the largest bending stress and the yield strength in shear (1/√3 of it, von Mises) over the largest
+shear stress; the design names the factor it must reach (1.5 unless set), and the page marks a beam under it.
+
+**Checks.** `test/beam.test.js` holds the solver to closed forms to rounding error (1 part in 10⁹): fourteen textbook
+cases (one point or uniform load on a simple, cantilever, fixed and propped beam: Roark, Table 8.1; AISC Manual,
+Table 3-23), a triangular load, couples, an overhang by statics, two equal spans by the three-moment equation,
+superposition, self-weight, every section's properties and the shear stress of a bar, a round and a tube. Nine
+standard sections across the three series are held to their published area, second moment and plastic modulus (within
+0.3%), which checks both the catalog's sizes and the fillet geometry. The page
+shows the same closed forms as the equations of a textbook case (`src/lib/beam/cases.js`).
+
+**What it leaves out.** Small deflections, plane sections and a linear elastic material are assumed. Shear deflection,
+buckling of any kind, stress concentrations and twisting are not modelled, and it is not a design-code check (no load
+factors, no code limits; the safety factor is against first yield only, not fatigue or fracture). A result flags the
+assumptions its design strains: bending or shear stress over yield, a beam shorter
+than ten depths, a deflection over 1/20 of the length. For open shapes it also says, once, that sideways buckling of
+the compression edge is unchecked.
 
 ## Architecture
 
@@ -332,8 +386,8 @@ The optimizer reports a gain smaller than the expected error as a tie and says w
 
 ## MCP interface
 
-Seventeen tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
-syntax, so a client needs no other documentation.
+Twenty tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
+syntax, so a client needs no other documentation; `describe_beam` does the same for the beam calculator.
 
 | Group | Tools | Notes |
 | --- | --- | --- |
@@ -344,6 +398,7 @@ syntax, so a client needs no other documentation.
 | The user's designs | `list_designs`, `current_design`, `propose_design`, `check_proposal` | Read the saved designs and the design on screen; propose a design to the user |
 | The user's page | `show_user` | Point the user at part of their page with a note. The page goes there when they click Show me |
 | CFD | `run_cfd_check`, `check_cfd` | Queue a Tier 2 check and read its comparison |
+| Beam | `describe_beam`, `evaluate_beam`, `sweep_beam` | The [beam calculator](#beam-calculator), metric units only. A beam is `"current"` (the Beam page's, kept in memory since the server started), `"default"` or an object. `evaluate_beam` returns reactions, the largest moment, shear, deflection and stresses with their positions, the safety factor on yield, the textbook closed form when there is one, and values at up to 32 positions or along a diagram. `sweep_beam` solves one number setting at up to 101 values |
 
 The search method, its budgets and its checks against brute force are in
 [docs/optimization.md](docs/optimization.md).
@@ -421,6 +476,7 @@ Fixed names:
 server.js                 Express: Vite in development, dist/ in production, /api, /mcp
 server/
   mcp.js, study.js        MCP tools and the handlers behind them
+  beam.js                 The beam tools' handlers
   report.js               A solve's result as an agent reads it, with the trust block
   optimize.js, optimizer.js, expr.js   The optimization jobs, the search, the expression parser
   pool.js, solve-worker.js             The solver thread pool and its lanes
@@ -432,9 +488,13 @@ server/
 src/
   main.jsx, Pages.jsx     The entry point; pages by address, the navbar, the Settings drawer
   engine/thermal/         The solver: mesh, properties, correlations, assembly, sparse solver, Tier 0
+  engine/beam/            The beam solver and the section properties
   lib/thermal/            The design model, settings, geometry, probes and sensitivity shared by the page and the server
+  lib/beam/               The beam design model, the textbook cases and the unit systems
+  lib/route.js            Which page the address names
   lib/draw/               Canvas drawing: the 3D sink, sections, the CFD pictures
   features/thermal/       The Thermal page: field views, charts, settings, the CFD check
+  features/beam/          The Beam page: diagram, plots, numbers, section stresses, equations, settings
   features/agent/         An agent's proposal and pointer cards
   features/settings/      The Settings drawer
   components/, styles/    Layout, UI and chart components and the design system, shared with the sibling
@@ -457,7 +517,7 @@ Dockerfile, docker-compose.yml   The app's image and deployment
 
 ## Testing
 
-`npm test` runs ten files with `node:test`: 68 tests, none of which needs Docker. Run one file at a time
+`npm test` runs fourteen files with `node:test`: 108 tests, none of which needs Docker. Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 
@@ -472,6 +532,8 @@ whose longest test takes about 54 s.
 | `test/probe.test.js` | Probes and extremes on every fin type |
 | `test/sensitivity.test.js` | The settings moved for each kind of design, their steps and limits, the ranking, and one setting's range |
 | `test/local.test.js` | The local-only guard on `/api` and `/mcp` |
+| `test/beam.test.js` | The [beam solver](#beam-calculator) against closed forms, the section properties and the US unit conversions |
+| `test/beam-mcp.test.js` | The beam tools through the SDK's in-memory client |
 | `test/duct.test.js`, `test/foamField.test.js` | The open-sink CFD mesh definition and the OpenFOAM field reader, without running CFD |
 
 CI (`.github/workflows/ci.yml`) runs lint, the suite and the production build on Node 24 for every push to `main` and
@@ -530,6 +592,16 @@ Model:
 - Liquids: one flow split by stream area, with no port or manifold losses.
 - Not built: thermal impedance (Z<sub>th</sub>) export, lumped source nodes, tabulated fan curves and multiple fans,
   flared fins, square, elliptical and short pins.
+
+Beam calculator:
+
+- One straight beam of constant section and material. No tapered or stepped beams, axial load, springs or settling
+  supports, and no frames.
+- The standard sections are the European IPE, HEA and HEB series only: no American shapes (W, S, C, HSS), no
+  European channels or hollow sections. Other shapes are typed from their sizes, without fillets or corner radii.
+- No timber or other materials whose strength is a code design value.
+- A beam cannot be saved by name, and the page's beam is not kept across a server restart for agents (the page sends
+  it again when it opens). The optimizer does not take beams.
 
 CFD check:
 

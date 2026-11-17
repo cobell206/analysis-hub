@@ -1,5 +1,6 @@
 // /mcp: the heat sink design tools for agents (Claude Code, any MCP client) over MCP's Streamable HTTP transport, as
-// in the suspension project. Thin wrappers on server/study.js, so an agent gets the page's own solver and numbers.
+// in the suspension project. Thin wrappers on server/study.js, so an agent gets the page's own solver and numbers;
+// and the beam calculator's three (server/beam.js).
 // Stateless: each POST is one JSON-RPC exchange with a fresh server. Every tool reads, except propose_design, which
 // puts a design in front of the user to load or dismiss (only their click changes their design), and show_user, which
 // points them at a part of their page (it goes there when they click). Long work is a job
@@ -10,6 +11,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { studyHandlers } from './study.js';
+import { beamHandlers } from './beam.js';
 import { localOnly } from './local.js';
 
 export const INSTRUCTIONS = `Heat sink design tools: a plate, offset strip or pin fin heat sink cooled by forced air or a liquid, solved by the same conjugate heat transfer model the Thermal page runs (0.05–0.3 s a design).
@@ -27,6 +29,7 @@ How to work:
 - Report an optimum as the result says: a gain inside the expected error is a tie (improvement.tie), the designs in ties are as good as the winner, a limit with holdsWithExpectedError false is met only at the solver's own value, and "converged" means no adjoining design is better, not a proven global best. best.changes with the same design goes to evaluate_design or propose_design.
 - run_cfd_check sends a design to OpenFOAM (plate or strip fins, ducted or open; pins ducted; a ducted channel seconds to a minute, an open sink in its duct one to five minutes) and compares it with the solver; check_cfd reads it. Use it to confirm a finalist, not to search.
 - To show the user a design, propose_design: their page shows it with your name and note, and they load or dismiss it; check_proposal says which. Tell them in the chat what it changes and what it gains, with numbers.
+- Beams are a separate, exact calculator (the user's Beam page): describe_beam for its fields and units (metric only), evaluate_beam for one beam (reactions, largest moment, shear, deflection, bending and shear stress, the safety factor on yield; at: positions to read; diagram: points along it) and sweep_beam for one size over a range (to find the depth that meets a deflection limit, say). A beam is "current" (the user's Beam page), "default" or a beam object; none of the heat sink tools apply to it. Read flags and unchecked before calling a beam safe: it is bending theory, not a design-code check.
 - To point the user at something on their page (a setting's sensitivity curve, the temperature field sliced through a hot spot, probes on it, a moment of the transient), show_user with a note saying what to look at and why. Their page shows the note and goes there when they click Show me; it doesn't move until they do.`;
 
 const json = (v) => ({ content: [{ type: 'text', text: JSON.stringify(v) }] });
@@ -75,7 +78,7 @@ const searching = {
   wait: z.number().min(0).max(50).optional().describe('How long this call waits for the result, default 20 s; a longer run returns its id for check_optimization'),
 };
 
-export function mcpServer(screen, h = studyHandlers(screen), cfd = null) {
+export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = beamHandlers(screen)) {
   const server = new McpServer({ name: 'heat-sink-designer', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   server.registerTool('describe_model', {
     title: 'Describe the heat sink model',
@@ -203,6 +206,32 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null) {
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, safe((a) => h.showUser(a)));
+  // the beam calculator (server/beam.js): exact and instant, so nothing is queued
+  const beam = z.union([z.enum(['current', 'default']), z.record(z.string(), z.any())]).optional()
+    .describe('"current" (the user\'s Beam page, the default), "default", or a beam object (missing fields from the default): describe_beam has the fields');
+  server.registerTool('describe_beam', {
+    title: 'Describe the beam calculator',
+    description: 'A beam\'s fields (length, supports, section shapes and their sizes, materials, loads), the units and sign conventions, the metrics returned, and what the theory assumes and leaves out.',
+    inputSchema: {}, annotations: READ,
+  }, safe(() => b.describe()));
+  server.registerTool('evaluate_beam', {
+    title: 'Evaluate a beam',
+    description: 'Solves one beam (with optional changes), exactly: the reactions, the largest bending moment, shear force and deflection and where they are, the largest bending and shear stress, the safety factor on yield, L over the deflection, the load and the mass, with flags (assumptions this beam strains) and unchecked (what bending theory never checks for its shape). One load on a standard beam also returns its textbook closed form. at: positions to read the shear, moment, slope, deflection and stresses at; diagram: that many evenly spaced points along the beam.',
+    inputSchema: {
+      design: beam, changes,
+      at: z.array(z.number()).max(32).optional().describe('Positions along the beam, mm from the left end, up to 32'),
+      diagram: z.number().int().min(2).max(201).optional().describe('Evenly spaced points along the beam to return the diagrams at'),
+    }, annotations: READ,
+  }, safe((a) => b.evaluate(a)));
+  server.registerTool('sweep_beam', {
+    title: 'Sweep one beam setting',
+    description: 'Solves the beam at each value of one number setting (values, or from/to/steps, at most 101; neither: 11 values from half to double the beam\'s own) and returns the metrics at each, to size a section or see how a load\'s position matters.',
+    inputSchema: {
+      design: beam, changes,
+      path: z.string().describe('The setting to sweep: L, section.h, loads.0.x, … (describe_beam paths)'),
+      values: z.array(z.number()).optional(), from: z.number().optional(), to: z.number().optional(), steps: z.number().int().min(2).max(101).optional(),
+    }, annotations: READ,
+  }, safe((a) => b.sweep(a)));
   server.registerTool('check_proposal', {
     title: 'Check a proposal',
     description: 'Whether the user loaded or dismissed a proposal (pending until they answer).',

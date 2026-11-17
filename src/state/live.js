@@ -18,6 +18,15 @@ export function startLive() {
   es.addEventListener('focus', (e) => { try { useLive.setState({ pointer: JSON.parse(e.data) }); } catch { /* not ours */ } });
 }
 
+// The Beam page's half of the link: its beam, whenever it changes, so an agent's evaluate_beam reads what the user
+// sees. (store: state/beam's, passed in so this file doesn't load it for the heat sink page.)
+export function startBeamLive(store) {
+  let timer = null;
+  const send = () => fetch('/api/screen/beam', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ design: store.getState().design }) }).catch(() => {});
+  send();
+  store.subscribe((s, prev) => { if (s.design !== prev.design) { clearTimeout(timer); timer = setTimeout(send, 300); } });
+}
+
 // The user's answer to a proposal: load it (their design becomes it) or dismiss it.
 export function answerProposal(status) {
   const p = useLive.getState().proposal;

@@ -1,7 +1,7 @@
 // Layout for one line chart: plot box, scales, ticks and mark label placement.
 // A plot: { minSpan, zero, series:[{name, color, pts, dash?, base?}] (dash: drawn dashed, or a dasharray string; base: a baseline to compare
 //   against, dashed and left out of the hover readout; a NaN y is a gap in the line; sfx, dec: this series' own unit and
-//   decimals in the readout, for measures in different units that share one scale), marks:[{x,y,color,label,below?}], refs:[{y,color,label,end?}] (horizontal lines; end: label at the right),
+//   decimals in the readout, for measures in different units that share one scale), marks:[{x,y,color,label,below?,pill?}], refs:[{y,color,label,end?}] (horizontal lines; end: label at the right),
 //   xRefs:[{x,color,label}] (vertical lines), bands:[{y0,y1,color}] (shaded y ranges), limits:[{y,side,state,label,x0?,x1?}]
 //   (a threshold: a dashed line in its status color with the bad side faintly shaded, side 'above' | 'below', across
 //   x0..x1 or the whole plot; lib/checks guideLimits) } plus the value format (dec, sign, sfx)
@@ -113,7 +113,8 @@ function place(cfg, W, x0, x1, ph, L, Rm = RIGHT) {
     const ly = (m.below ? [my + 18, my - 10] : [my - 10, my + 18]).filter((yy) => yy > T + 8 && yy < B - 2).find((yy) => !hit(yy));
     if (ly === undefined) return;
     placed.push({ x: mx, y: ly });
-    labels.push({ x: mx + (anchor === 'end' ? -6 : anchor === 'start' ? 6 : 0), y: ly, anchor, text: m.label });
+    // pill: the label in a pill (its width from the text's: letters run wider than figures)
+    labels.push({ x: mx + (anchor === 'end' ? -6 : anchor === 'start' ? 6 : 0), y: ly, anchor, text: m.label, ...(m.pill ? { pill: true, w: Math.round(tickWidth(m.label, (cfg.fontPx || 11) * 1.08)) + 14 } : {}) });
   });
 
   return { pn, W, x0, x1, xt, L, R: L + pw, T, B, pw, r: Rm, X, Y, Yof, y0, y1, yt, ytr, labels };
