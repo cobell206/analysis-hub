@@ -149,3 +149,13 @@
 @keyframes tile-dim { to { opacity: .45; } }
 @keyframes tile-busy { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .tile.is-busy > :not(.tile__busy) { animation: none; opacity: .45; } }
+
+/* ---- a calculator page's content (components/layout/Solved): spaced as the page's own sections; while the design
+   on hand can't be solved, why not, over the last content dimmed ---- */
+.solved { display: flex; flex-direction: column; gap: var(--page-gap); transition: opacity .15s; }
+.solved.is-stale { opacity: .38; filter: saturate(.5); }
+.solve-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5) var(--space-7); padding: var(--space-6) var(--space-8); border: 1px solid var(--crit); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--crit) 9%, var(--surface)); }
+.solve-error > .status { flex: none; width: 22px; height: 22px; margin: 0; }
+.solve-error__text { flex: 1 1 320px; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; font-size: var(--fs-text); color: var(--ink-2); }
+.solve-error__text strong { font: 600 var(--fs-body) var(--display); color: var(--ink); }
+.solve-error__actions { display: flex; gap: var(--space-4); }

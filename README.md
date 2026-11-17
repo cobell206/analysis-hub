@@ -155,7 +155,9 @@ line's largest and smallest value marked where it is. Beside them are the factor
 stress distribution: the section shaded by its bending stress with the bending and shear stress through its depth
 (at the largest moment and shear force, or at the crosshair). Under them is the hand calculation: what is given, in
 one consistent set of units, then a line for each quantity with its textbook formula, the formula with the beam's
-numbers in it, and the result, so the page can be checked on paper. Between the two is the optimization: every
+numbers in it, and the result, so the page can be checked on paper. The Fasteners page's hand calculation is the same
+component (`src/components/calc/HandCalc.jsx`): the symbols, formulas, numbers, results and the equals signs between
+them each line up down the tile. Between the two is the optimization: every
 standard section solved under the beam's own loads, held to the design's two criteria (the required factor of
 safety and a deflection limit, the length over a number; `src/lib/beam/optimize.js`) and ranked by one of three
 objectives: mass; deflection for the mass (the sections that deflect less than every lighter one, since the least

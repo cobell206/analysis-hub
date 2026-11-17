@@ -1,7 +1,6 @@
-// A hand calculation set as mathematics (MathML, which browsers draw themselves): the pieces a formula is built from,
-// a formula drawn with its symbols and again with their numbers, and one line of the calculation (its name, the
-// formula, the formula with the numbers in it, the result). The look is the .calc styles the Beam page's own hand
-// calculation uses.
+// Mathematics for a hand calculation (MathML, which browsers draw themselves): the pieces a formula is built from, a
+// number as a hand calculation writes it, and a formula drawn with its symbols and again with their numbers.
+// components/calc/HandCalc lays a calculation out with them.
 import { createElement as h } from 'react';
 
 // a row, an identifier (with a subscript), a number, an operator, a fraction, a power, a root, parentheses
@@ -30,15 +29,3 @@ export const numberText = (v) => { if (!big(v)) return plain(v); const [m, e] = 
 export const draw = (formula, symbols, values) => formula(values
   ? { s: (k) => numberMath(values[k]), x: (...f) => row(...f.flatMap((e, i) => (i ? [mo('×'), e] : [e]))) }
   : { s: (k) => symbols[k], x: (...f) => row(...f) });
-
-// One quantity on one line: its name, its formula, the formula with the numbers in it, and the result.
-export const CalcLine = ({ name, lhs, formula, symbols, values, value }) => (
-  <div className="calc__line">
-    <span className="calc__name">{name}</span>
-    <div className="calc__work">
-      <math className="calc__math" display="inline" displaystyle="true">{row(lhs, mo('='), draw(formula, symbols))}</math>
-      <math className="calc__numbers" display="inline" displaystyle="true">{row(mo('='), draw(formula, symbols, values))}</math>
-      {value && <span className="calc__value">{value}</span>}
-    </div>
-  </div>
-);

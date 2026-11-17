@@ -6,6 +6,7 @@
 import { useMemo } from 'react';
 import { Chart } from '../../components/charts/Chart.jsx';
 import { Bento, PageHeader, Section, Tile } from '../../components/layout/Bento.jsx';
+import { Solved } from '../../components/layout/Solved.jsx';
 import { Legend, Stat, Status, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { Segmented } from '../../components/ui/Segmented.jsx';
@@ -145,8 +146,8 @@ function LoadChart({ result: r }) {
   );
 }
 
-// The line beside the title: which joint, what is solved, or why it can't be.
-function SolveLine({ design, error }) {
+// The line beside the title: which joint, and what is being solved.
+function SolveLine({ design }) {
   const U = useUnits(), b = design.bolt, p = design.pin;
   const what = design.kind === 'bolt'
     ? `${b.thread === 'custom' ? `${U.length(b.custom.d)} thread` : b.thread} × ${U.length(b.length)}, ${b.fastening === 'tapped' ? 'tapped hole' : 'nut'}${b.pattern?.on ? ', the most loaded of a pattern' : b.count > 1 ? `, one of ${b.count}` : ''}`
@@ -155,49 +156,56 @@ function SolveLine({ design, error }) {
     <div className="solve-line">
       <Segmented label="Joint" value={design.kind} onChange={(v) => useJoint.getState().set('kind', v)} options={KINDS.map((k) => ({ value: k.value, label: k.short }))} />
       <span className="solve-line__what">{what}</span>
-      <span className="solve-line__status" aria-live="polite">{error && <><Status state="crit" size="sm" label="Can't solve" />{error}</>}</span>
     </div>
   );
+}
+
+// The page under its header, for a design that solved.
+function JointContent({ design, result: r }) {
+  const bolt = r.kind === 'bolt';
+  // the part drawn face on: the one whose own checks are closest to their limit
+  const face = !bolt ? (r.checks.filter((c) => c.part).reduce((a2, c) => (c.margin < a2.margin ? c : a2)).part) : 'inner';
+  return <>
+    <Section id="joint-results" title="Results">
+      <Bento>
+        <Tile span={7} spanMd={12} title={bolt ? 'Bolted joint' : 'Pinned joint'} hint={bolt ? 'To scale, in section. Dashed: the 30° pressure cone that carries the clamp force through the members.' : 'To scale. Dashed across the pin: the planes it is sheared at. On the face: the section left beside the hole, and the two planes the part tears out along.'}>
+          {bolt ? <BoltDrawing design={design} result={r} /> : <PinDrawing design={design} result={r} face={face} />}
+        </Tile>
+        <div className="beam-side joint-side">
+          <JointNumbers result={r} />
+          {bolt && <TorqueSplit result={r} />}
+        </div>
+        {bolt && r.pattern && <Tile title="Bolt pattern" unit={`${r.pattern.bolts.length} bolts`} hint="The loads act at one point and the bolts share them as a rigid plate would: equally, plus what the loads' moment about the bolts' centroid adds. The checks use the largest tension and the largest shear any bolt takes.">
+          <PatternDrawing design={design} result={r} />
+        </Tile>}
+      </Bento>
+    </Section>
+    <Section id="joint-checks" title="Checks">
+      <Bento>
+        <Checks result={r} span={bolt ? 7 : 12} />
+        {bolt && <LoadChart result={r} />}
+      </Bento>
+    </Section>
+    <Section id="joint-equations" title="Equations">
+      <JointEquations design={design} result={r} />
+    </Section>
+  </>;
 }
 
 export function JointPage() {
   const design = useJoint((s) => s.design);
   const solved = useMemo(() => { try { return { result: solveJoint(design) }; } catch (e) { return { error: e.expose ? e.message : 'The solver stopped.' }; } }, [design]);
-  const r = solved.result, bolt = r?.kind === 'bolt';
-  // the part drawn face on: the one whose own checks are closest to their limit
-  const face = r && !bolt ? (r.checks.filter((c) => c.part).reduce((a, c) => (c.margin < a.margin ? c : a)).part) : 'inner';
   return (
     <div className="page">
       <main className="page__body">
         <div className="thermal-head">
           <PageHeader title="Fasteners" hint={PAGE_HINT} />
-          <SolveLine design={design} error={solved.error} />
+          <SolveLine design={design} />
         </div>
-        {r && <>
-          <Section id="joint-results" title="Results">
-            <Bento>
-              <Tile span={7} spanMd={12} title={bolt ? 'Bolted joint' : 'Pinned joint'} hint={bolt ? 'To scale, in section. Dashed: the 30° pressure cone that carries the clamp force through the members.' : 'To scale. Dashed across the pin: the planes it is sheared at. On the face: the section left beside the hole, and the two planes the part tears out along.'}>
-                {bolt ? <BoltDrawing design={design} result={r} /> : <PinDrawing design={design} result={r} face={face} />}
-              </Tile>
-              <div className="beam-side joint-side">
-                <JointNumbers result={r} />
-                {bolt && <TorqueSplit result={r} />}
-              </div>
-              {bolt && r.pattern && <Tile title="Bolt pattern" unit={`${r.pattern.bolts.length} bolts`} hint="The loads act at one point and the bolts share them as a rigid plate would: equally, plus what the loads' moment about the bolts' centroid adds. The checks use the largest tension and the largest shear any bolt takes.">
-                <PatternDrawing design={design} result={r} />
-              </Tile>}
-            </Bento>
-          </Section>
-          <Section id="joint-checks" title="Checks">
-            <Bento>
-              <Checks result={r} span={bolt ? 7 : 12} />
-              {bolt && <LoadChart result={r} />}
-            </Bento>
-          </Section>
-          <Section id="joint-equations" title="Equations">
-            <JointEquations design={design} result={r} />
-          </Section>
-        </>}
+        {/* a design that can't be solved leaves the last one that could on screen, under why (components/layout/Solved) */}
+        <Solved what="joint" design={design} result={solved.result} error={solved.error} onReset={() => useJoint.getState().reset()}>
+          {(s) => <JointContent design={s.design} result={s.result} />}
+        </Solved>
       </main>
     </div>
   );

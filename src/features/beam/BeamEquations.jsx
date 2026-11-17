@@ -4,45 +4,19 @@
 // a standard beam is a textbook case with closed forms (lib/beam/cases); the stresses and the factor of safety follow
 // from the largest moment and shear whatever the loads; with other loads the lines before them are the relations the
 // solver integrates, which have no numbers to put in.
-// Set as mathematics in MathML, which browsers draw themselves.
-import { createElement as h } from 'react';
-import { Bento, Tile } from '../../components/layout/Bento.jsx';
+// Laid out by the one hand calculation component (components/calc/HandCalc), as the Fasteners page's is.
+import { HandCalc } from '../../components/calc/HandCalc.jsx';
+import { frac, mi, mn, mo, numberText, par, pow, row, sqrt, sub } from '../../components/ui/math.jsx';
 import { standardCase } from '../../lib/beam/cases.js';
 import { SUPPORTS } from '../../lib/beam/design.js';
 import { IN, LBF, PSI } from '../../lib/beam/units.js';
 import { num, useUnits } from './format.js';
-
-// MathML pieces: a row, an identifier (with a subscript), a number, an operator, a fraction, a power, a root
-const row = (...c) => h('mrow', null, ...c);
-const mi = (s) => h('mi', null, s);
-const mn = (s) => h('mn', null, String(s));
-const mo = (s) => h('mo', null, s);
-const sub = (a, b) => h('msub', null, mi(a), h('mtext', null, b));
-const frac = (a, b) => h('mfrac', null, a, b);
-const pow = (a, n) => h('msup', null, a, typeof n === 'object' ? n : mn(n));
-const sqrt = (a) => h('msqrt', null, a);
-const par = (...c) => row(mo('('), ...c, mo(')'));
 
 // The symbols a formula may name, as they are written
 const SYMBOLS = {
   P: mi('P'), w: mi('w'), L: mi('L'), a: mi('a'), b: mi('b'), E: mi('E'), I: mi('I'), c: mi('c'), Qt: par(mi('Q'), mo('/'), mi('t')),
   Sy: sub('S', 'y'), M: sub('M', 'max'), V: sub('V', 'max'), sigma: sub('σ', 'max'), tau: sub('τ', 'max'),
 };
-
-// a number as a hand calculation writes it: four figures, thousands apart, a power of ten past a million
-const group = (t) => t.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-const plain = (v) => { const [whole, part] = String(+v.toPrecision(4)).split('.'); return part ? `${group(whole)}.${part}` : group(whole); };
-const sci = (v) => { const e = Math.floor(Math.log10(Math.abs(v))); return [String(+(v / 10 ** e).toPrecision(3)), e]; };
-const big = (v) => v !== 0 && (Math.abs(v) >= 1e6 || Math.abs(v) < 1e-3);
-const numberMath = (v) => { if (!big(v)) return mn(plain(v)); const [m, e] = sci(v); return row(mn(m), mo('×'), pow(mn(10), mn(e < 0 ? `−${-e}` : e))); };
-const SUPER = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
-const numberText = (v) => { if (!big(v)) return plain(v); const [m, e] = sci(v); return `${m} × 10${[...String(e)].map((ch) => SUPER[ch]).join('')}`; };
-
-// A formula is written once, against s (a symbol) and x (a product), and drawn twice: with the symbols themselves and
-// their product as letters side by side, then with each symbol's number and a × between the factors.
-const draw = (formula, values) => formula(values
-  ? { s: (k) => numberMath(values[k]), x: (...f) => row(...f.flatMap((e, i) => (i ? [mo('×'), e] : [e]))) }
-  : { s: (k) => SYMBOLS[k], x: (...f) => row(...f) });
 
 // what each of a case's values is, by its key; a case names its own where it differs
 const NAMES = {
@@ -118,19 +92,6 @@ const GIVEN = {
   c: ['c', 'length'], Qt: ['Q / t', 'area'], Sy: [<>S<sub>y</sub></>, 'stress'],
 };
 
-// One quantity on one line: its name, its formula, the formula with the numbers in it (a general relation has
-// neither numbers nor a result), and the result
-const Line = ({ name, lhs, formula, rhs, values, value }) => (
-  <div className="calc__line">
-    <span className="calc__name">{name}</span>
-    <div className="calc__work">
-      <math className="calc__math" display="inline" displaystyle="true">{row(lhs, mo('='), formula ? draw(formula) : rhs)}</math>
-      {formula && <math className="calc__numbers" display="inline" displaystyle="true">{row(mo('='), draw(formula, values))}</math>}
-      {value && <span className="calc__value">{value}</span>}
-    </div>
-  </div>
-);
-
 export function BeamEquations({ design, result }) {
   const U = useUnits(), c = standardCase(design, result.summary.EI), sec = result.section, m = result.max, s = result.summary, mat = result.material;
   const base = BASE[U.system] || BASE.si, to = (kind, v) => v / base[kind][1];
@@ -144,22 +105,15 @@ export function BeamEquations({ design, result }) {
     M: to('moment', Math.abs(m.M.value)), V: to('force', Math.abs(m.V.value)), sigma: to('stress', m.sigma.value), tau: to('stress', m.tau.value),
   };
   const shear = s.governs === 'shear';
-  return (
-    <Bento>
-      <Tile className="calc" title={title} unit={`in ${base.force[0]}, ${base.length[0]}, ${base.stress[0]}`}
-        hint={c ? 'The closed-form solution for this load case: Roark, Table 8.1; AISC Manual, Table 3-23. a is the load\'s distance from the left end, b the rest of the span.' : 'With several loads there is no single formula: the solver integrates the first three relations along the beam, exactly, from the reactions the stiffness method gives. The stresses follow from the largest moment and shear force.'}>
-        <dl className="calc__given">
-          {given.map((k) => <div key={k}><dt>{GIVEN[k][0]}</dt><dd>{`${numberText(values[k])} ${base[GIVEN[k][1]][0]}`}</dd></div>)}
-        </dl>
-        <div className="calc__lines">
-          {c ? CASES[c.id](c).map(([lhs, formula, key, write, name]) => <Line key={key} name={name || NAMES[key]} lhs={lhs} formula={formula} values={values} value={U[write](c.values[key])} />)
-            : GENERAL.map(([name, lhs, rhs]) => <Line key={name} name={name} lhs={lhs} rhs={rhs} />)}
-          <Line name="Maximum bending stress" lhs={SYMBOLS.sigma} formula={({ s: v, x }) => frac(x(v('M'), v('c')), v('I'))} values={values} value={U.stress(m.sigma.value)} />
-          <Line name="Maximum shear stress" lhs={SYMBOLS.tau} formula={({ s: v, x }) => frac(x(v('V'), v('Qt')), v('I'))} values={values} value={U.stress(m.tau.value)} />
-          {Number.isFinite(s.safety) && <Line name={`Factor of safety, ${shear ? 'shear' : 'bending'}`} lhs={mi('n')}
-            formula={shear ? ({ s: v, x }) => frac(v('Sy'), x(sqrt(mn(3)), v('tau'))) : ({ s: v }) => frac(v('Sy'), v('sigma'))} values={values} value={num(s.safety)} />}
-        </div>
-      </Tile>
-    </Bento>
-  );
+  const lines = [
+    ...(c ? CASES[c.id](c).map(([lhs, formula, key, write, name]) => ({ name: name || NAMES[key], lhs, formula, value: U[write](c.values[key]) }))
+      : GENERAL.map(([name, lhs, rhs]) => ({ name, lhs, rhs }))),
+    { name: 'Maximum bending stress', lhs: SYMBOLS.sigma, formula: ({ s: v, x }) => frac(x(v('M'), v('c')), v('I')), value: U.stress(m.sigma.value) },
+    { name: 'Maximum shear stress', lhs: SYMBOLS.tau, formula: ({ s: v, x }) => frac(x(v('V'), v('Qt')), v('I')), value: U.stress(m.tau.value) },
+    Number.isFinite(s.safety) && { name: `Factor of safety, ${shear ? 'shear' : 'bending'}`, lhs: mi('n'), value: num(s.safety),
+      formula: shear ? ({ s: v, x }) => frac(v('Sy'), x(sqrt(mn(3)), v('tau'))) : ({ s: v }) => frac(v('Sy'), v('sigma')) },
+  ];
+  return <HandCalc title={title} units={`${base.force[0]}, ${base.length[0]}, ${base.stress[0]}`} symbols={SYMBOLS} values={values} lines={lines}
+    given={given.map((k) => [GIVEN[k][0], `${numberText(values[k])} ${base[GIVEN[k][1]][0]}`])}
+    hint={c ? 'The closed-form solution for this load case: Roark, Table 8.1; AISC Manual, Table 3-23. a is the load\'s distance from the left end, b the rest of the span.' : 'With several loads there is no single formula: the solver integrates the first three relations along the beam, exactly, from the reactions the stiffness method gives. The stresses follow from the largest moment and shear force.'} />;
 }

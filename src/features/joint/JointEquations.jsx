@@ -1,8 +1,8 @@
 // The hand calculation behind the joint's numbers, in one tile, so they can be checked on paper. First what is given:
 // each symbol's value, in one consistent set of units. Then a line for each quantity: its formula, the same with the
 // numbers in it, the result.
-import { Bento, Tile } from '../../components/layout/Bento.jsx';
-import { CalcLine, frac, mi, mn, mo, numberText, par, pow, row, sub } from '../../components/ui/math.jsx';
+import { HandCalc } from '../../components/calc/HandCalc.jsx';
+import { frac, mi, mn, mo, numberText, par, pow, row, sub } from '../../components/ui/math.jsx';
 import { IN, LBF, PSI } from '../../lib/beam/units.js';
 import { num, useUnits } from './format.js';
 
@@ -28,23 +28,15 @@ const SYM = {
 };
 const SYMBOLS = Object.fromEntries(Object.entries(SYM).map(([k, v]) => [k, v[0]]));
 
-// The tile: what is given (given: the symbols' keys; stored: every symbol's value in the design's units), then the
-// lines: [name, left side, formula, the result as the page writes it]
+// The calculation, laid out by the one hand calculation component (components/calc/HandCalc), as the Beam page's is.
+// given: the symbols' keys; stored: every symbol's value in the design's units; lines: [name, left side, formula, the
+// result as the page writes it]
 function Calc({ title, hint, given, stored, lines }) {
   const U = useUnits(), base = BASE[U.system] || BASE.si;
   const values = Object.fromEntries(Object.entries(stored).map(([k, v]) => [k, v / base[SYM[k][2]][1]]));
-  return (
-    <Bento>
-      <Tile className="calc" title={title} unit={`in ${base.force[0]}, ${base.length[0]}, ${base.stress[0]}`} hint={hint}>
-        <dl className="calc__given">
-          {given.map((k) => <div key={k}><dt>{SYM[k][1]}</dt><dd>{`${numberText(values[k])} ${base[SYM[k][2]][0]}`.trim()}</dd></div>)}
-        </dl>
-        <div className="calc__lines">
-          {lines.filter(Boolean).map(([name, lhs, formula, value]) => <CalcLine key={name} name={name} lhs={lhs} formula={formula} symbols={SYMBOLS} values={values} value={value} />)}
-        </div>
-      </Tile>
-    </Bento>
-  );
+  return <HandCalc title={title} hint={hint} units={`${base.force[0]}, ${base.length[0]}, ${base.stress[0]}`} symbols={SYMBOLS} values={values}
+    given={given.map((k) => [SYM[k][1], `${numberText(values[k])} ${base[SYM[k][2]][0]}`.trim()])}
+    lines={lines.filter(Boolean).map(([name, lhs, formula, value]) => ({ name, lhs, formula, value }))} />;
 }
 
 function BoltEquations({ design, result: r }) {
