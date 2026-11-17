@@ -1,12 +1,15 @@
-// The projects' database: Postgres. On this machine it is PGlite (Postgres built to run inside this process: an npm
-// package and a folder of data, no service to run); hosted it is to be Aurora DSQL, which speaks the same SQL, so the
-// statements here keep to what DSQL takes: no triggers, no sequences (ids are UUIDs made here), no temporary tables,
-// one schema statement to a transaction, never more than 3,000 rows changed in one (server/workspace.js's limits keep
-// a project under that), JSON kept as text. What a handle gives:
+// The projects' database can open in this process with PGlite (in a folder or in memory), or over the Postgres wire
+// with a connection URL or an Aurora DSQL endpoint. DSQL uses verified TLS and a fresh IAM token per connection.
+// DSQL supports foreign keys and builds indexes with CREATE INDEX ASYNC. Each schema statement runs in its own
+// transaction. Its write limit is 3,000 rows per transaction (workspace.js keeps a project under that).
+// The wire adapter retries standalone statements and whole transactions on serialization failures, including at commit.
 //   query(sql, params) → rows      run(sql, params) → rows changed      tx(fn(handle)) → fn's value, all or nothing
 //   close()
 import fs from 'node:fs';
-import { PGlite } from '@electric-sql/pglite';
+import { setTimeout as delay } from 'node:timers/promises';
+import { DsqlSigner } from '@aws-sdk/dsql-signer';
+import { PGlite, types as liteTypes } from '@electric-sql/pglite';
+import pg from 'pg';
 
 // The schema, one statement each, in order (schema_version records how many have run). Each can run twice, so a
 // server stopped between a statement and its record starts again cleanly.
@@ -32,22 +35,127 @@ const MIGRATIONS = [
      request TEXT NOT NULL, result TEXT, error TEXT, files TEXT, bytes BIGINT NOT NULL DEFAULT 0, expires_at TIMESTAMPTZ,
      created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL, finished_at TIMESTAMPTZ)`,
   'CREATE INDEX IF NOT EXISTS runs_calculation ON runs (calculation_id)',
+  // Each user's working state (server/store.js). screens: the design on each of their pages (page: heatsink, beam,
+  // joint), as the page last sent it. proposals: what agents put to them and their answers. jobs: background work
+  // (CFD checks, optimizations) and its results. Ids are unique within a user, and every read names the user.
+  `CREATE TABLE IF NOT EXISTS screens (
+     user_id TEXT NOT NULL, page TEXT NOT NULL, design TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
+     PRIMARY KEY (user_id, page))`,
+  `CREATE TABLE IF NOT EXISTS proposals (
+     user_id TEXT NOT NULL, id TEXT NOT NULL, proposal TEXT NOT NULL, status TEXT NOT NULL,
+     created_at TIMESTAMPTZ NOT NULL, answered_at TIMESTAMPTZ,
+     PRIMARY KEY (user_id, id))`,
+  'CREATE INDEX IF NOT EXISTS proposals_user ON proposals (user_id, created_at)',
+  `CREATE TABLE IF NOT EXISTS jobs (
+     user_id TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL,
+     result TEXT, error TEXT, created_at TIMESTAMPTZ NOT NULL, finished_at TIMESTAMPTZ,
+     PRIMARY KEY (user_id, id))`,
+  'CREATE INDEX IF NOT EXISTS jobs_user ON jobs (user_id, kind, created_at)',
+  // everyone who has signed in to the hosted service (server/hosted.js): the row is the claim that makes a new
+  // user's own organization once, however many servers see their first request at the same moment
+  'CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL)',
 ];
 
-const handle = (pg) => ({
-  query: async (sql, params = []) => (await pg.query(sql, params)).rows,
-  run: async (sql, params = []) => (await pg.query(sql, params)).affectedRows || 0,
+const handle = (query) => ({
+  query: async (sql, params = []) => (await query(sql, params)).rows,
+  run: async (sql, params = []) => {
+    const { affectedRows, command, rowCount } = await query(sql, params);
+    // pg reports SELECT's row count too. Match the command tags PGlite counts as rows changed.
+    return affectedRows ?? (/^(INSERT|UPDATE|DELETE|COPY|MERGE)$/.test(command) ? rowCount ?? 0 : 0);
+  },
 });
+
+export function dsqlMigration(sql) {
+  return sql.replace(/^(CREATE INDEX) (?!ASYNC\b)/i, '$1 ASYNC ');
+}
+
+async function migrate(db, dsql = false) {
+  // Two servers starting on an empty database can both find a table missing: the second one's CREATE then fails on
+  // the catalog's own unique rule. Asked again it finds the table there; an index DSQL is already building is done.
+  const create = async (sql) => {
+    try { await db.run(sql); } catch (e) {
+      if (e?.code !== '23505' && e?.code !== '42P07') throw e;
+      if (!(dsql && sql.startsWith('CREATE INDEX ASYNC '))) await db.run(sql);
+    }
+  };
+  await create('CREATE TABLE IF NOT EXISTS schema_version (id INTEGER PRIMARY KEY, at TIMESTAMPTZ NOT NULL)');
+  const [{ done }] = await db.query('SELECT COUNT(*)::int AS done FROM schema_version');
+  for (let i = done; i < MIGRATIONS.length; i++) {
+    const sql = dsql ? dsqlMigration(MIGRATIONS[i]) : MIGRATIONS[i];
+    await create(sql);
+    await db.run('INSERT INTO schema_version (id, at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+      [i + 1, new Date().toISOString()]);
+  }
+}
 
 // Opens (or makes) the database in the folder `dir`; with no folder it is in memory, gone when closed (the tests').
 export async function openDb(dir) {
   if (dir) fs.mkdirSync(dir, { recursive: true });
-  const pg = new PGlite(dir || undefined), db = handle(pg);
-  await db.run('CREATE TABLE IF NOT EXISTS schema_version (id INTEGER PRIMARY KEY, at TIMESTAMPTZ NOT NULL)');
-  const [{ done }] = await db.query('SELECT COUNT(*)::int AS done FROM schema_version');
-  for (let i = done; i < MIGRATIONS.length; i++) {
-    await db.run(MIGRATIONS[i]);
-    await db.run('INSERT INTO schema_version (id, at) VALUES ($1, $2)', [i + 1, new Date().toISOString()]);
+  const lite = new PGlite(dir || undefined), db = handle(lite.query.bind(lite));
+  await migrate(db);
+  return { ...db, tx: (fn) => lite.transaction((t) => fn(handle(t.query.bind(t)))), close: () => lite.close() };
+}
+
+export function dbConfig(env = process.env) {
+  const { DSQL_ENDPOINT: endpoint, DATABASE_URL: connectionString } = env;
+  if (endpoint && connectionString) throw new Error('Set only one of DSQL_ENDPOINT and DATABASE_URL.');
+  if (!endpoint) return connectionString ? { connectionString } : null;
+  const region = env.DSQL_REGION || env.AWS_REGION || /^.+\.dsql\.([^.]+)\.on\.aws$/i.exec(endpoint)?.[1];
+  if (!region) throw new Error('Set DSQL_REGION or AWS_REGION for DSQL_ENDPOINT, or use a DSQL cluster hostname.');
+  return { endpoint, region, user: env.DSQL_USER || 'admin' };
+}
+
+// Use the same timestamp and integer parsers as PGlite, including BigInt outside the safe integer range.
+const { DATE, INT8, TIMESTAMP, TIMESTAMPTZ } = liteTypes;
+const sharedTypes = new Set([DATE, INT8, TIMESTAMP, TIMESTAMPTZ]);
+const types = {
+  getTypeParser: (oid, format) => format === 'text' && sharedTypes.has(oid)
+    ? liteTypes.parsers[oid] : pg.types.getTypeParser(oid, format),
+};
+
+export async function openPostgres(config, { Pool = pg.Pool, signer, sleep = delay } = {}) {
+  const { endpoint, region, user = 'admin', connectionString } = config;
+  let options = { connectionString };
+  if (endpoint) {
+    const auth = signer ?? new DsqlSigner({ hostname: endpoint, region });
+    options = {
+      host: endpoint, port: 5432, database: 'postgres', user, ssl: { rejectUnauthorized: true },
+      password: async () => user === 'admin' ? auth.getDbConnectAdminAuthToken() : auth.getDbConnectAuthToken(),
+      maxLifetimeSeconds: 2700, idleTimeoutMillis: 10_000,
+    };
   }
-  return { ...db, tx: (fn) => pg.transaction((t) => fn(handle(t))), close: () => pg.close() };
+  // (a connection that never completes must not hold a starting server past its start-up time)
+  const pool = new Pool({ ...options, max: 4, connectionTimeoutMillis: 10_000, types });
+  // an idle connection the server dropped: the pool has already let it go, so this is only worth a line in the log
+  pool.on('error', (e) => console.error('database connection dropped:', e.message));
+
+  const retry = async (fn) => {
+    for (let attempt = 1; ; attempt++) {
+      try { return await fn(); } catch (e) {
+        if (e?.code !== '40001' || attempt === 3) throw e;
+        await sleep(10 * attempt + Math.floor(Math.random() * 10));
+      }
+    }
+  };
+  const db = handle((sql, params) => retry(() => pool.query(sql, params)));
+  const tx = (fn) => retry(async () => {
+    const client = await pool.connect();
+    let discard = false;
+    try {
+      await client.query('BEGIN');
+      const value = await fn(handle(client.query.bind(client)));
+      await client.query('COMMIT');
+      return value;
+    } catch (e) {
+      try { await client.query('ROLLBACK'); } catch { discard = true; }
+      throw e;
+    } finally {
+      client.release(discard);
+    }
+  });
+  try { await migrate(db, Boolean(endpoint)); } catch (e) {
+    await pool.end().catch(() => {});
+    throw e;
+  }
+  return { ...db, tx, close: () => pool.end() };
 }

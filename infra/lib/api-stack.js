@@ -10,12 +10,13 @@ import { fileURLToPath } from 'node:url';
 import cdk from 'aws-cdk-lib';
 import lambda from 'aws-cdk-lib/aws-lambda';
 import ecrAssets from 'aws-cdk-lib/aws-ecr-assets';
+import iam from 'aws-cdk-lib/aws-iam';
 import logs from 'aws-cdk-lib/aws-logs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 export class ApiStack extends cdk.Stack {
-  constructor(scope, id, { table, files, mcpUrl, authIssuer, authScope, ...props }) {
+  constructor(scope, id, { clusterArn, clusterEndpoint, files, mcpUrl, authIssuer, authScope, ...props }) {
     super(scope, id, props);
     const fn = new lambda.DockerImageFunction(this, 'Server', {
       code: lambda.DockerImageCode.fromImageAsset(root, { file: 'infra/lambda.Dockerfile', platform: ecrAssets.Platform.LINUX_ARM64 }),
@@ -25,11 +26,12 @@ export class ApiStack extends cdk.Stack {
       environment: {
         AUTH_ISSUER: authIssuer, MCP_URL: mcpUrl, AUTH_SCOPE: authScope,
         SOLVER_THREADS: '2',
-        TABLE_NAME: table.tableName, FILES_BUCKET: files.bucketName,
+        DSQL_ENDPOINT: clusterEndpoint, FILES_BUCKET: files.bucketName,
       },
       logGroup: new logs.LogGroup(this, 'Logs', { retention: logs.RetentionDays.ONE_MONTH, removalPolicy: cdk.RemovalPolicy.DESTROY }),
     });
-    table.grantReadWriteData(fn);
+    // The server signs in as the database admin because it creates its own tables.
+    fn.addToRolePolicy(new iam.PolicyStatement({ actions: ['dsql:DbConnectAdmin'], resources: [clusterArn] }));
     files.grantReadWrite(fn);
     // No IAM in front: the server checks every caller's token itself (server/auth.js). The URL also answers directly,
     // past CloudFront; nothing there is open that CloudFront's path isn't.

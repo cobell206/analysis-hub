@@ -19,7 +19,7 @@ splits those that pass from those that don't and orders each side, in the browse
 optimization, shown by `src/components/calc/Ranking.jsx`) and on the server (`optimize_beam`) alike. The best that
 passes a whole catalog is the best there is, so a ranking has no budget, no convergence and no ties to report.
 
-The Heat sink page runs this document's search too: its Optimization section poses a problem
+On the local server, the Heat sink page runs this search too. Its Optimization section poses a problem
 (`src/lib/thermal/optimize.js`: a goal, the settings to change from half to double, limits on the rest) and sends it
 to `POST /api/optimize` (`optimizeRouter` in `server/study.js`), which runs it on the same optimizer and in the same
 queue as `optimize_design`; `GET /api/optimize/:id?wait=s` reads the job, `POST /api/optimize/:id/cancel` stops it.
@@ -242,8 +242,8 @@ halves the wall time and doubles the load; the tool tells agents not to unless t
 at most 50) and return the result if it is done, which a problem of two or three variables is (2–5 s); otherwise
 `{ id, status: "running", progress }`. `check_optimization { id, wait? }` reads it (phase, solves so far, the best
 so far) and can wait; `cancel_optimization { id }` stops it and returns the best found, confirmed. Every job, its
-request and its result are kept in the server's store (`server/db.js`, the newest 200 jobs), so a finished run can be
-read after a restart; one that a restart cut short reads as failed.
+request and its result are kept in Postgres (`server/store.js`, the newest 200 jobs per user). A finished run can
+be read after a restart. Local startup marks unfinished jobs as failed.
 
 ## 6. What the solver's error does to the answer
 
@@ -366,6 +366,8 @@ dp ≤ 25 and fin.N × fin.t ≤ 40) reaches the same design from three seeds (1
 2.85 mm base, at the temperature limit and 2% under the pressure limit) and converges in 330–407 solves, 24–29 s.
 
 ## 8. The MCP tools
+
+These heat sink optimization tools are available on the local server.
 
 | Tool | Arguments | Returns |
 |---|---|---|

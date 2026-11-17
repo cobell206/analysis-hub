@@ -1,4 +1,4 @@
-// Sign-in for the hosted service: /mcp as an OAuth 2.1 resource server, as the MCP authorization specification has it.
+// Sign-in for the hosted service: the OAuth 2.1 resource server for /mcp and the page's API.
 // The server never signs anyone in. An authorization server does (an Amazon Cognito user pool, with dynamic client
 // registration and resource binding turned on; any OAuth 2.1 server that issues JWT access tokens works), and this
 // checks the access token it issued on every request:
@@ -16,6 +16,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { LOCAL_USER } from './projects.js';
 
 const url = (name, value) => {
   let u = null;
@@ -52,6 +53,10 @@ export function tokenVerifier(cfg, keys = createRemoteJWKSet(new URL(cfg.jwksUri
         throw new InvalidTokenError(e?.code === 'ERR_JWT_EXPIRED' ? 'Token has expired' : 'Token is not valid for this server');
       }
       if (claims.token_use !== undefined && claims.token_use !== 'access') throw new InvalidTokenError('Not an access token');
+      // The PGlite fallback can share a directory with the local server, whose user id is reserved.
+      if (typeof claims.sub !== 'string' || !claims.sub || claims.sub === LOCAL_USER) {
+        throw new InvalidTokenError('Token has no valid subject');
+      }
       return {
         token, clientId: String(claims.client_id ?? claims.azp ?? ''), scopes: typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : [],
         expiresAt: claims.exp, resource: new URL(cfg.resource), extra: { sub: claims.sub },
@@ -61,7 +66,7 @@ export function tokenVerifier(cfg, keys = createRemoteJWKSet(new URL(cfg.jwksUri
 }
 
 // Hosted mode's two pieces: metadata, a router for the app's root that serves the protected resource metadata (at
-// the well-known path for the MCP URL's own path, and at the bare one); and guard, the middleware in front of /mcp.
+// the well-known path for the MCP URL's own path, and at the bare one); and guard, the middleware for /mcp and /api.
 export function hostedAuth(cfg, keys) {
   if (!cfg) return null;
   const metadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(cfg.resource));

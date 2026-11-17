@@ -13,8 +13,8 @@ A second page, the [beam calculator](#beam-calculator) at `/beam`, is a closed-f
 bending theory, with nothing to calibrate. A third, the [fastener calculator](#fastener-calculator) at `/joints`, is
 closed form too: a preloaded bolted joint or a pinned joint, every way it can fail checked on its own.
 
-Status: version 0.1.0, a single-user tool for one machine. Every timing in this README was measured on an Apple M5
-laptop (10 cores, 16 GB, arm64).
+Version 0.1.0 runs locally for one user or in hosted mode with sign-in. Timings are from an Apple M5 laptop
+(10 cores, 16 GB, arm64).
 
 ![The Thermal page: the headline numbers, the sink's temperature field in 3D with its hottest and coolest points
 marked, and the temperatures along the flow and up a fin](docs/images/thermal-page.jpg)
@@ -32,6 +32,8 @@ marked, and the temperatures along the flow and up a fin](docs/images/thermal-pa
 - [MCP interface](#mcp-interface)
 - [Design decisions and trade-offs](#design-decisions-and-trade-offs)
 - [Security model](#security-model)
+  - [Hosted mode](#hosted-mode)
+  - [AWS deployment](#aws-deployment)
 - [Configuration](#configuration)
 - [Repository layout](#repository-layout)
 - [Testing](#testing)
@@ -44,7 +46,7 @@ marked, and the temperatures along the flow and up a fin](docs/images/thermal-pa
 
 | Need | For | Notes |
 | --- | --- | --- |
-| Node.js 22.13 or newer | Everything | Set in `package.json` `engines`. The server uses the built-in `node:sqlite`. |
+| Node.js 22.13 or newer | Everything | Set in `package.json` `engines`. |
 | Docker Desktop | The container deployment and the CFD check | Give Docker 10 GB of memory for the OpenFOAM build and runs. |
 | The OpenFOAM image and volume | The CFD check and the CFD validation scripts | Built once, on the host: see [CFD check](#cfd-check-optional). |
 | The SU2 image | The pin-fin validation scripts only | Build steps are in the header of `cfd/su2/Dockerfile`. |
@@ -104,8 +106,9 @@ the procedure for moving to a newer `develop` are in [cfd/openfoam/README.md](cf
 
 ### Connecting an MCP client
 
-The endpoint is `http://127.0.0.1:3100/mcp`. `.mcp.json` registers it under the name `heatsink` for clients that read
-that file. The tools are listed under [MCP interface](#mcp-interface).
+The local endpoint is `http://127.0.0.1:3100/mcp`. `.mcp.json` registers it under the name `heatsink` for clients
+that read that file. For a signed-in client, use the configured `MCP_URL`. See [MCP interface](#mcp-interface) and
+[Hosted mode](#hosted-mode).
 
 ## What it models
 
@@ -172,9 +175,8 @@ runs.
   Projects and calculations are renamed and deleted here.
 - **Organizations.** A project belongs to an organization: a company's account, or one person's own. Everyone has one
   of their own, with a first project in it. Members read and write its projects; an admin also manages members; an
-  owner also makes owners, and an organization always keeps one. To anyone outside an organization its projects are
-  not there. On this machine there is one user in one organization, so the page shows neither; the member operations
-  exist in the store (`server/workspace.js`) and are tested, with no page for them yet.
+  owner also makes owners, and an organization always keeps one. Projects are visible only to their organization's
+  members. On a laptop the organization is named `Local`. The member operations are in `server/workspace.js`.
 - **Limits.** 100 projects to an organization, 100 calculations to a project, the newest 20 runs to a calculation,
   names of 48 characters, 200 kB of inputs. A run's case files may be deleted 30 days after it finishes (on this
   machine `CFD_KEEP` deletes them sooner); its record and results stay.
@@ -308,6 +310,8 @@ within 20 %. It is a designer's first check, not a design code.
 
 ## Architecture
 
+The local server connects the calculators, agents and background jobs.
+
 ```
   Browser                                       MCP client (agent)
  ┌────────────────────────────────┐                    │
@@ -323,13 +327,12 @@ within 20 %. It is a designer's first check, not a design code.
   src/engine/thermal, src/lib/thermal ─────►│     engine: src/engine/thermal       │
                                             │   optimizer lane, CFD job queue      │
                                             └──────┬───────────────────┬───────────┘
-                                                   │ node:sqlite       │ docker run --rm --cpus=N
+                                                   │ Postgres          │ docker run --rm --cpus=N
                                                    ▼                   ▼
-                                          data/analysis.db    OpenFOAM container, one per run
-                                          screen, proposals,  image  analysis/openfoam-build
-                                          jobs                volume openfoam-develop (read-only)
-                                          data/projects       case files in cfd/runs/job-<id>
-                                          (Postgres: PGlite)
+                                          data/projects       OpenFOAM container, one per run
+                                          projects and        image  analysis/openfoam-build
+                                          working state       volume openfoam-develop (read-only)
+                                                              case files in cfd/runs/job-<id>
 ```
 
 | Component | Where | Role |
@@ -341,16 +344,16 @@ within 20 %. It is a designer's first check, not a design code.
 | Thread pool | `server/pool.js` | `worker_threads` running the engine for agents: one per core less two, at most eight. |
 | Optimizer | `server/optimize.js`, `server/optimizer.js`, `server/expr.js` | A search over the engine, run as a job on its own lane of the pool. |
 | CFD jobs | `server/cfd/` | Writes an OpenFOAM case, runs it in a container, reads its monitors and compares them with the engine. |
-| Projects | `server/workspace.js`, `server/pg.js`, `server/projects.js` | Organizations, projects, calculations and runs in Postgres (PGlite, in this process), and their routes. See [Storage](#storage). |
-| Store | `server/db.js` | This machine's own state, in one SQLite file. See [Storage](#storage). |
+| Projects | `server/workspace.js`, `server/projects.js` | Organizations, projects, calculations and runs, and their routes. |
+| Storage | `server/pg.js`, `server/store.js` | The Postgres connection and schema, and each user's working state. |
 
 How the parts interact:
 
-1. **Editing.** The page solves locally in its worker. It also sends the design to `PUT /api/screen`, so an agent can
-   read what the user is looking at.
-2. **An agent's call.** Each `POST /mcp` is one JSON-RPC exchange with a fresh MCP server instance. A tool resolves
-   its design (`"current"`, `"default"`, `"saved:<name>"`, a heat sink saved in one of the user's projects, or an
-   object), solves it on a pool thread and returns a report with its trust block.
+1. **Editing.** The Thermal page solves in its worker. It also sends the design to `PUT /api/screen`, so an agent
+   can read what the user is looking at. The Beam and Fasteners pages send their designs to `/api/screen/beam` and
+   `/api/screen/joint`.
+2. **An agent's call.** Each `POST /mcp` uses a fresh MCP server instance. A heat sink solve runs on a pool thread
+   and returns a report with its trust block.
 3. **A proposal or a pointer.** `propose_design` stores a proposal and pushes it to open pages over server-sent events
    (`GET /api/events`). The user's click is posted to `/api/proposals/:id`; `check_proposal` reads the answer.
    `show_user` pushes a pointer (a section, a sensitivity row, a temperature view, probes or a playback time) over the
@@ -364,13 +367,13 @@ SU2 is not part of the running app. Only the pin-fin validation scripts use it (
 
 ### Storage
 
-There are two databases, both in `DATA_DIR`.
+One database holds projects and each user's working state. By default, [PGlite](https://pglite.dev) runs Postgres
+inside the server process and stores it in `DATA_DIR/projects` (`data/projects` by default). In hosted mode, set
+`DATABASE_URL` for Postgres or `DSQL_ENDPOINT` for Aurora DSQL. Set at most one. With both unset, hosted mode also
+uses PGlite, so sign-in can be tried on a laptop.
 
-**What users keep** is in Postgres, in the folder `data/projects`. On this machine the Postgres is
-[PGlite](https://pglite.dev): Postgres built to run inside the server's own process, from an npm package, with no
-service to run. The hosted service is to use Aurora DSQL, which takes the same SQL, so `server/pg.js` keeps to what
-DSQL accepts: no triggers, sequences or temporary tables, ids made as UUIDs in the server, one schema statement to a
-transaction, and never more than 3,000 rows changed in one (the [limits](#projects) keep a project under that).
+The schema statements run in order and are recorded in `schema_version`. DSQL uses `CREATE INDEX ASYNC`. The
+[project limits](#projects) keep a project deletion under DSQL's 3,000-row transaction limit.
 
 | Table | Holds |
 | --- | --- |
@@ -379,25 +382,22 @@ transaction, and never more than 3,000 rows changed in one (the [limits](#projec
 | `projects` | An organization's projects, unique by name in any case |
 | `calculations` | A project's calculations: kind, name (unique in the project for its kind), inputs, results, and a version that counts its saves, so a save over someone else's newer one is refused |
 | `runs` | A calculation's runs: request, result, where its files are, their size and when they may go |
+| `users` | The users set up on first use in hosted mode |
+| `screens` | The last design each user sent from each calculator page |
+| `proposals` | Agents' proposals and the user's answers (newest 200 per user) |
+| `jobs` | CFD checks and heat sink optimizations with requests and results (newest 200 per user) |
 
-Every operation in `server/workspace.js` names the user it is for and joins through `members`, so a user reaches only
-their organizations' rows. On this machine the user is always `local`. The schema is a list of statements run in order
-and counted in `schema_version`.
+Working state is keyed by user. Project access is checked through `members`. The local server uses the reserved
+user id `local`.
 
-**This machine's own state** is in `data/analysis.db` (SQLite, WAL mode):
+If `DATA_DIR/analysis.db` exists, local startup opens the old SQLite file for a one-time import. The old Thermal
+screen, proposals and jobs go into the working store for `local`. Old saved designs are copied into a `Saved designs`
+project (with a numbered suffix if needed), and any copy errors are logged. The server marks the legacy data as
+moved in SQLite and closes the file. Later starts can reopen it to check the markers.
 
-| Table | Holds |
-| --- | --- |
-| `screen` | The design last on screen (one row) |
-| `proposals` | Agents' proposals and the user's answers (newest 200 kept) |
-| `jobs` | CFD checks and optimizations with their requests and results (newest 200 kept) |
-| `designs` | The saved designs from before there were projects. At start-up any not yet moved are copied into a project named Saved designs, once |
-
-Its migrations run in order at start-up and are counted in `PRAGMA user_version`. A job that was queued or running
-when the server stopped is marked failed at the next start. CFD case files stay on disk for the newest checks only
-(`CFD_KEEP`, about 80 MB each); the stored result holds everything the page and the agents read, and the page shows
-the last finished check again when it opens. The design being edited on each page is also kept in the browser's local
-storage, with which saved calculation it is.
+Local startup marks queued and running jobs as failed. CFD case files stay on disk for the newest checks only
+(`CFD_KEEP`, about 80 MB each). The page can find a finished check again from its stored result. The browser also
+keeps the design being edited and its saved calculation id in local storage.
 
 ## Physics model
 
@@ -520,21 +520,26 @@ The optimizer reports a gain smaller than the expected error as a tie and says w
 
 ## MCP interface
 
-Twenty-four tools, defined in `server/mcp.js`. `describe_model` returns every setting, limit, metric and the optimization
-syntax, so a client needs no other documentation; `describe_beam` and `describe_joint` do the same for the beam and
-fastener calculators.
+The local server offers 24 tools and the hosted server offers 15 (`server/mcp.js`). `describe_model` gives the heat
+sink settings, limits and metrics. Locally it also gives the heat sink optimization syntax. `describe_beam` and
+`describe_joint` describe the other calculators.
 
-| Group | Tools | Notes |
-| --- | --- | --- |
-| Model | `describe_model` | Settings, choices, metrics, accuracy |
-| Evaluate | `evaluate_design`, `evaluate_designs`, `sweep_setting`, `compare_fin_types` | Up to 64 designs a batch and 41 values a sweep; a sweep with no values runs half to double the setting, as the page's curve. `compare_fin_types` gives this design and each type at its default sizes on one grid. `evaluate_design` also returns the hottest and coolest points, up to 16 probes and, on request, the transient run |
-| Sensitivity | `sensitivity` | Moves each setting a step either way (default 10%) and ranks the settings by the gain in any quantity (default the hottest source). Returns both sides' changes in every quantity and the slope per unit of the setting |
-| Optimize | `optimize_design`, `pareto_front`, `check_optimization`, `cancel_optimization` | Up to 8 variables. Objectives and constraints on steady metrics, the transient run or settings. Trade-off fronts of two or three objectives |
-| The user's designs | `list_designs`, `current_design`, `propose_design`, `check_proposal` | Read the saved designs and the design on screen; propose a design to the user |
-| The user's page | `show_user` | Point the user at part of their page with a note. The page goes there when they click Show me |
-| CFD | `run_cfd_check`, `check_cfd` | Queue a Tier 2 check and read its comparison |
-| Beam | `describe_beam`, `evaluate_beam`, `sweep_beam`, `optimize_beam` | The [beam calculator](#beam-calculator), metric units only. A beam is `"current"` (the Beam page's, kept in memory since the server started), `"default"` or an object. `evaluate_beam` returns reactions, the largest moment, shear, deflection and stresses with their positions, the safety factor on yield, the textbook closed form when there is one, and values at up to 32 positions or along a diagram. `sweep_beam` solves one number setting at up to 101 values. `optimize_beam` ranks every standard section by mass, deflection for the mass or outer bounds against the beam's criteria: the Beam page's own optimization (`src/lib/optimize/rank.js`) |
-| Fasteners | `describe_joint`, `evaluate_joint`, `sweep_joint` | The [fastener calculator](#fastener-calculator), metric units only. A joint is `"current"` (the Fasteners page's, kept in memory since the server started), `"default"` or an object with `kind` `"bolt"` or `"pin"`. `evaluate_joint` returns every check with its demand, capacity, factor and the factor it needs, the check that governs and whether all pass; for a bolted joint also the preload and its range, the torque and its split, the stiffnesses, in a tapped hole the engagement the screw needs and, with a bolt pattern, each bolt's tension and shear. `sweep_joint` solves one setting at up to 101 values, numbers or names, so it steps through thread sizes, grades and materials |
+Pass `"current"` for the user's last design on that calculator, `"default"` or a design object. `"current"` works
+across server restarts. Use a default or an object if no design has been sent. Heat sink tools also accept
+`"saved:<name>"` or `"saved:<project>/<name>"` when the name is shared. Agents have read-only access to saved
+calculations, and only heat sinks are exposed through MCP.
+
+| Group | Tools | Where | Notes |
+| --- | --- | --- | --- |
+| Model | `describe_model` | Both | Settings, choices, metrics, accuracy |
+| Evaluate | `evaluate_design`, `evaluate_designs`, `sweep_setting`, `compare_fin_types` | Both | Up to 64 designs a batch and 41 values a sweep. A sweep with no values runs half to double the setting, as the page's curve. `compare_fin_types` gives this design and each type at its default sizes on one grid. `evaluate_design` also returns the hottest and coolest points, up to 16 probes and, on request, the transient run |
+| Sensitivity | `sensitivity` | Both | Moves each setting a step either way (default 10%) and ranks the settings by the gain in any quantity (default the hottest source). Returns both sides' changes in every quantity and the slope per unit of the setting |
+| The user's designs | `list_designs`, `current_design` | Both | List the heat sinks in the user's projects and read their last Thermal screen |
+| Beam | `describe_beam`, `evaluate_beam`, `sweep_beam`, `optimize_beam` | Both | The [beam calculator](#beam-calculator), metric units only. `evaluate_beam` returns reactions, the largest moment, shear, deflection and stresses with their positions, the safety factor on yield, the textbook closed form when there is one, and values at up to 32 positions or along a diagram. `sweep_beam` solves one number setting at up to 101 values. `optimize_beam` ranks standard sections during the call by mass, deflection for the mass or outer bounds against the beam's criteria |
+| Fasteners | `describe_joint`, `evaluate_joint`, `sweep_joint` | Both | The [fastener calculator](#fastener-calculator), metric units only. A joint object has `kind` `"bolt"` or `"pin"`. `evaluate_joint` returns every check with its demand, capacity, factor and the factor it needs, the check that governs and whether all pass. For a bolted joint it also returns preload and its range, torque and its split, stiffnesses, engagement needed in a tapped hole and each bolt's tension and shear in a pattern. `sweep_joint` solves one setting at up to 101 values, numbers or names |
+| Heat sink optimization | `optimize_design`, `pareto_front`, `check_optimization`, `cancel_optimization` | Local | Up to 8 variables. Objectives and constraints on steady metrics, the transient run or settings. Trade-off fronts of two or three objectives |
+| Proposals and pointers | `propose_design`, `check_proposal`, `show_user` | Local | Offer a design for the user to load or dismiss, or point them at part of their open Thermal page |
+| CFD | `run_cfd_check`, `check_cfd` | Local | Queue a Tier 2 check and read its comparison |
 
 The search method, its budgets and its checks against brute force are in
 [docs/optimization.md](docs/optimization.md).
@@ -549,9 +554,8 @@ The search method, its budgets and its checks against brute force are in
 | The model is calibrated against the project's own CFD, fitted on half the cases and checked on the rest | CFD can isolate one modelling error at a time, which the available measurements cannot; the held-out half tests the fit | The calibrated range is narrow (laminar, ducted plate fins) and the CFD is laminar with constant properties |
 | OpenFOAM's `develop` branch with two patches, not a release | The patches, and tests of other people's, are only useful against the code that becomes the next release | A build of over an hour, and a moving base: the documented measurements are from commit `0d268a7ddd` |
 | Slow on purpose. An optimization holds two solves in flight (four at most), and only one optimization runs at a time. CFD runs one job at a time on 4 processes under a `--cpus` limit | Nothing here is urgent, and the laptop should stay cool. Eight MPI processes were slower than four on this machine | Wall time. Batches and sweeps still use the whole pool |
-| Long work is a job polled by id; the MCP transport is stateless | No session state on the server, and a restart loses nothing that had finished | No progress notifications; a client must poll |
-| SQLite through `node:sqlite` for this machine's state | No database service to run and no native module to build | One process and one machine. It sets the minimum Node version |
-| Postgres for what users keep: PGlite here, Aurora DSQL hosted | Organizations, members and projects are relational, and both run the same SQL; PGlite needs no service, and DSQL costs nothing idle | Two databases on this machine until the screen, proposals and jobs move too. PGlite is one process's; the SQL is held to DSQL's subset, which has not been run against DSQL yet |
+| Long work is a job polled by id. The MCP transport is stateless | Finished jobs can be read after a restart | Clients poll for progress |
+| One Postgres schema for projects and working state | PGlite runs without a database service | PGlite is local to one process. The schema is written for DSQL's SQL subset |
 | The app container starts CFD containers through the host's Docker socket | Each CFD run is already a short-lived container; the app image stays small | The container controls the host's Docker: see [Security model](#security-model). Case files must live on a named volume, because the daemon resolves bind-mount paths on the host (`caseMount` in `server/cfd/run.js`) |
 | Docker Compose, not Kubernetes | One machine and one user; a control plane would run all the time for nothing | No scheduling, scaling or rollout tooling |
 | Expressions from agents go through a hand-written arithmetic parser (`server/expr.js`) | Agent text is never evaluated as code | Only arithmetic and eight functions are available |
@@ -559,19 +563,22 @@ The search method, its budgets and its checks against brute force are in
 
 ## Security model
 
-The app assumes one trusted user on their own machine. It has no authentication, no TLS and no rate limiting.
+In both modes, `GET /api/health` is open, `/mcp` accepts only `POST` and JSON request bodies are limited to 1 MB.
+
+### Local mode
+
+The local server assumes one trusted user on their own machine. It has no authentication, TLS or rate limiting.
 
 - **Binding.** The server listens on `127.0.0.1` unless `HOST` says otherwise. In the container it listens on
   `0.0.0.0`, and Compose publishes the port on `127.0.0.1` only. Setting `HOST=0.0.0.0` outside the container, or
   removing `127.0.0.1:` from `docker-compose.yml`, exposes an unauthenticated API to the network.
-- **`/api` and `/mcp`.** The `Host` header must name this machine, and an `Origin` header, when present, must be
+- **`/api` and `/mcp`.** The `Host` header must name this machine, and an `Origin` header, when present, must name
   `localhost`, `127.0.0.1` or `[::1]` (`server/local.js`). This blocks DNS rebinding and requests from other sites'
-  pages, including a form that would start a CFD run. It also means the app refuses requests addressed to any other
-  host name, even with `HOST` widened. `/mcp` accepts only `POST`; JSON bodies are limited to 1 MB.
+  pages.
 - **What an agent can do.** Tools cannot change the user's design or saved designs. `propose_design` shows a design
-  that the user loads or dismisses, and `show_user` shows a note that the user follows or dismisses. Agents can start compute: optimizations and CFD checks, queued as described under
-  [Design decisions](#design-decisions-and-trade-offs). An optimization is capped at 2,000 solves and 900 s. Inputs are
-  validated by zod schemas and by the design model's limits.
+  that the user loads or dismisses, and `show_user` shows a note that the user follows or dismisses. Agents can
+  queue optimizations and CFD checks. An optimization is capped at 2,000 solves and 900 s. Inputs are checked
+  against zod schemas and the design model's limits.
 - **The Docker socket.** With `/var/run/docker.sock` mounted, a process in the app container can start any container
   with any mount, so a compromise of the app is a compromise of the Docker host. The mitigations are the loopback
   binding, the unprivileged `node` user (which joins group 0 to reach the socket, since Docker Desktop makes it
@@ -579,18 +586,90 @@ The app assumes one trusted user on their own machine. It has no authentication,
   volume read-only. Without the socket mount everything except the CFD check works; remove the mount if the check is not
   needed.
 
+### Hosted mode
+
+Set `AUTH_ISSUER` and `MCP_URL` to enable hosted mode. The authorization server signs the user in. The app requires
+an OAuth bearer token on `/mcp` and the protected `/api` routes. It uses the MCP SDK and `jose` to verify an unexpired
+RS256 JWT against the issuer's published keys. The token must name that issuer and include the MCP URL as its audience,
+a nonempty subject other than `local`, and `AUTH_SCOPE` if set. If the token has a `token_use` claim, it must be `access`.
+
+A missing or invalid token gets `401` with a `WWW-Authenticate` header pointing to
+`/.well-known/oauth-protected-resource/mcp`. That document names the authorization server. It is also served at
+`/.well-known/oauth-protected-resource`. A valid token missing the required scope gets `403`.
+
+The first authenticated MCP POST or supported API call uses the token's `sub` to set up the user as owner of a
+`Personal` organization with a `First project`. The [MCP table](#mcp-interface) lists the hosted tools. Hosted, the
+server serves only the built page in `dist/`, never Vite's development server.
+
+| Hosted API route | Methods |
+| --- | --- |
+| `/api/orgs` | `GET` |
+| `/api/projects` | `GET`, `POST`. `GET` takes an optional `org` query parameter and defaults to the user's first organization |
+| `/api/projects/:id` | `GET`, `PATCH`, `DELETE` |
+| `/api/projects/:id/calculations` | `POST` |
+| `/api/calculations/:id` | `GET`, `PUT`, `DELETE` |
+| `/api/screen`, `/api/screen/beam`, `/api/screen/joint` | `PUT` with `{ "design": { ... } }` |
+
+With a valid token, other API routes return `404`, including events, proposal replies, heat sink optimization and
+CFD. The browser pages have no sign-in or token handling yet. Hosted API calls to save calculations or send screen
+designs need a client that supplies the token. There is no per-user rate limit.
+
+`infra/user-pool.sh` sets up a Cognito test pool with managed login and a resource server named by `MCP_URL`.
+It lets MCP clients register dynamically for the authorization-code grant. The pool allows open sign-up and
+registration and has no registration rate limit. The script needs AWS CLI 2.40 or later. Its `status` command shows
+the pool and registered clients, `sweep` deletes registered clients and `delete` deletes the pool and its users.
+An earlier local run with a live pool verified that Claude Code could register, sign a user in and call MCP tools
+(2026-11-16).
+
+### AWS deployment
+
+The CDK app in `infra/` defines three stacks in `us-east-1`.
+
+| Stack | Resources |
+| --- | --- |
+| Data | An Aurora DSQL cluster with deletion protection and a private S3 files bucket. Both are retained when the stack is deleted. The bucket expires objects under `runs/` after 30 days |
+| Api | The Express server in an arm64 Lambda image with the AWS Lambda Web Adapter and a function URL. The role grants `dsql:DbConnectAdmin` on the cluster so the server can sign in with IAM and create its tables. The stack also passes `FILES_BUCKET`, which the server does not use yet |
+| Site | The Vite build in a private S3 bucket behind CloudFront. CloudFront forwards `/mcp`, `/api/*` and the sign-in metadata to the function URL over HTTPS with caching off and the caller's `Authorization` header |
+
+1. Choose the public hostname and get an ACM certificate for it in `us-east-1`.
+2. Run `MCP_URL=https://app.example.com/mcp infra/user-pool.sh create`, using that hostname. The script writes
+   `AUTH_ISSUER` and `AUTH_SCOPE` to `infra/.env.user-pool`.
+3. Build the page with `npm run build` at the repository root. Install the CDK app's dependencies with `npm install`
+   in `infra/`. `npm run check` there synthesizes example templates and checks the cluster, IAM and routing.
+4. In `infra/`, bootstrap the CDK environment in `us-east-1` if needed. Load the pool settings with
+   `. ./.env.user-pool` and set `CERTIFICATE_ARN` to the certificate's ARN. Use your hostname in the deploy command.
+   The CDK scope defaults to `<MCP_URL>/tools`. Set `-c authScope=...` if the authorization server uses a different
+   scope.
+
+   ```sh
+   npm run deploy -- -c domain=app.example.com -c "authIssuer=$AUTH_ISSUER" -c "certificateArn=$CERTIFICATE_ARN"
+   ```
+
+5. Point the hostname at the Site stack's `DistributionDomain` output. Connect the MCP client to `MCP_URL`.
+
+The DSQL connection and the first deployment have yet to be tried on AWS.
+
 ## Configuration
 
 Environment variables read by the server:
 
-| Variable | Default | In the image | Meaning |
+| Variable | Default | In Compose | Meaning |
 | --- | --- | --- | --- |
 | `PORT` | `3100` | `3100` | The listening port. In Compose it sets the published host port only |
 | `HOST` | `127.0.0.1` | `0.0.0.0` | The listening address |
-| `DATA_DIR` | `./data` | `/data` | The directory holding `analysis.db` and the projects' database (`projects/`) |
+| `DATA_DIR` | `./data` | `/data` | The parent directory of the PGlite database (`projects/`) and any legacy import file |
 | `NODE_ENV` | unset | `production` | `production` serves `dist/`. `npm start` sets it through the `--production` flag |
 | `CFD_KEEP` | `5` | `5` | How many CFD case directories to keep (at least 1) |
 | `CFD_RUNS_VOLUME` | unset | `analysis-cfd-runs` | The named volume that holds `cfd/runs` when the server runs in a container. Unset, cases are bind-mounted from their own path |
+| `SOLVER_THREADS` | cores less two, from 1 to 8 | unset | The solver thread count. An override is capped at 16. The Lambda stack sets 2 |
+| `AUTH_ISSUER` | unset | unset | Enables hosted mode. The issuer as given by the token's `iss` claim (Cognito uses `https://cognito-idp.<region>.amazonaws.com/<user-pool-id>`) |
+| `MCP_URL` | unset | unset | Required with `AUTH_ISSUER`. The public `/mcp` URL and the audience for tokens on both `/mcp` and `/api`. Use HTTPS except when trying sign-in on `localhost` or `127.0.0.1` |
+| `AUTH_JWKS_URI` | `<issuer>/.well-known/jwks.json` | unset | Where the issuer publishes its signing keys |
+| `AUTH_SCOPE` | unset | unset | A scope every token must carry |
+| `DATABASE_URL` | unset | unset | Hosted mode only. A Postgres connection URL |
+| `DSQL_ENDPOINT` | unset | unset | Hosted mode only. The Aurora DSQL cluster hostname. The server uses verified TLS and generates an IAM token for each new connection without a stored password |
+| `DSQL_REGION` | `AWS_REGION` or region in the cluster hostname | unset | The region used to sign DSQL tokens. `DSQL_REGION` takes precedence over both defaults |
+| `DSQL_USER` | `admin` | unset | The DSQL database user |
 
 `.mcp.json` names port 3100; change it together with `PORT`.
 
@@ -601,7 +680,7 @@ Fixed names:
 
 | Name | Kind | Holds |
 | --- | --- | --- |
-| `analysis-data` | Compose volume | The SQLite file and the projects' database |
+| `analysis-data` | Compose volume | The PGlite database and any legacy import file |
 | `analysis-cfd-runs` | Compose volume | CFD case directories, shared by the app and the OpenFOAM containers |
 | `openfoam-develop` | Docker volume | OpenFOAM's source and build |
 | `analysis/openfoam-build` | Image | The OpenFOAM toolchain |
@@ -619,10 +698,12 @@ server/
   optimize.js, optimizer.js, expr.js   The optimization jobs, the search, the expression parser
   pool.js, solve-worker.js             The solver thread pool and its lanes
   screen.js               The page link (screen, events, proposals, pointers)
-  workspace.js, pg.js     What users keep (organizations, projects, calculations, runs) and its Postgres database
+  workspace.js            Organizations, projects, calculations and runs
+  pg.js, store.js         Postgres connections and schema, and each user's working state
   projects.js, library.js The projects' routes; the saved heat sinks as agents read them
-  db.js                   This machine's own state, in SQLite
+  db.js                   Opens and marks the old SQLite file for import
   local.js                The local-only guard on /api and /mcp
+  auth.js, hosted.js      Hosted token checks and metadata, user setup and API routes
   cfd/                    OpenFOAM cases (channel, half sink, duct), the runner, the comparison, the job queue
   su2/                    The SU2 pin-cell case (validation only)
 src/
@@ -654,14 +735,15 @@ cfd/
   su2/                    The SU2 build and run script
   runs/                   CFD case directories (ignored by git, except the reduced results in calibrate/*.json)
 docs/                     Method, calibration, validation and measurements
-data/, dist/              The two databases and the Vite build (both ignored by git)
+infra/                    The CDK stacks, Lambda image, template checks and Cognito pool script
+data/, dist/              The local database and the Vite build (both ignored by git)
 Dockerfile, docker-compose.yml   The app's image and deployment
 .github/workflows/ci.yml  Lint, tests, build and the image on every push and pull request
 ```
 
 ## Testing
 
-`npm test` runs eighteen files with `node:test`: 146 tests, none of which needs Docker. Run one file at a time
+`npm test` runs twenty-one files with `node:test`: 166 tests, none of which needs Docker. Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 
@@ -672,12 +754,15 @@ whose longest test takes about 54 s.
 | `test/optimizer.test.js` | The search and the expression parser on problems with known answers, without the solver |
 | `test/optimize.test.js` | The optimization tools on the real solver, against every point of a lattice |
 | `test/mcp.test.js` | The MCP tools through the SDK's in-memory client |
-| `test/store.test.js` | This machine's store across restarts, the pruning of CFD case directories, the old saved designs moved into a project, and the saved heat sinks agents read |
+| `test/store.test.js` | Per-user working state across restarts, the legacy SQLite import, CFD case pruning and the saved heat sinks agents read |
+| `test/pg.test.js` | Migrations and workspace queries over a local PGlite socket, and DSQL signing and retry behavior with simulated connections |
 | `test/workspace.test.js` | Organizations and roles, projects, calculations and runs, what another organization's user reaches (nothing), and a restart |
 | `test/projects-api.test.js` | The projects' routes, as the page calls them |
 | `test/probe.test.js` | Probes and extremes on every fin type |
 | `test/sensitivity.test.js` | The settings moved for each kind of design, their steps and limits, the ranking, and one setting's range |
 | `test/local.test.js` | The local-only guard on `/api` and `/mcp` |
+| `test/auth.test.js` | The hosted MCP challenge and metadata, token checks and tool list |
+| `test/hosted.test.js` | First use, project and screen isolation, and available routes and tools over HTTP as two signed-in users |
 | `test/beam.test.js` | The [beam solver](#beam-calculator) against closed forms, the section properties and the US unit conversions |
 | `test/beam-mcp.test.js` | The beam tools through the SDK's in-memory client |
 | `test/joint.test.js` | The [joint solver](#fastener-calculator) against Shigley's tables and worked examples (the joint of Example 8-4, the bolt pattern of 8-7), ISO 965 thread limits, and the pinned joint by hand |
@@ -685,8 +770,7 @@ whose longest test takes about 54 s.
 | `test/duct.test.js`, `test/foamField.test.js` | The open-sink CFD mesh definition and the OpenFOAM field reader, without running CFD |
 
 CI (`.github/workflows/ci.yml`) runs lint, the suite and the production build on Node 24 for every push to `main` and
-every pull request, and builds the Docker image. The React components have no automated tests, and the routes under
-`/api` are tested only through the store and the guard, not over HTTP.
+every pull request, and builds the Docker image.
 
 ### Validation scripts
 
@@ -748,9 +832,7 @@ Beam calculator:
 - The standard sections are the European IPE, HEA and HEB series only: no American shapes (W, S, C, HSS), no
   European channels or hollow sections. Other shapes are typed from their sizes, without fillets or corner radii.
 - No timber or other materials whose strength is a code design value.
-- An agent cannot read a beam saved in a project, and the page's beam is not kept across a server restart for agents
-  (the page sends it again when it opens). `optimize_design` does not take beams; `optimize_beam` ranks the standard
-  sections only, not a section's own sizes.
+- `optimize_beam` ranks standard sections. It cannot optimize a section's own sizes.
 
 Fastener calculator:
 
@@ -766,22 +848,18 @@ Fastener calculator:
   there is no hardened dowel grade (type its strengths as a custom material), no press fit and no contact stress.
 - The materials' tensile strengths sit in the joint's own table beside the beam page's materials, not in one shared
   table.
-- An agent cannot read a joint saved in a project or propose one to the page, and the page's joint is not kept
-  across a server restart for agents (the page sends it again when it opens).
 
 Projects:
 
-- One user on this machine: there is no sign-in, and no page for an organization's members. Invitations are not built.
-- Agents read saved heat sinks only (`list_designs`, `"saved:<name>"`); no tool lists projects or saves into one.
+- Membership changes have no page or API route. Invitations are not built.
+- MCP has no tools to list projects or save calculations.
 - A calculation cannot be copied, moved to another project, or have its earlier saves read back.
 - A calculation's CFD runs are counted on the Projects page but not listed; the heat sink page shows the last check of
   the design on screen, as before.
-- The SQL is written for Aurora DSQL's subset but has only been run on PGlite.
-- The design on screen, proposals and jobs are still in SQLite, not under a project.
 
 CFD check:
 
-- Pins and strips are refused, as is a flow set by a fan or pump curve.
+- Open pin sinks and flow set by a fan or pump curve are refused.
 - The open-sink check does not solve heat.
 - Neither patch has been submitted upstream.
 - The OpenFOAM build follows a moving branch and is not pinned to a commit.
@@ -790,8 +868,7 @@ Engineering:
 
 - No LICENSE file. `package.json` marks the package private.
 - No contribution guide and no changelog.
-- No tests for the React components, HTTP tests of the projects' routes only, and no end-to-end test of the page.
-- No authentication ([Security model](#security-model)).
+- No tests for the React components and no end-to-end test of the page.
 - The suite and the app's image are checked on Linux x86-64 in CI; the CFD runs only on the arm64 M5. The OpenFOAM
   and SU2 images are set up as arm64 builds.
 

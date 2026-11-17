@@ -53,8 +53,9 @@ image, native arm64, in Docker), laminar, on one channel of a ducted plate-fin s
 half a fin and half a gap between symmetry planes, the base under them, a no-slip adiabatic shroud on the tips,
 uniform inlet velocity. All-hex blockMesh graded to the walls and the leading edge, split into fluid and solid
 (`server/cfd/channel.js`). The solver runs the same sink, heated the same way. Both use air properties near the
-coolant's mean temperature. `node validation/cfd-channel.js` and `node validation/cfd-matrix.js`; the page's "Check
-with CFD" and the MCP tool `run_cfd_check` run the same comparison on the design on screen.
+coolant's mean temperature. The scripts are `node validation/cfd-channel.js` and `node validation/cfd-matrix.js`.
+On the local server, the page's "Check with CFD" and the MCP tool `run_cfd_check` run the same comparison on the
+design on screen.
 
 **Mesh study, the default sink** (100 × 100 mm base 6 mm, 20 fins 35 × 1.2 mm, 3 m/s, 60 W, 25 °C inlet; Re_Dh 1713):
 

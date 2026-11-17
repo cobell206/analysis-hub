@@ -4,20 +4,21 @@
 // The solvers run in the browser (src/engine, in a web worker) and here, for agents: /mcp (server/mcp.js) runs the
 // same engine on a pool of threads. /api links the open page and the server (server/screen.js); /api/projects and
 // /api/calculations are what the user keeps (server/projects.js); /api/cfd runs the OpenFOAM check (server/cfd,
-// Docker). In DATA_DIR (default ./data): the projects' database (server/pg.js, the folder projects) and this machine's
-// own state (server/db.js, one SQLite file).
+// Docker). Postgres holds projects and working state. Local uses PGlite in DATA_DIR/projects (default ./data/projects);
+// hosted uses the configured database, with PGlite as a fallback for trying the signed-in service on a laptop.
 import express from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openStore } from './server/db.js';
 import { createScreen } from './server/screen.js';
 import { mcpRouter } from './server/mcp.js';
 import { optimizeRouter, studyHandlers } from './server/study.js';
-import { createCfdJobs } from './server/cfd/jobs.js';
+import { authConfig, hostedAuth } from './server/auth.js';
+import { mountHosted } from './server/hosted.js';
 import { localOnly } from './server/local.js';
-import { openDb } from './server/pg.js';
+import { dbConfig, openDb, openPostgres } from './server/pg.js';
+import { createStore, moveOldState } from './server/store.js';
 import { createWorkspace } from './server/workspace.js';
 import { LOCAL_USER, projectsRouter } from './server/projects.js';
 import { moveOldLibrary, savedDesigns } from './server/library.js';
@@ -33,31 +34,50 @@ const app = express();
 app.disable('x-powered-by');
 const server = http.createServer(app);
 
+const auth = hostedAuth(authConfig());
+const database = auth ? dbConfig() : null;
 const data = process.env.DATA_DIR || path.join(root, 'data');
-const store = openStore(path.join(data, 'analysis.db'));
-const cut = store.interruptJobs();
-if (cut) console.log(`${cut} job(s) the last server didn't finish are marked failed.`);
-// what the user keeps: on this machine there is one user, in an organization of their own
-const workspace = createWorkspace(await openDb(path.join(data, 'projects')));
-const [org] = await workspace.enter(LOCAL_USER, 'Local');
-const moved = await moveOldLibrary(store, workspace, LOCAL_USER, org.id);
-if (moved) console.log(`${moved} saved design(s) moved into the project "Saved designs".`);
-// CFD cases past their time (only those under cfd/runs are this server's to delete)
-const cases = path.join(root, 'cfd', 'runs') + path.sep;
-for (const dir of await workspace.expireFiles()) if (dir.startsWith(cases)) fs.rmSync(dir, { recursive: true, force: true });
-const screen = createScreen(store, savedDesigns(workspace, LOCAL_USER));
-const cfd = createCfdJobs(root, store, { put: (calculation, run) => workspace.putRun(LOCAL_USER, calculation, run), dropped: (dirs) => workspace.dropFiles(dirs) });
-app.get('/api/health', (req, res) => res.json({ ok: true }));
-app.use('/api', ...localOnly());
-app.use('/api', projectsRouter(workspace));
-app.use('/api', screen.router);
-app.use('/api/cfd', cfd.router);
-// the heat sink tools, one set for agents (MCP) and the page (its optimization): one optimizer, one queue
-const study = studyHandlers(screen, cfd);
-app.use('/api/optimize', optimizeRouter(study));
-app.use('/mcp', mcpRouter(screen, cfd, study));
+const db = database ? await openPostgres(database) : await openDb(path.join(data, 'projects'));
+const workspace = createWorkspace(db);
+let screen;
+if (auth) {
+  await mountHosted(app, db, workspace, auth);
+} else {
+  const store = createStore(db), state = store.of(LOCAL_USER);
+  const [org] = await workspace.enter(LOCAL_USER, 'Local');
+  const legacy = path.join(data, 'analysis.db');
+  if (fs.existsSync(legacy)) {
+    const { openOldDb } = await import('./server/db.js');
+    const old = openOldDb(legacy);
+    if (old) {
+      try {
+        await moveOldState(old, db, LOCAL_USER);
+        const moved = await moveOldLibrary(old, workspace, LOCAL_USER, org.id);
+        if (moved) console.log(`${moved} saved design(s) moved into the project "Saved designs".`);
+      } finally { old.close(); }
+    }
+  }
+  const cut = await store.interruptJobs();
+  if (cut) console.log(`${cut} job(s) the last server didn't finish are marked failed.`);
+  // CFD cases past their time (only those under cfd/runs are this server's to delete)
+  const cases = path.join(root, 'cfd', 'runs') + path.sep;
+  for (const dir of await workspace.expireFiles()) if (dir.startsWith(cases)) fs.rmSync(dir, { recursive: true, force: true });
+  screen = createScreen(state, savedDesigns(workspace, LOCAL_USER));
+  const { createCfdJobs } = await import('./server/cfd/jobs.js');
+  const cfd = createCfdJobs(root, state, { put: (calculation, run) => workspace.putRun(LOCAL_USER, calculation, run), dropped: (dirs) => workspace.dropFiles(dirs) });
+  app.get('/api/health', (req, res) => res.json({ ok: true }));
+  app.use('/api', ...localOnly());
+  app.use('/api', projectsRouter(workspace));
+  app.use('/api', screen.router);
+  app.use('/api/cfd', cfd.router);
+  // One set of heat sink handlers for agents and the page, so they share the same optimization queue.
+  const study = studyHandlers(screen, cfd);
+  app.use('/api/optimize', optimizeRouter(study));
+  app.use('/mcp', mcpRouter(screen, cfd, study));
+}
 
-if (isProd) {
+// Hosted, the page is always the built one: Vite's dev server would serve files from this folder to anyone.
+if (isProd || auth) {
   const dist = path.join(root, 'dist');
   app.use(express.static(dist));
   app.get('/{*splat}', (req, res) => res.sendFile(path.join(dist, 'index.html')));
@@ -68,12 +88,17 @@ if (isProd) {
 }
 
 server.listen(PORT, HOST, () => {
-  console.log(`Heat sink designer (${isProd ? 'production' : 'dev'}) at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  const address = `http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`;
+  if (auth) {
+    const label = database?.endpoint ? 'Aurora DSQL' : database ? 'Postgres' : 'PGlite';
+    const publicUrl = (value) => { const url = new URL(value); return url.origin + url.pathname; };
+    console.log(`Heat sink designer (hosted) at ${address}, issuer ${publicUrl(auth.config.issuer)}, MCP ${publicUrl(auth.config.resource)}, database ${label}`);
+  } else console.log(`Heat sink designer (${isProd ? 'production' : 'dev'}) at ${address}`);
 });
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.once(sig, () => {
-    screen.events.emit('shutdown'); // ends the event streams
-    server.close(() => { store.close(); workspace.close().finally(() => process.exit(0)); });
+    screen?.events.emit('shutdown'); // ends the local event streams
+    server.close(() => { workspace.close().finally(() => process.exit(0)); });
     server.closeIdleConnections();
     setTimeout(() => process.exit(0), 3000).unref();
   });

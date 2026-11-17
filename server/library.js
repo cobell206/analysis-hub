@@ -28,8 +28,8 @@ export const NO_LIBRARY = { list: async () => [], named: async (text) => { throw
 
 // The library from before there were projects (server/db.js's designs), moved once into a project of its own in the
 // organization `org`. Returns how many it moved.
-export async function moveOldLibrary(store, workspace, user, org) {
-  const old = store.designs();
+export async function moveOldLibrary(legacy, workspace, user, org) {
+  const old = legacy.designs();
   if (!old.length) return 0;
   let project = null;
   for (let i = 1; !project; i++) {
@@ -39,6 +39,6 @@ export async function moveOldLibrary(store, workspace, user, org) {
   for (const d of old) {
     try { await workspace.createCalculation(user, project.id, { kind: 'heatsink', name: d.name, inputs: d.design, results: d.metrics }); n++; } catch (e) { console.error(`moving the saved design "${d.name}"`, e.message); }
   }
-  store.designsMoved();
+  legacy.designsMoved();
   return n;
 }

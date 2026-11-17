@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The hosted service on AWS, as three stacks:
-//   Data  the per-user table and the files bucket (kept when the stack is deleted)
+//   Data  the Aurora DSQL cluster and the files bucket (kept when the stack is deleted)
 //   Api   the server (../server.js in hosted mode) as one Lambda function behind a function URL
 //   Site  the built page in S3 behind CloudFront, which also routes /mcp, /api and the sign-in metadata to the Api
 // The sign-in service itself (the Cognito user pool) is made by infra/user-pool.sh: CloudFormation can't yet turn on
@@ -26,6 +26,8 @@ const mcpUrl = `https://${domain}/mcp`, authScope = app.node.tryGetContext('auth
 const env = { region: 'us-east-1' }, prefix = 'HeatSinkDesigner';
 
 const data = new DataStack(app, `${prefix}Data`, { env });
-const api = new ApiStack(app, `${prefix}Api`, { env, table: data.table, files: data.files, mcpUrl, authIssuer, authScope });
+const api = new ApiStack(app, `${prefix}Api`, {
+  env, clusterArn: data.clusterArn, clusterEndpoint: data.clusterEndpoint, files: data.files, mcpUrl, authIssuer, authScope,
+});
 new SiteStack(app, `${prefix}Site`, { env, apiUrl: api.url, domain, certificateArn: app.node.tryGetContext('certificateArn') });
 cdk.Tags.of(app).add('project', 'heat-sink-designer');

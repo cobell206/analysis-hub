@@ -1,5 +1,5 @@
-// The projects, for the page (server/workspace.js holds them). `userOf(req)` names who is asking: on this machine
-// always the one local user, whose organization is made the first time they ask.
+// The projects, for the page (server/workspace.js holds them). `userOf(req)` names who is asking: the local user
+// on this machine, or the caller whose token was checked by the hosted server.
 //   GET    /api/orgs                           [{ id, name, role }]
 //   GET    /api/projects?org=                  an organization's projects (the user's first, with no org)
 //   POST   /api/projects                       { org?, name, note? } → the project
@@ -14,20 +14,22 @@ import express from 'express';
 
 export const LOCAL_USER = 'local';
 
-export function projectsRouter(workspace, userOf = () => LOCAL_USER) {
+export function projectsRouter(workspace, userOf = () => LOCAL_USER,
+  { before = [], orgs = (user) => workspace.enter(user, 'Local') } = {}) {
   const r = express.Router(), body = express.json({ limit: '1mb' });
+  const route = (method, path, ...handlers) => r[method](path, ...before, ...handlers);
   // the organization asked for, or the user's first
-  const orgOf = async (user, org) => (typeof org === 'string' && org ? org : (await workspace.enter(user, 'Local'))[0].id);
-  r.get('/orgs', async (req, res) => res.json(await workspace.enter(userOf(req), 'Local')));
-  r.get('/projects', async (req, res) => { const u = userOf(req); res.json(await workspace.projects(u, await orgOf(u, req.query.org))); });
-  r.post('/projects', body, async (req, res) => { const u = userOf(req), b = req.body || {}; res.json(await workspace.createProject(u, await orgOf(u, b.org), b)); });
-  r.get('/projects/:id', async (req, res) => res.json(await workspace.project(userOf(req), req.params.id)));
-  r.patch('/projects/:id', body, async (req, res) => res.json(await workspace.updateProject(userOf(req), req.params.id, req.body || {})));
-  r.delete('/projects/:id', async (req, res) => { await workspace.removeProject(userOf(req), req.params.id); res.json({ ok: true }); });
-  r.post('/projects/:id/calculations', body, async (req, res) => res.json(await workspace.createCalculation(userOf(req), req.params.id, req.body || {})));
-  r.get('/calculations/:id', async (req, res) => res.json(await workspace.calculation(userOf(req), req.params.id)));
-  r.put('/calculations/:id', body, async (req, res) => res.json(await workspace.saveCalculation(userOf(req), req.params.id, req.body || {})));
-  r.delete('/calculations/:id', async (req, res) => { await workspace.removeCalculation(userOf(req), req.params.id); res.json({ ok: true }); });
+  const orgOf = async (user, org) => (typeof org === 'string' && org ? org : (await orgs(user))[0].id);
+  route('get', '/orgs', async (req, res) => res.json(await orgs(userOf(req))));
+  route('get', '/projects', async (req, res) => { const u = userOf(req); res.json(await workspace.projects(u, await orgOf(u, req.query.org))); });
+  route('post', '/projects', body, async (req, res) => { const u = userOf(req), b = req.body || {}; res.json(await workspace.createProject(u, await orgOf(u, b.org), b)); });
+  route('get', '/projects/:id', async (req, res) => res.json(await workspace.project(userOf(req), req.params.id)));
+  route('patch', '/projects/:id', body, async (req, res) => res.json(await workspace.updateProject(userOf(req), req.params.id, req.body || {})));
+  route('delete', '/projects/:id', async (req, res) => { await workspace.removeProject(userOf(req), req.params.id); res.json({ ok: true }); });
+  route('post', '/projects/:id/calculations', body, async (req, res) => res.json(await workspace.createCalculation(userOf(req), req.params.id, req.body || {})));
+  route('get', '/calculations/:id', async (req, res) => res.json(await workspace.calculation(userOf(req), req.params.id)));
+  route('put', '/calculations/:id', body, async (req, res) => res.json(await workspace.saveCalculation(userOf(req), req.params.id, req.body || {})));
+  route('delete', '/calculations/:id', async (req, res) => { await workspace.removeCalculation(userOf(req), req.params.id); res.json({ ok: true }); });
   // (four arguments: Express's sign of an error handler)
   // eslint-disable-next-line no-unused-vars
   r.use((e, req, res, next) => {

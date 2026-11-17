@@ -492,7 +492,7 @@ async function tradeOff3(base, spec, changes, o, live, t0) {
   };
 }
 
-// The jobs. resolve: study.js's ('current' | 'default' | a design object → a design). store (server/db.js): each
+// The jobs. resolve: study.js's ('current' | 'default' | a design object → a design). store (server/store.js): each
 // job, its request and its result, so a finished run can be read after a restart.
 export function createOptimizer(resolve, store) {
   const jobs = new Map(), queue = [];
@@ -500,33 +500,47 @@ export function createOptimizer(resolve, store) {
 
   const view = (j) => ({
     id: j.id, status: j.status,
-    ...(j.status === 'queued' ? { ahead: queue.indexOf(j) + (running ? 1 : 0) } : {}),
+    ...(j.status === 'queued' && !j.finishing ? { ahead: queue.indexOf(j) + Number(running?.status === 'running') } : {}),
     ...(j.status === 'running' ? { progress: { ...j.live.progress, seconds: +((performance.now() - j.t0) / 1000).toFixed(1) } } : {}),
     ...(j.finished ? {} : { next: 'check_optimization with this id (it can wait); cancel_optimization stops it and keeps the best so far' }),
     ...(j.error ? { error: j.error } : {}), ...(j.result || {}),
   });
+  const save = async (j) => store?.putJob({ id: j.id, kind: j.kind, status: j.status, request: j.request,
+    result: j.result || null, error: j.error || null, submitted: j.submitted, finished: j.finished || null });
+  const finish = async (j, status, result, error) => {
+    j.finishing = true;
+    try {
+      if (j.status === 'queued') await j.saved; // a queued cancellation must follow the job's first write
+      await save({ ...j, status, result, error, finished: new Date().toISOString() });
+      Object.assign(j, { status, result, error });
+    } catch (e) { console.error('saving the optimization', e); j.writeError = e; }
+    finally { j.finish(); }
+  };
   async function pump() {
     if (running || !queue.length) return;
-    const j = (running = queue.shift());
+    // Keep the head in the queue where cancel can find it while its first write is pending.
+    const j = (running = queue[0]);
+    try { await j.saved; } catch { jobs.delete(j.id); }
+    const atHead = queue[0] === j;
+    if (atHead) queue.shift();
+    if (!atHead || !jobs.has(j.id)) { running = null; pump(); return; }
     j.status = 'running'; j.t0 = performance.now(); j.live.deadline = j.t0 + j.seconds * 1000;
+    let result, error, status;
     try {
-      j.result = await j.work(j.live, j.t0);
-      j.status = j.live.cancel ? 'cancelled' : 'done';
+      result = await j.work(j.live, j.t0);
+      status = j.live.cancel ? 'cancelled' : 'done';
     } catch (e) {
       if (!e.expose) console.error(e);
-      j.status = 'failed'; j.error = e.expose ? e.message : `Server error: ${e.message}`;
-    } finally {
-      running = null; j.finish(); save(j); pump();
+      status = 'failed'; error = e.expose ? e.message : `Server error: ${e.message}`;
     }
+    await finish(j, status, result, error);
+    running = null; pump();
   }
-  const save = (j) => {
-    try { store?.putJob({ id: j.id, kind: j.kind, status: j.status, request: j.request, result: j.result || null, error: j.error || null, submitted: j.submitted, finished: j.finished ? new Date().toISOString() : null }); }
-    catch (e) { console.error('saving the optimization', e); }
-  };
   // a run in memory, or a finished one from the store (one a restart cut short reads as failed)
-  const find = (id) => {
-    if (jobs.has(id)) return jobs.get(id);
-    const r = store?.job(id);
+  const find = async (id) => {
+    const j = jobs.get(id);
+    if (j) { await j.saved; return j; }
+    const r = await store?.job(id);
     if (r?.kind !== 'optimize' && r?.kind !== 'pareto') throw bad('No such optimization.');
     return { id: r.id, status: r.status, result: r.result, error: r.error, finished: true, done: Promise.resolve() };
   };
@@ -534,18 +548,21 @@ export function createOptimizer(resolve, store) {
     let timer;
     if (wait > 0 && !j.finished) await Promise.race([j.done, new Promise((r) => { timer = setTimeout(r, Math.min(wait, OPTIMIZE.maxWait) * 1000); })]);
     clearTimeout(timer);
+    if (j.writeError) throw j.writeError;
     return view(j);
   };
   // One run at a time: queues the work and waits up to `wait` seconds for it. kind 'optimize' | 'pareto', request:
   // the call's arguments, for the store.
-  const submit = (kind, request, work, seconds, wait) => {
+  const submit = async (kind, request, work, seconds, wait) => {
     const { wait: _w, ...asked } = request;
     const j = { id: randomUUID().slice(0, 8), kind, request: asked, submitted: new Date().toISOString(), status: 'queued', work, seconds, live: { cancel: false, progress: { phase: 'queued' } }, finished: false };
     j.done = new Promise((r) => { j.finish = () => { j.finished = true; r(); }; });
-    jobs.set(j.id, j); queue.push(j); save(j);
-    // the store keeps them all; memory keeps the last few
+    j.saved = save(j);
+    jobs.set(j.id, j); queue.push(j);
+    // the store keeps the job history; memory keeps the last few
     for (const [id, old] of jobs) { if (jobs.size <= OPTIMIZE.kept) break; if (old.finished) jobs.delete(id); }
     pump();
+    await j.saved;
     return waited(j, wait);
   };
   const options = ({ budget, starts = 5, seed = 1, concurrency = OPTIMIZE.concurrency, grid = 'coarse', confirm = 'normal', seconds }, p) => ({
@@ -557,13 +574,13 @@ export function createOptimizer(resolve, store) {
 
   return {
     // The problem is checked here, before it is queued, so a mistake comes back at once.
-    start(a) {
-      const changes = a.changes || [], base = applyChanges(resolve(a.design), changes), p = pose(base, a, changes), o = options(a, p);
+    async start(a) {
+      const changes = a.changes || [], base = applyChanges(await resolve(a.design), changes), p = pose(base, a, changes), o = options(a, p);
       return submit('optimize', a, async (live, t0) => summarize(p, o, await solveProblem(p, o, live, { run: lane(o.concurrency), cache: new Map() }), (performance.now() - t0) / 1000), o.seconds, a.wait);
     },
     // against: one quantity (a curve) or two (a surface)
-    tradeOff(a) {
-      const changes = a.changes || [], base = applyChanges(resolve(a.design), changes), three = Array.isArray(a.against), objs = [a.objective, ...(three ? a.against : [a.against])];
+    async tradeOff(a) {
+      const changes = a.changes || [], base = applyChanges(await resolve(a.design), changes), three = Array.isArray(a.against), objs = [a.objective, ...(three ? a.against : [a.against])];
       if (three && a.against.length !== 2) throw bad('against: one quantity, or a list of two for three objectives.');
       for (const obj of objs) if (typeof (obj?.minimize ?? obj?.maximize) !== 'string' || (obj.minimize !== undefined && obj.maximize !== undefined)) throw bad('objective and against: each { minimize: "a quantity" } or { maximize: "a quantity" } (no weighted sums in a trade-off).');
       // if any of them reads the run, every problem solves it, so they share their solves
@@ -572,11 +589,12 @@ export function createOptimizer(resolve, store) {
       const o = { ...options(a, p), points: three ? Math.max(2, Math.min(6, a.points ?? 4)) : Math.max(3, Math.min(9, a.points ?? 5)) };
       return submit('pareto', a, (live, t0) => (three ? tradeOff3 : tradeOff)(base, spec, changes, o, live, t0), o.seconds, a.wait);
     },
-    check: ({ id, wait = 0 }) => waited(find(id), wait),
-    cancel({ id }) {
-      const j = find(id);
-      if (j.status === 'queued') { queue.splice(queue.indexOf(j), 1); j.status = 'cancelled'; j.finish(); save(j); }
-      else if (j.status === 'running') j.live.cancel = true;
+    check: async ({ id, wait = 0 }) => waited(await find(id), wait),
+    async cancel({ id }) {
+      const j = jobs.get(id) ?? await find(id), index = queue.indexOf(j);
+      if (j.finishing) await j.done;
+      else if (index >= 0) { queue.splice(index, 1); await finish(j, 'cancelled'); }
+      else if (j.status === 'running' && !j.finished) j.live.cancel = true;
       return waited(j, j.finished ? 0 : 10);
     },
   };

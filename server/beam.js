@@ -43,7 +43,7 @@ export function completeBeam(spec = {}) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw bad('A beam design is an object: describe_beam has its fields.');
   const d = clone(DEFAULT_DESIGN);
   for (const k of Object.keys(spec)) {
-    if (!(k in d) && k !== 'supports') throw bad(`Unknown beam field "${k}": describe_beam has the fields.`);
+    if (!Object.hasOwn(d, k) && k !== 'supports') throw bad(`Unknown beam field "${k}": describe_beam has the fields.`);
     d[k] = d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) ? { ...d[k], ...spec[k] } : clone(spec[k]);
   }
   expandStandard(d);
@@ -60,10 +60,15 @@ export function applyBeamChanges(design, changes = []) {
     if (!c?.path) throw bad('A change needs a path.');
     const keys = c.path.split('.');
     let o = d;
-    for (const k of keys.slice(0, -1)) { o = o?.[k]; if (o === null || typeof o !== 'object') throw bad(`No setting at "${c.path}": describe_beam has the paths.`); }
+    const none = () => bad(`No setting at "${c.path}": describe_beam has the paths.`);
+    for (const k of keys.slice(0, -1)) {
+      if (!Object.hasOwn(o, k)) throw none();
+      o = o[k];
+      if (o === null || typeof o !== 'object') throw none();
+    }
     const last = keys[keys.length - 1];
     if (c.path === 'section.standard') { d.section.standard = c.value; expandStandard(d); continue; }
-    if (!(last in o) && !(keys.length === 1 && last === 'supports')) throw bad(`No setting at "${c.path}": describe_beam has the paths.`);
+    if (!Object.hasOwn(o, last) && !(keys.length === 1 && last === 'supports')) throw none();
     if (c.by !== undefined) {
       if (typeof o[last] !== 'number') throw bad(`${c.path} is not a number to change by.`);
       o[last] += c.by;
@@ -120,17 +125,17 @@ const sectionRow = (r) => ({
 
 // screen: the page link (server/screen.js), for the beam on the user's Beam page
 export function beamHandlers(screen) {
-  const resolve = (spec = 'current') => {
+  const resolve = async (spec = 'current') => {
     if (spec === 'default') return completeBeam();
     if (spec === 'current') {
-      const c = screen?.currentBeam?.();
+      const c = await screen?.currentBeam?.();
       if (!c) throw bad('No Beam page has sent its beam since the server started: open the Beam page, or pass design "default" or a beam object.');
       return completeBeam(c.design);
     }
     if (typeof spec === 'object') return completeBeam(spec);
     throw bad('design: "current", "default" or a beam object.');
   };
-  const prepare = ({ design, changes }) => check(applyBeamChanges(resolve(design), changes || []));
+  const prepare = async ({ design, changes }) => check(applyBeamChanges(await resolve(design), changes || []));
 
   return {
     describe: () => ({
@@ -150,10 +155,10 @@ export function beamHandlers(screen) {
       solver: 'Euler–Bernoulli bending by the direct stiffness method, integrated in closed form between the loads: exact for these loads, to rounding (the tests hold it to the textbook formulas). A solve takes well under a millisecond.',
       accuracy: 'Exact within the theory. The theory assumes small deflections, plane sections and an elastic material, and leaves out shear deflection, buckling of any kind, stress concentrations and twisting. flags name the assumptions this design strains (over yield, a short deep beam, a large deflection); unchecked names what is never checked for its shape. It is not a design-code check: no load factors, no code limits.',
     }),
-    evaluate: (a) => report(prepare(a), a),
+    evaluate: async (a) => report(await prepare(a), a),
     // the best standard section: the Beam page's own ranking (lib/beam/optimize), the whole catalog tried
-    optimize: ({ design, changes, objective = 'mass', series, top = 10 }) => {
-      const d = prepare({ design, changes }), { passing, failing } = rankSections(d, { series, objective });
+    optimize: async ({ design, changes, objective = 'mass', series, top = 10 }) => {
+      const d = await prepare({ design, changes }), { passing, failing } = rankSections(d, { series, objective });
       return {
         objective, criteria: { safety: requiredSafety(d), deflectionLimit: deflectionLimit(d) || null },
         current: { standard: standardName(d.section), ...sectionRow(verdict(d)) },
@@ -164,8 +169,8 @@ export function beamHandlers(screen) {
       };
     },
     // one number setting over a range: the metrics at each value, or why that value can't be solved
-    sweep: ({ design, changes, path, values, from, to, steps }) => {
-      const base = prepare({ design, changes });
+    sweep: async ({ design, changes, path, values, from, to, steps }) => {
+      const base = await prepare({ design, changes });
       let list = values;
       if (!list) {
         const cur = path.split('.').reduce((v, k) => (v == null ? v : v[k]), base);

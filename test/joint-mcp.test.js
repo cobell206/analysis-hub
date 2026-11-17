@@ -80,7 +80,7 @@ test('evaluate_joint reads the joint on the user\'s Fasteners page', async () =>
   const none = await call('evaluate_joint', {});
   assert.match(none.error, /No Fasteners page/);
   const d = completeJoint({ kind: 'pin', pin: { d: 16, load: 20000 } });
-  screen.putJoint(d);
+  await screen.putJoint(d);
   const { value } = await call('evaluate_joint', {});
   assert.equal(value.kind, 'pin');
   assert.equal(value.pin.d, 16);
