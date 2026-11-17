@@ -14,13 +14,14 @@ export function num(v, sign) {
 }
 
 // The writers of one unit system. Each takes the stored value: length mm, force N, moment N·mm, stress MPa,
-// dist N/mm, mass kg, lineMass kg/m, area mm², inertia mm⁴, sectionModulus mm³, modulus GPa, density kg/m³, and
+// dist N/mm, mass kg, lineMass kg/m, area mm², inertia mm⁴, sectionModulus mm³, modulus GPa, density kg/m³, rigidity
+// N·mm², and
 // momentIn N·m (a load's moment as the design keeps it). unit(kind, max): [unit, divisor] for a plot's axis or an input.
 export function unitsFor(system) {
   const unit = (kind, max) => unitFor(system, kind, max);
   const write = (kind) => (v) => { const [u, k] = unit(kind, v); return `${num(v / k)} ${u}`; };
   const U = { system, unit };
-  for (const kind of ['length', 'force', 'moment', 'momentIn', 'stress', 'dist', 'mass', 'lineMass', 'area', 'inertia', 'sectionModulus', 'modulus', 'density']) U[kind] = write(kind);
+  for (const kind of ['length', 'force', 'moment', 'momentIn', 'stress', 'dist', 'mass', 'lineMass', 'area', 'inertia', 'sectionModulus', 'modulus', 'density', 'rigidity']) U[kind] = write(kind);
   return U;
 }
 

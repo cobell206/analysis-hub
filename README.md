@@ -161,7 +161,8 @@ safety and a deflection limit, the length over a number; `src/lib/beam/optimize.
 objectives: mass; deflection for the mass (the sections that deflect less than every lighter one, since the least
 deflection alone is just the largest section); or outer bounds (depth × width). It shows the best few that pass and
 the nearest few that don't, each one click to use. It tries the whole catalog, so the best it names is the best
-there is; like the solver, it checks no buckling. The inputs are in
+there is; like the solver, it checks no buckling. A beam with no load on it shows the loads to start from in place
+of all this, beside its cross-section to scale with its mass and flexural rigidity. The inputs are in
 Settings, which the page opens with when the window has room for it.
 
 | Aspect | Options |
@@ -591,7 +592,7 @@ Dockerfile, docker-compose.yml   The app's image and deployment
 
 ## Testing
 
-`npm test` runs sixteen files with `node:test`: 134 tests, none of which needs Docker. Run one file at a time
+`npm test` runs sixteen files with `node:test`: 135 tests, none of which needs Docker. Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 

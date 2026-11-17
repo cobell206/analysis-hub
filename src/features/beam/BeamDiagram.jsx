@@ -89,7 +89,7 @@ export function BeamDiagram({ design, result, left, right, hoverX, onHoverX }) {
           </g>
         ))}
         {/* reactions: the force under each support, and a fixed end's moment under that */}
-        {result && result.reactions.map((s, i) => {
+        {result && result.reactions.filter((s) => Math.abs(s.F) > 1e-9 || Math.abs(s.M) > 1e-9).map((s, i) => {
           const x = X(s.x), up = s.F >= 0, top = y1 + 22, tip = top + 22;
           return <g key={i}>
             {Math.abs(s.F) > 1e-9 && <Arrow x={x} y0={up ? tip : top} y1={up ? top : tip} color={react} />}

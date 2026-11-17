@@ -13,6 +13,8 @@ export const SYSTEMS = {
     momentIn: ['N·m', 1], moment: ['N·m', 1e3], momentBig: ['kN·m', 1e6],
     stress: ['MPa', 1], modulus: ['GPa', 1], density: ['kg/m³', 1],
     area: ['cm²', 1e2], inertia: ['cm⁴', 1e4], sectionModulus: ['cm³', 1e3], mass: ['kg', 1], lineMass: ['kg/m', 1],
+    // flexural rigidity EI is kept in N·mm²
+    rigidity: ['kN·m²', 1e9],
   },
   us: {
     label: 'US',
@@ -20,6 +22,7 @@ export const SYSTEMS = {
     momentIn: ['lbf·ft', LBF * FT / 1e3], moment: ['lbf·ft', LBF * FT], momentBig: ['kip·ft', 1e3 * LBF * FT],
     stress: ['ksi', 1e3 * PSI], stressSmall: ['psi', PSI], modulus: ['Msi', 1e3 * PSI], density: ['lb/ft³', LB / (FT / 1e3) ** 3],
     area: ['in²', IN ** 2], inertia: ['in⁴', IN ** 4], sectionModulus: ['in³', IN ** 3], mass: ['lb', LB], lineMass: ['lb/ft', LB / (FT / 1e3)],
+    rigidity: ['kip·ft²', 1e3 * LBF * FT * FT],
   },
 };
 
