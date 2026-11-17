@@ -1,5 +1,5 @@
-// The Settings drawer: every typed input of the page, in tabs, beside the page (which makes room for it on wide
-// windows). Opened by the navbar's gear.
+// The Settings drawer: every typed input of the page on screen, in tabs, beside the page (which makes room for it on
+// wide windows). Opened by the navbar's gear.
 import { useDrawer } from '../../hooks/useDrawer.js';
 import { IconButton } from '../../components/ui/Button.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
@@ -7,23 +7,32 @@ import { Segmented } from '../../components/ui/Segmented.jsx';
 import { useSettingsDrawer } from '../../state/settingsDrawer.js';
 import { CoolantSettings, LoadSettings, SinkSettings, SolverSettings } from '../thermal/ThermalSettings.jsx';
 import { SavedDesigns } from '../thermal/SavedDesigns.jsx';
+import { BeamSettings, LoadSettings as BeamLoads } from '../beam/BeamSettings.jsx';
 
 export function SettingsButton({ className }) {
   const open = useSettingsDrawer((s) => s.open);
   return <IconButton className={className} icon="settings" label={open ? 'Close settings' : 'Settings'} aria-expanded={open} aria-controls="settings-drawer" onClick={() => useSettingsDrawer.getState().setOpen(!open)} />;
 }
 
-const TABS = [
-  { value: 'sink', label: 'Heat sink' },
-  { value: 'load', label: 'Heat load' },
-  { value: 'coolant', label: 'Coolant' },
-  { value: 'solver', label: 'Solver' },
-  { value: 'designs', label: 'Designs' },
-];
+const TABS = {
+  thermal: [
+    { value: 'sink', label: 'Heat sink' },
+    { value: 'load', label: 'Heat load' },
+    { value: 'coolant', label: 'Coolant' },
+    { value: 'solver', label: 'Solver' },
+    { value: 'designs', label: 'Designs' },
+  ],
+  beam: [
+    { value: 'beam', label: 'Beam' },
+    { value: 'loads', label: 'Loads' },
+  ],
+};
 const HELP = 'Every change is solved at once and saved on this device.';
 
-export function SettingsDrawer() {
-  const { open, section, setSection } = useSettingsDrawer();
+export function SettingsDrawer({ page = 'thermal' }) {
+  const { open, section: picked, setSection } = useSettingsDrawer();
+  // the tab picked, if this page has it: else its first
+  const tabs = TABS[page], section = tabs.some((t) => t.value === picked) ? picked : tabs[0].value;
   const close = () => useSettingsDrawer.getState().setOpen(false);
   const { shown, closing, closeRef } = useDrawer(open, close);
   return (
@@ -32,13 +41,15 @@ export function SettingsDrawer() {
         <div className="settings-drawer__title"><h2>Settings</h2><InfoTip label="Settings">{HELP}</InfoTip></div>
         <IconButton ref={closeRef} icon="close" label="Close settings" onClick={close} />
       </header>
-      <div className="settings-drawer__sections"><Segmented label="Settings section" value={section} onChange={setSection} options={TABS} /></div>
+      <div className="settings-drawer__sections"><Segmented label="Settings section" value={section} onChange={setSection} options={tabs} /></div>
       <div className="settings-drawer__body">
         {section === 'sink' && <SinkSettings />}
         {section === 'load' && <LoadSettings />}
         {section === 'coolant' && <CoolantSettings />}
         {section === 'solver' && <SolverSettings />}
         {section === 'designs' && <SavedDesigns />}
+        {section === 'beam' && <BeamSettings />}
+        {section === 'loads' && <BeamLoads />}
       </div>
     </aside>
   );

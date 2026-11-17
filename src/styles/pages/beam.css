@@ -1,0 +1,40 @@
+/* The beam page: the free-body diagram over its plots, the numbers and the section view beside them, the equations,
+   and a load's kind picker in Settings. */
+
+/* ---- along the beam: the diagram, then the plots on its x scale ---- */
+.beam-along { display: flex; flex-direction: column; }
+.beam-diagram svg { display: block; width: 100%; font-family: var(--body); touch-action: pan-y; }
+.beam-diagram__label { font: 600 var(--fs-caption) var(--body); font-variant-numeric: tabular-nums; }
+
+/* ---- beside them: the key numbers over the section view (side by side under the plots on a narrower screen) ---- */
+.beam-side { grid-column: span 4; display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.beam-side > .tile { grid-column: auto; }
+.beam-side > .section-stress { flex: 1 1 auto; display: flex; flex-direction: column; }
+@container workspace (max-width: 1099px) {
+  .beam-side { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; }
+  .beam-side > .tile { flex: 1 1 320px; }
+}
+/* the drawing takes the height the tile has left (the svg is out of flow so the box sets the size, not the drawing) */
+.section-stress__view { position: relative; flex: 1 1 auto; min-height: 170px; display: grid; align-items: center; }
+.section-stress svg { display: block; width: 100%; font-family: var(--body); }
+
+/* ---- the equations: each with its value, in columns; then what the symbols are ---- */
+.equations__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--space-7) var(--space-10); align-items: center; }
+.eq { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4); min-width: 0; color: var(--ink); }
+.eq math { font-size: 1.15em; }
+.eq__value { font: 600 var(--fs-text) var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.equations__symbols { margin-top: var(--space-7); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.equations__symbols dt { font-style: italic; }
+
+/* ---- Settings, Loads: the kind of a load and its remove button on one row ---- */
+.load-kind { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-2); }
+.load-kind .seg { flex: 1; }
+
+/* ---- the navbar's page links, after the brand: the page on screen is marked ---- */
+.navbar__pages { display: flex; gap: var(--space-1); padding-right: var(--space-7); border-right: 1px solid var(--line); }
+.navbar__pages a {
+  display: inline-flex; align-items: center; height: var(--ctl-h); padding: 0 var(--space-6); border-radius: var(--ctl-r);
+  font: 600 var(--fs-text) var(--body); color: var(--ink-2); text-decoration: none; white-space: nowrap;
+}
+.navbar__pages a:hover { color: var(--ink); background: var(--glass-fill); }
+.navbar__pages a[aria-current="page"] { color: var(--ink); background: var(--glass-fill); }

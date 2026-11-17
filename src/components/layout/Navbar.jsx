@@ -1,9 +1,10 @@
-// App navbar: the brand (back to the top), the page's section links, the Settings gear and the theme switch, in one
-// sticky glass bar at the top of the window.
+// App navbar: the brand (back to the top), the page links, the page's section links, the Settings gear and the theme
+// switch, in one sticky glass bar at the top of the window.
 import { SettingsButton } from '../../features/settings/SettingsDrawer.jsx';
 import { useThemePreference } from '../../hooks/useTheme.js';
 import { Icon } from '../ui/Icon.jsx';
 import { Segmented } from '../ui/Segmented.jsx';
+import { PAGES, go } from '../../lib/route.js';
 
 const THEMES = [
   { value: 'system', label: <Icon name="auto" />, ariaLabel: 'Match system theme', title: 'Match system theme' },
@@ -21,8 +22,9 @@ function BrandMark() {
   );
 }
 
-// children: the page's section links (a <nav className="navbar__links">). The gear is the one way to open Settings.
-export function Navbar({ children }) {
+// page: the one on screen (lib/route). children: its section links (a <nav className="navbar__links">). The gear is
+// the one way to open Settings.
+export function Navbar({ page, children }) {
   const [theme, setTheme] = useThemePreference();
   return (
     <div className="navbar-wrap">
@@ -31,6 +33,9 @@ export function Navbar({ children }) {
           <BrandMark />
           <span>Heat sink designer</span>
         </a>
+        <nav className="navbar__pages" aria-label="Pages">
+          {PAGES.map((p) => <a key={p.value} href={p.path} aria-current={p.value === page ? 'page' : undefined} onClick={(e) => go(e, p.path)}>{p.label}</a>)}
+        </nav>
         {children}
         <div className="navbar__end">
           <SettingsButton />
