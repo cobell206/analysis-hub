@@ -1,7 +1,7 @@
 // The beam page: a beam calculator. Along the beam: the free-body diagram over the shear, moment, deflection and
 // bending stress plots on one x axis; beside them the key numbers (the safety factor first) and the stresses through
 // the section's depth; under them the lightest standard section that meets the design's criteria, and the hand
-// calculation: the equations with this design's values. Every input is in the Settings drawer (the navbar's gear); the
+// calculation: the equations with this design's values. A beam with no load shows the loads to start from instead. Every input is in the Settings drawer (the navbar's gear); the
 // solver (engine/beam) is exact and takes microseconds, so the page solves as it renders.
 import { useMemo, useState } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
@@ -10,23 +10,25 @@ import { Stat, Status, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { usePalette } from '../../hooks/useTheme.js';
 import { solveBeam } from '../../engine/beam/index.js';
-import { SUPPORTS, deflectionLimit, requiredSafety } from '../../lib/beam/design.js';
+import { SUPPORTS, deflectionLimit, isLoaded, requiredSafety } from '../../lib/beam/design.js';
 import { SHAPES } from '../../engine/beam/section.js';
 import { standardName } from '../../lib/beam/sections.js';
 import { useBeam } from '../../state/beam.js';
 import { BeamDiagram } from './BeamDiagram.jsx';
 import { BeamEquations } from './BeamEquations.jsx';
 import { BeamOptimize } from './BeamOptimize.jsx';
+import { AddLoads, SectionCard } from './BeamUnloaded.jsx';
 import { SectionStress } from './SectionStress.jsx';
 import { num, useUnits } from './format.js';
 
 export const SECTIONS = [['beam-results', 'Analysis'], ['beam-optimization', 'Optimization'], ['beam-equations', 'Hand calculation']];
 
-// The section links, in the navbar: the one way to move around the page.
+// The section links, in the navbar: the one way to move around the page. A beam with no load has only its first.
 export function BeamNav() {
+  const loaded = useBeam((s) => isLoaded(s.design));
   return (
     <nav className="navbar__links" aria-label="Sections">
-      {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
+      {SECTIONS.slice(0, loaded ? undefined : 1).map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
     </nav>
   );
 }
@@ -126,7 +128,7 @@ export function BeamPage() {
   // the plots' left margin, so the diagram's x scale is theirs
   const [left, setLeft] = useState(50);
   const solved = useMemo(() => { try { return { result: solveBeam(design) }; } catch (e) { return { error: e.expose ? e.message : 'The solver stopped.' }; } }, [design]);
-  const r = solved.result;
+  const r = solved.result, loaded = isLoaded(design);
   const drawn = useMemo(() => (r ? plots(r, C, U) : null), [r, C, U]);
   // the crosshair is kept in mm; the plots read and set it in their own unit
   const xk = drawn?.xk || 1;
@@ -141,22 +143,28 @@ export function BeamPage() {
           <Section id="beam-results" title="Analysis">
             <Bento>
               <Tile span={8} spanMd={12} className="beam-along">
-                <BeamDiagram design={design} result={r} left={left} right={RIGHT} hoverX={hoverX} onHoverX={setHoverX} />
-                <ChartStack plots={drawn.stack} label="Shear, moment, deflection and bending stress along the beam" xLabel="x from the left end" xUnit={drawn.xUnit}
+                <BeamDiagram design={design} result={r} left={left} right={RIGHT} hoverX={loaded ? hoverX : null} onHoverX={loaded ? setHoverX : () => {}} />
+                {/* nothing on the beam yet: the loads to start from, in place of four flat plots */}
+                {loaded ? <ChartStack plots={drawn.stack} label="Shear, moment, deflection and bending stress along the beam" xLabel="x from the left end" xUnit={drawn.xUnit}
                   fixedX={[0, design.L / xk]} hoverX={hoverX === null ? null : hoverX / xk} onHoverX={(x) => setHoverX(x === null ? null : x * xk)} onMargin={setLeft} />
+                  : <AddLoads />}
               </Tile>
               <div className="beam-side">
-                <BeamNumbers result={r} design={design} />
-                <SectionStress result={r} design={design} hoverX={hoverX} />
+                {loaded ? <>
+                  <BeamNumbers result={r} design={design} />
+                  <SectionStress result={r} design={design} hoverX={hoverX} />
+                </> : <SectionCard result={r} design={design} />}
               </div>
             </Bento>
           </Section>
-          <Section id="beam-optimization" title="Optimization">
-            <BeamOptimize design={design} result={r} />
-          </Section>
-          <Section id="beam-equations" title="Hand calculation" hint="The textbook formulas behind the numbers above, worked with this beam's values so they can be checked on paper.">
-            <BeamEquations design={design} result={r} />
-          </Section>
+          {loaded && <>
+            <Section id="beam-optimization" title="Optimization">
+              <BeamOptimize design={design} result={r} />
+            </Section>
+            <Section id="beam-equations" title="Hand calculation" hint="The textbook formulas behind the numbers above, worked with this beam's values so they can be checked on paper.">
+              <BeamEquations design={design} result={r} />
+            </Section>
+          </>}
         </>}
       </main>
     </div>

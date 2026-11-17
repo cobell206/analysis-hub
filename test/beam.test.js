@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { solveBeam } from '../src/engine/beam/index.js';
 import { sectionProps, stressProfile } from '../src/engine/beam/section.js';
 import { standardCase } from '../src/lib/beam/cases.js';
-import { DEFAULT_DESIGN, MATERIALS, deflectionLimit, designErrors, requiredSafety } from '../src/lib/beam/design.js';
+import { DEFAULT_DESIGN, MATERIALS, deflectionLimit, designErrors, isLoaded, requiredSafety } from '../src/lib/beam/design.js';
 import { rankSections, verdict, withSection } from '../src/lib/beam/optimize.js';
 import { STANDARD_SECTIONS } from '../src/lib/beam/sections.js';
 import { SYSTEMS, unitFor } from '../src/lib/beam/units.js';
@@ -271,4 +271,16 @@ test('the lightest standard section: the whole catalog against the two criteria'
   assert.equal(compact.length, passing.length);
   for (let i = 1; i < compact.length; i++) assert.ok(compact[i].size >= compact[i - 1].size);
   assert.equal(compact[0].size, Math.min(...passing.map((r) => r.depth * r.width)));
+});
+
+test('a beam carries something or nothing: its own weight, or a load that is not zero', () => {
+  assert.equal(isLoaded(DEFAULT_DESIGN), true);
+  assert.equal(isLoaded({ ...DEFAULT_DESIGN, loads: [] }), false);
+  assert.equal(isLoaded({ ...DEFAULT_DESIGN, loads: [{ id: 1, kind: 'point', x: 500, P: 0 }, { id: 2, kind: 'dist', x0: 0, x1: 2000, w0: 0, w1: 0 }, { id: 3, kind: 'moment', x: 500, M: 0 }] }), false);
+  assert.equal(isLoaded({ ...DEFAULT_DESIGN, loads: [], selfWeight: true }), true);
+  assert.equal(isLoaded({ ...DEFAULT_DESIGN, loads: [{ id: 1, kind: 'dist', x0: 0, x1: 2000, w0: 0, w1: 2 }] }), true);
+  assert.equal(isLoaded({ ...DEFAULT_DESIGN, loads: [{ id: 1, kind: 'moment', x: 500, M: -40 }] }), true);
+  // with nothing on it the beam still solves: no reactions, no deflection, its mass and rigidity
+  const r = solveBeam({ ...DEFAULT_DESIGN, loads: [] });
+  assert.equal(r.max.M.value, 0); assert.equal(r.max.v.value, 0); assert.ok(r.summary.mass > 0 && r.summary.EI > 0);
 });
