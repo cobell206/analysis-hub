@@ -6,6 +6,7 @@
 // pointer goes only to the pages open when it is sent.
 //   PUT  /api/screen            the page's design
 //   PUT  /api/screen/beam       the Beam page's beam (kept in memory: the page sends it again when it opens)
+//   PUT  /api/screen/joint      the Fasteners page's joint (likewise)
 //   GET  /api/events            server-sent events: proposal, focus (a pointer)
 //   POST /api/proposals/:id     the user's answer: { status: 'loaded' | 'dismissed' }
 import { EventEmitter } from 'node:events';
@@ -16,7 +17,7 @@ import { openStore } from './db.js';
 export function createScreen(store = openStore()) {
   const events = new EventEmitter();
   events.setMaxListeners(50);
-  const state = { pages: 0, beam: null };
+  const state = { pages: 0, beam: null, joint: null };
 
   const router = express.Router();
   router.use(express.json({ limit: '1mb' }));
@@ -28,6 +29,11 @@ export function createScreen(store = openStore()) {
   router.put('/screen/beam', (req, res) => {
     if (!req.body || typeof req.body !== 'object' || !req.body.design) return res.status(400).json({ error: 'Send { design }.' });
     state.beam = { design: req.body.design, at: new Date().toISOString() };
+    res.json({ ok: true });
+  });
+  router.put('/screen/joint', (req, res) => {
+    if (!req.body || typeof req.body !== 'object' || !req.body.design) return res.status(400).json({ error: 'Send { design }.' });
+    state.joint = { design: req.body.design, at: new Date().toISOString() };
     res.json({ ok: true });
   });
   router.get('/events', (req, res) => {
@@ -59,6 +65,9 @@ export function createScreen(store = openStore()) {
     // the beam on the Beam page, as last sent: { design, at } or null
     currentBeam: () => state.beam,
     putBeam: (design) => { state.beam = { design, at: new Date().toISOString() }; },
+    // the joint on the Fasteners page, likewise
+    currentJoint: () => state.joint,
+    putJoint: (design) => { state.joint = { design, at: new Date().toISOString() }; },
     pagesOpen: () => state.pages,
     propose(p) {
       // pending until the user answers, whatever p holds

@@ -8,6 +8,8 @@ import { useSettingsDrawer } from '../../state/settingsDrawer.js';
 import { CoolantSettings, LoadSettings, SinkSettings, SolverSettings } from '../thermal/ThermalSettings.jsx';
 import { SavedDesigns } from '../thermal/SavedDesigns.jsx';
 import { BeamSettings, LoadSettings as BeamLoads } from '../beam/BeamSettings.jsx';
+import { JointLoads, JointSettings, TightenSettings } from '../joint/JointSettings.jsx';
+import { useJoint } from '../../state/joint.js';
 
 export function SettingsButton({ className }) {
   const open = useSettingsDrawer((s) => s.open);
@@ -26,13 +28,20 @@ const TABS = {
     { value: 'beam', label: 'Beam' },
     { value: 'loads', label: 'Loads' },
   ],
+  // (a pinned joint has no tightening)
+  joint: [
+    { value: 'joint', label: 'Joint' },
+    { value: 'tighten', label: 'Tightening', only: 'bolt' },
+    { value: 'joint-loads', label: 'Loads' },
+  ],
 };
 const HELP = 'Every change is solved at once and saved on this device.';
 
 export function SettingsDrawer({ page = 'thermal' }) {
   const { open, section: picked, setSection } = useSettingsDrawer();
   // the tab picked, if this page has it: else its first
-  const tabs = TABS[page], section = tabs.some((t) => t.value === picked) ? picked : tabs[0].value;
+  const kind = useJoint((s) => s.design.kind);
+  const tabs = TABS[page].filter((t) => !t.only || t.only === kind), section = tabs.some((t) => t.value === picked) ? picked : tabs[0].value;
   const close = () => useSettingsDrawer.getState().setOpen(false);
   const { shown, closing, closeRef } = useDrawer(open, close);
   return (
@@ -50,6 +59,9 @@ export function SettingsDrawer({ page = 'thermal' }) {
         {section === 'designs' && <SavedDesigns />}
         {section === 'beam' && <BeamSettings />}
         {section === 'loads' && <BeamLoads />}
+        {section === 'joint' && <JointSettings />}
+        {section === 'tighten' && <TightenSettings />}
+        {section === 'joint-loads' && <JointLoads />}
       </div>
     </aside>
   );
