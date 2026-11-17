@@ -1,0 +1,19 @@
+/* ---- an optimization as a ranking (components/calc/Ranking): the catalog ranked, the candidate in use marked, a
+   bar beside each row's value of the objective, the ones that fall short under a rule ---- */
+.ranking__table th[scope=row] { font-weight: 600; text-align: left; white-space: nowrap; }
+.ranking__table td.num .status { margin-right: var(--space-3); vertical-align: -2px; }
+.ranking__value { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-5); }
+/* bars in the first column: the name, then its bar from the left, the bars starting on one line */
+.ranking__table th[scope=row] .ranking__value { flex-direction: row-reverse; justify-content: flex-end; }
+.ranking__table th[scope=row] .ranking__value > :last-child { flex: none; min-width: 150px; }
+.ranking__track { flex: 1; max-width: 140px; height: 8px; display: flex; justify-content: flex-end; }
+.ranking__table th[scope=row] .ranking__track { justify-content: flex-start; }
+.ranking__bar { height: 100%; min-width: 2px; border-radius: var(--radius-xs); background: var(--accent); }
+.ranking__failing .ranking__bar { background: var(--muted); }
+.ranking__pickers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); }
+.ranking__tag { margin-left: var(--space-4); padding: 1px var(--space-4); border: 1px solid var(--line); border-radius: 999px; font: 500 var(--fs-caption) var(--body); color: var(--ink-2); }
+.ranking__table tr.is-current > * { background: var(--field); }
+.ranking__use { width: 1%; text-align: right; }
+.ranking__none { color: var(--ink-2); }
+.ranking__failing th[scope=rowgroup] { padding-top: var(--space-6); font: 600 var(--fs-small) var(--body); color: var(--ink-2); text-align: left; border-bottom-color: var(--axis); }
+.ranking__failing tr:not(:first-child) > * { color: var(--ink-2); }

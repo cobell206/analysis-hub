@@ -19,6 +19,7 @@
 @import "./components/heat-legend.css";
 @import "./components/calc.css";
 @import "./components/save-bar.css";
+@import "./components/ranking.css";
 
 @import "./pages/settings-drawer.css";
 @import "./pages/agent.css";
