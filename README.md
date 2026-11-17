@@ -367,7 +367,9 @@ The search method, its budgets and its checks against brute force are in
 
 ## Security model
 
-The app assumes one trusted user on their own machine. It has no authentication, no TLS and no rate limiting.
+The app assumes one trusted user on their own machine. As it runs by default it has no authentication, no TLS and no
+rate limiting. [Hosted mode](#hosted-mode) is the start of the other case: `/mcp` behind sign-in, for a service on
+the internet.
 
 - **Binding.** The server listens on `127.0.0.1` unless `HOST` says otherwise. In the container it listens on
   `0.0.0.0`, and Compose publishes the port on `127.0.0.1` only. Setting `HOST=0.0.0.0` outside the container, or
@@ -387,6 +389,59 @@ The app assumes one trusted user on their own machine. It has no authentication,
   volume read-only. Without the socket mount everything except the CFD check works; remove the mount if the check is not
   needed.
 
+### Hosted mode
+
+Setting `AUTH_ISSUER` (with `MCP_URL`) turns the server into the hosted one (`server/auth.js`). It is a first stage:
+sign-in works, and each user's saved designs are the only thing stored.
+
+- **`/mcp` is an OAuth 2.1 resource server**, as the MCP authorization specification has it. The server signs no one
+  in. An authorization server does, and every request must carry an access token it issued: signed by the issuer's
+  published keys (RS256 only), from that issuer, unexpired, an access token and not an ID token, with this server's
+  MCP URL as its audience (RFC 8707, so a token issued for another API is refused) and, when `AUTH_SCOPE` is set, that
+  scope. The checks are the MCP SDK's middleware with `jose` verifying the signature; the keys are fetched from the
+  issuer and cached.
+- **How a client finds the sign-in.** A request without a valid token gets `401` with a `WWW-Authenticate` header
+  naming the protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp`, which names the
+  authorization server. A token without the scope gets `403`.
+- **The authorization server it is built for** is an Amazon Cognito user pool set up as Cognito's own guide for MCP
+  clients describes: managed login, a resource server whose identifier is the MCP URL, and dynamic client
+  registration open for the authorization-code grant, so an MCP client registers itself, signs the user in and gets
+  a token bound to this server. Nothing here is specific to Cognito beyond its `token_use` claim, which is checked
+  when present.
+- **What a signed-in caller gets:** the stateless tools (`describe_model`, `evaluate_design`, `evaluate_designs`,
+  `sweep_setting`, `sensitivity`, `compare_fin_types`), with a design given as an object or `"default"`. The tools
+  that read or write the local user's state or start long work (the page link, proposals, the optimizer, the CFD
+  check) are not offered, and the page's routes under `/api` answer `404`, because the local store holds one user's
+  data and has no notion of whose it is.
+- **Saved designs, per user** (`server/library.js`), when `TABLE_NAME` is set. A signed-in caller also gets
+  `list_designs`, `save_design` (solves the design and saves it with its metrics) and `delete_design`, and may pass
+  `"saved:<name>"` as a design to any tool. A library belongs to the token's `sub`: the table's partition key is the
+  user, so no request can name another user's designs. A name is unique per user in any case; saving over one needs
+  `replace`; a user keeps up to 100 designs of up to 100 kB each. Unlike the local server, where an agent can only
+  propose, an agent here writes to the user's library, because there is no page link yet for the user to answer on:
+  the tools' descriptions tell it to save or delete only when the user asks. The table is DynamoDB's
+  (`infra/lib/data-stack.js`); `TABLE_NAME=:memory:` keeps the libraries in the process, for a local run.
+- **The user pool** is made, inspected, swept of registered clients and deleted by `infra/user-pool.sh` (AWS CLI 2.40
+  or later). It makes a test pool: open sign-up, open registration, no rate limit on the registration endpoint.
+- **How far it has been tested.** Against tokens signed in the test suite; and against a live pool made by that
+  script, with the server on `localhost`: the MCP SDK's own client followed the `401` to the metadata, found the pool
+  through its OpenID discovery document (which lists the registration endpoint and S256), registered itself with the
+  scope from the challenge, and was sent to the pool's sign-in page with PKCE and the `resource` parameter. Not yet
+  tested then: a person signing in. Since: Claude Code, pointed at that server, registered itself, signed a new user
+  up through the pool's page and called the tools with the pool's token (2026-11-16). Not tested: Claude on the web
+  or desktop and ChatGPT (they need a public HTTPS address), Codex, and the saved designs against DynamoDB itself
+  (`test/library.test.js` runs on the in-memory table unless `LIBRARY_TEST_TABLE` names a real one).
+- **The deployment** is a CDK app in `infra/` (its own package: `npm install` there), in three stacks: Data (a
+  DynamoDB table keyed by user, billed per request, and a files bucket), Api (this server as one Lambda function,
+  from the container image of `infra/lambda.Dockerfile` behind the AWS Lambda Web Adapter, so the server that runs
+  on a laptop is the one that runs there) and Site (the built page in S3 behind CloudFront, which sends `/mcp`,
+  `/api/*` and the sign-in metadata on to the function, uncached). `npm run check` in `infra/` synthesizes the
+  templates and holds them to what the service depends on. It has been synthesized, and the image built and run
+  locally as Lambda would run it (read-only disk, hosted mode); it has not been deployed.
+- **Not done:** the page's own sign-in (so the page can't yet show or save to the user's library), per-user rate
+  limits, long work as jobs, a rate limit on the registration endpoint, and clearing out unused registered clients
+  on a schedule.
+
 ## Configuration
 
 Environment variables read by the server:
@@ -399,6 +454,12 @@ Environment variables read by the server:
 | `NODE_ENV` | unset | `production` | `production` serves `dist/`. `npm start` sets it through the `--production` flag |
 | `CFD_KEEP` | `5` | `5` | How many CFD case directories to keep (at least 1) |
 | `CFD_RUNS_VOLUME` | unset | `analysis-cfd-runs` | The named volume that holds `cfd/runs` when the server runs in a container. Unset, cases are bind-mounted from their own path |
+| `SOLVER_THREADS` | cores less two, at most 8 | | The size of the solver thread pool. Set where the machine is the server's alone (the Lambda function sets 2) |
+| `AUTH_ISSUER` | unset | unset | Set: [hosted mode](#hosted-mode). The authorization server's issuer, exactly as its tokens' `iss` (Cognito: `https://cognito-idp.<region>.amazonaws.com/<user pool id>`) |
+| `MCP_URL` | unset | unset | Required with `AUTH_ISSUER`: the public URL of `/mcp`, exactly as a user enters it in their client. Every token must be issued for it |
+| `AUTH_JWKS_URI` | `<issuer>/.well-known/jwks.json` | | Where the issuer publishes its signing keys |
+| `AUTH_SCOPE` | unset | unset | A scope every token must carry (Cognito: `<resource server identifier>/<scope name>`) |
+| `TABLE_NAME` | unset | unset | Hosted mode only: the DynamoDB table (keys `pk`, `sk`) that holds each user's saved designs, read with the environment's AWS credentials; `:memory:` keeps them in the process. Unset, hosted mode saves nothing |
 
 `.mcp.json` names port 3100; change it together with `PORT`.
 
@@ -427,6 +488,8 @@ server/
   screen.js, designs.js   The page link (screen, events, proposals, pointers) and the saved designs
   db.js                   The SQLite store
   local.js                The local-only guard on /api and /mcp
+  auth.js                 Hosted mode: access-token checks and the protected resource metadata
+  library.js              Hosted mode: each user's saved designs (DynamoDB, or in memory)
   cfd/                    OpenFOAM cases (channel, half sink, duct), the runner, the comparison, the job queue
   su2/                    The SU2 pin-cell case (validation only)
 src/
@@ -450,6 +513,8 @@ cfd/
   su2/                    The SU2 build and run script
   runs/                   CFD case directories (ignored by git, except the reduced results in calibrate/*.json)
 docs/                     Method, calibration, validation and measurements
+infra/                    The hosted service on AWS: a CDK app (bin/app.js, lib/*-stack.js, check.js), the Lambda
+                          image (lambda.Dockerfile) and the Cognito user pool's script (user-pool.sh)
 data/, dist/              The SQLite file and the Vite build (both ignored by git)
 Dockerfile, docker-compose.yml   The app's image and deployment
 .github/workflows/ci.yml  Lint, tests, build and the image on every push and pull request
@@ -457,7 +522,7 @@ Dockerfile, docker-compose.yml   The app's image and deployment
 
 ## Testing
 
-`npm test` runs ten files with `node:test`: 68 tests, none of which needs Docker. Run one file at a time
+`npm test` runs fourteen files with `node:test`: 92 tests, none of which needs Docker. Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 
@@ -472,6 +537,8 @@ whose longest test takes about 54 s.
 | `test/probe.test.js` | Probes and extremes on every fin type |
 | `test/sensitivity.test.js` | The settings moved for each kind of design, their steps and limits, the ranking, and one setting's range |
 | `test/local.test.js` | The local-only guard on `/api` and `/mcp` |
+| `test/auth.test.js` | [Hosted mode](#hosted-mode) over HTTP against a key made in the test: the challenge and metadata, which tokens get in, and that a signed-in caller gets the stateless tools and no stored state |
+| `test/library.test.js` | Hosted mode's saved designs: one user's library against a table (names in any case, replacing, the limits), and over `/mcp` as two signed-in users, where neither reads, uses or deletes the other's |
 | `test/duct.test.js`, `test/foamField.test.js` | The open-sink CFD mesh definition and the OpenFOAM field reader, without running CFD |
 
 CI (`.github/workflows/ci.yml`) runs lint, the suite and the production build on Node 24 for every push to `main` and
@@ -543,7 +610,8 @@ Engineering:
 - No LICENSE file. `package.json` marks the package private.
 - No contribution guide and no changelog.
 - No tests for the React components, no HTTP tests of the `/api` routes, and no end-to-end test of the page.
-- No authentication ([Security model](#security-model)).
+- No authentication as it runs by default; [hosted mode](#hosted-mode) checks tokens but stores nothing per user
+  yet ([Security model](#security-model)).
 - The suite and the app's image are checked on Linux x86-64 in CI; the CFD runs only on the arm64 M5. The OpenFOAM
   and SU2 images are set up as arm64 builds.
 

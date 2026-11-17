@@ -15,12 +15,17 @@ const METRIC_IDS = new Set(METRICS.map((m) => m[0])), RUN_IDS = new Set(RUN_METR
 // a quantity's names read from a solved design: a metric, the run's numbers or a setting
 const lookIn = (d, r) => (name) => { const v = METRIC_IDS.has(name) ? r.metrics[name] : RUN_IDS.has(name) ? get(r, name) : get(d, name); return typeof v === 'number' ? v : NaN; };
 
-export function studyHandlers(screen, cfd) {
+// hosted: the signed-in service, where the screen and the saved designs (one user's, on one machine) must not be
+// read: a design is then an object, "default", or one from the caller's own library (server/library.js), which the
+// last three handlers below take as lib
+export function studyHandlers(screen, cfd, { hosted = false } = {}) {
   const store = screen.store;
   // 'current' (the user's screen), 'default', 'saved:<name>' (the user's library), or a design object (missing
   // fields from the defaults)
-  const resolve = (spec = 'current') => {
+  const resolve = (spec = hosted ? 'default' : 'current') => {
     if (spec === 'default') return completeDesign();
+    // (hosted: a "saved:<name>" from the caller's own library arrives here as its design object: server/library.js)
+    if (hosted && typeof spec === 'string') throw bad(spec.startsWith('saved:') ? 'This server keeps no saved designs: pass a design object, or "default".' : 'The hosted service has no link to your page yet, so there is no "current" design: pass a design object or "default".');
     if (typeof spec === 'string' && spec.startsWith('saved:')) {
       const s = store.designNamed(spec.slice(6).trim());
       if (!s) throw bad(`No saved design named "${spec.slice(6).trim()}": list_designs has their names.`);
@@ -40,6 +45,8 @@ export function studyHandlers(screen, cfd) {
     return checkDesign(d);
   };
   const optimizer = createOptimizer(resolve, store);
+  // a saved design as list_designs gives it
+  const listed = (s) => ({ name: s.name, savedAt: s.savedAt, note: s.note || undefined, metrics: s.metrics || undefined, design: `saved:${s.name}` });
 
   return {
     describe: () => ({
@@ -160,7 +167,20 @@ export function studyHandlers(screen, cfd) {
     cancelOptimization: (a) => optimizer.cancel(a),
 
     // the user's library: names, when saved, and the metrics as solved then (the design itself: "saved:<name>")
-    designs: () => store.designs().map((s) => ({ name: s.name, savedAt: s.savedAt, note: s.note || undefined, metrics: s.metrics || undefined, design: `saved:${s.name}` })),
+    designs: () => store.designs().map(listed),
+
+    // the hosted service's library, the caller's own (lib: server/library.js forUser): what is saved; a design
+    // solved and saved under a name; one deleted
+    saved: async (lib) => (await lib.designs()).map(listed),
+    save: async ({ name, note, design, changes, replace }, lib) => {
+      const d = prepare({ design, changes });
+      const r = await run({ design: d });
+      return listed(await lib.save({ name, note, design: d, metrics: r.metrics }, { replace }));
+    },
+    unsave: async ({ name }, lib) => {
+      if (!(await lib.remove(name))) throw bad(`No saved design named "${name}": list_designs has their names.`);
+      return { deleted: name };
+    },
 
     current: () => {
       const c = screen.current();

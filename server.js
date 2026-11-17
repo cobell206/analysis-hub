@@ -15,6 +15,8 @@ import { createScreen } from './server/screen.js';
 import { mcpRouter } from './server/mcp.js';
 import { createCfdJobs } from './server/cfd/jobs.js';
 import { localOnly } from './server/local.js';
+import { authConfig, hostedAuth } from './server/auth.js';
+import { openLibrary, openTable } from './server/library.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3100;
@@ -30,13 +32,23 @@ const server = http.createServer(app);
 const store = openStore(path.join(process.env.DATA_DIR || path.join(root, 'data'), 'analysis.db'));
 const cut = store.interruptJobs();
 if (cut) console.log(`${cut} job(s) the last server didn't finish are marked failed.`);
-const screen = createScreen(store), cfd = createCfdJobs(root, store);
+// Hosted (AUTH_ISSUER set: server/auth.js): /mcp takes signed-in callers and offers the stateless tools; the page's
+// own routes under /api, which hold one user's state, and the CFD check, which needs this machine's Docker, are off.
+const auth = hostedAuth(authConfig());
+const screen = createScreen(store), cfd = auth ? null : createCfdJobs(root, store);
 app.get('/api/health', (req, res) => res.json({ ok: true }));
-app.use('/api', ...localOnly());
-app.use('/api/designs', designsRouter(store));
-app.use('/api', screen.router);
-app.use('/api/cfd', cfd.router);
-app.use('/mcp', mcpRouter(screen, cfd));
+if (auth) {
+  app.use(auth.metadata);
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Not part of the hosted service yet.' }));
+} else {
+  app.use('/api', ...localOnly());
+  app.use('/api/designs', designsRouter(store));
+  app.use('/api', screen.router);
+  app.use('/api/cfd', cfd.router);
+}
+// hosted with TABLE_NAME: each signed-in user's saved designs (server/library.js)
+const libraries = auth && process.env.TABLE_NAME ? openLibrary(await openTable(process.env.TABLE_NAME)) : null;
+app.use('/mcp', mcpRouter(screen, cfd, auth, libraries));
 
 if (isProd) {
   const dist = path.join(root, 'dist');
@@ -49,7 +61,7 @@ if (isProd) {
 }
 
 server.listen(PORT, HOST, () => {
-  console.log(`Heat sink designer (${isProd ? 'production' : 'dev'}) at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  console.log(`Heat sink designer (${isProd ? 'production' : 'dev'}${auth ? `, hosted: tokens from ${auth.config.issuer} for ${auth.config.resource}, ${libraries ? `saved designs in ${process.env.TABLE_NAME}` : 'no saved designs'}` : ''}) at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
 });
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.once(sig, () => {

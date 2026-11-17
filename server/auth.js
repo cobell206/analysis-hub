@@ -1,0 +1,81 @@
+// Sign-in for the hosted service: /mcp as an OAuth 2.1 resource server, as the MCP authorization specification has it.
+// The server never signs anyone in. An authorization server does (an Amazon Cognito user pool, with dynamic client
+// registration and resource binding turned on; any OAuth 2.1 server that issues JWT access tokens works), and this
+// checks the access token it issued on every request:
+//   - signed by the issuer's published keys (RS256), from the issuer, not expired,
+//   - issued for this server: its audience is the MCP URL (RFC 8707, so a token for another API is refused),
+//   - an access token, not an ID token (Cognito's token_use), carrying the scope when one is required.
+// Without a token the answer is 401 with a WWW-Authenticate header that points at the protected resource metadata
+// (RFC 9728) served here, which names the authorization server: how an MCP client finds where to sign in.
+// The SDK's own middleware does the challenge and the checks' order; jose (the SDK's own dependency) verifies.
+//
+// Set by the environment (README, Configuration). With AUTH_ISSUER unset the server is the local, single-user one
+// and none of this applies (server/local.js guards it instead).
+import express from 'express';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
+import { getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
+import { InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+
+const url = (name, value) => {
+  let u = null;
+  try { u = new URL(value); } catch { /* not a URL */ }
+  if (!u || (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname)) || u.hash) throw new Error(`${name} must be an https URL (http only on localhost) without a fragment: got "${value}".`);
+  return value.replace(/\/$/, '');
+};
+
+// The hosted configuration from the environment, or null for the local server.
+//   AUTH_ISSUER    the authorization server's issuer, exactly as its tokens' iss claim has it
+//                  (Cognito: https://cognito-idp.<region>.amazonaws.com/<user pool id>)
+//   MCP_URL        this server's public MCP URL, exactly as a user types it into their client (https://…/mcp):
+//                  the audience every token must carry
+//   AUTH_JWKS_URI  where the issuer publishes its signing keys; default <issuer>/.well-known/jwks.json (Cognito's)
+//   AUTH_SCOPE     a scope every token must carry (Cognito: <resource server identifier>/<scope name>); optional
+export function authConfig(env = process.env) {
+  if (!env.AUTH_ISSUER) return null;
+  if (!env.MCP_URL) throw new Error('AUTH_ISSUER is set, so MCP_URL must be too: the public URL of /mcp, which every token must be issued for.');
+  const issuer = url('AUTH_ISSUER', env.AUTH_ISSUER), resource = url('MCP_URL', env.MCP_URL);
+  return { issuer, resource, jwksUri: env.AUTH_JWKS_URI ? url('AUTH_JWKS_URI', env.AUTH_JWKS_URI) : `${issuer}/.well-known/jwks.json`, scope: env.AUTH_SCOPE || null };
+}
+
+// Checks an access token: { verifyAccessToken(token) } for the SDK's middleware, which resolves to who is calling
+// ({ token, clientId, scopes, expiresAt, resource, extra: { sub } }) or throws InvalidTokenError.
+// keys: the key lookup, by default the issuer's published set (fetched once, then on an unknown key id).
+export function tokenVerifier(cfg, keys = createRemoteJWKSet(new URL(cfg.jwksUri))) {
+  return {
+    async verifyAccessToken(token) {
+      let claims;
+      try {
+        ({ payload: claims } = await jwtVerify(token, keys, { issuer: cfg.issuer, audience: cfg.resource, algorithms: ['RS256'], requiredClaims: ['exp', 'sub', 'aud'] }));
+      } catch (e) {
+        // why, without the token: a bad signature, the wrong issuer or audience, expired
+        throw new InvalidTokenError(e?.code === 'ERR_JWT_EXPIRED' ? 'Token has expired' : 'Token is not valid for this server');
+      }
+      if (claims.token_use !== undefined && claims.token_use !== 'access') throw new InvalidTokenError('Not an access token');
+      return {
+        token, clientId: String(claims.client_id ?? claims.azp ?? ''), scopes: typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : [],
+        expiresAt: claims.exp, resource: new URL(cfg.resource), extra: { sub: claims.sub },
+      };
+    },
+  };
+}
+
+// Hosted mode's two pieces: metadata, a router for the app's root that serves the protected resource metadata (at
+// the well-known path for the MCP URL's own path, and at the bare one); and guard, the middleware in front of /mcp.
+export function hostedAuth(cfg, keys) {
+  if (!cfg) return null;
+  const metadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(cfg.resource));
+  const document = {
+    resource: cfg.resource,
+    authorization_servers: [cfg.issuer],
+    bearer_methods_supported: ['header'],
+    ...(cfg.scope ? { scopes_supported: [cfg.scope] } : {}),
+    resource_name: 'Heat sink designer',
+  };
+  const metadata = express.Router();
+  const serve = (req, res) => res.set({ 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' }).json(document);
+  metadata.get(new URL(metadataUrl).pathname, serve);
+  metadata.get('/.well-known/oauth-protected-resource', serve);
+  const guard = requireBearerAuth({ verifier: tokenVerifier(cfg, keys), requiredScopes: cfg.scope ? [cfg.scope] : [], resourceMetadataUrl: metadataUrl, expectedResource: new URL(cfg.resource) });
+  return { metadata, guard, metadataUrl, config: cfg };
+}

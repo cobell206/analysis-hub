@@ -3,7 +3,8 @@
 import os from 'node:os';
 import { Worker } from 'node:worker_threads';
 
-const SIZE = Math.max(1, Math.min(8, (os.availableParallelism?.() || os.cpus().length) - 2));
+// (SOLVER_THREADS says otherwise where the machine is the server's alone: a Lambda function)
+const SIZE = Number(process.env.SOLVER_THREADS) > 0 ? Math.min(16, Math.floor(Number(process.env.SOLVER_THREADS))) : Math.max(1, Math.min(8, (os.availableParallelism?.() || os.cpus().length) - 2));
 let workers = null, seq = 0;
 const queue = [], waiting = new Map();
 
