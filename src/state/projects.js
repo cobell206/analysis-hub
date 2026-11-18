@@ -1,7 +1,7 @@
 // What the user keeps (server/projects.js): their organizations, an organization's projects, the project picked and
-// its calculations; and, for each calculator page, the saved calculation its design is (open), so the page can save
-// over it and say whether it has been edited since. The organization and project picked and the open calculations
-// are remembered on this device.
+// its calculations; what the organization can still restore; and, for each calculator page, the saved calculation
+// its design is (open), so the page can save over it and say whether it has been edited since. The organization and
+// project picked and the open calculations are remembered on this device.
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { loadJSON, saveJSON } from '../lib/format.js';
@@ -16,6 +16,7 @@ export const useProjects = create(() => ({
   // the project picked (its id: also where a new calculation is saved by default) and, once read, the project with
   // its calculations [{ id, kind, name, results, updatedAt, runs }]
   selected: kept.selected || null, project: null,
+  deleted: null,
   // by kind: { id, name, version, project { id, name }, saved (the design as saved, as text) }
   open: kept.open || {},
   error: null,
@@ -37,16 +38,30 @@ const link = (kind, c) => { set((s) => ({ open: { ...s.open, [kind]: { id: c.id,
 const unlink = (match) => { set((s) => ({ open: Object.fromEntries(Object.entries(s.open).filter(([, o]) => !match(o))) })); keep(); };
 const relink = (fn) => { set((s) => ({ open: Object.fromEntries(Object.entries(s.open).map(([k, o]) => [k, fn(o)])) })); keep(); };
 
-const showProject = async (id) => { set({ selected: id }); keep(); set({ project: id ? await call(`/api/projects/${id}`) : null }); };
+// Reads can overlap when the user picks another organization or project.
+let projectsRead = 0, projectRead = 0;
+const showProject = async (id) => {
+  const read = ++projectRead, { org } = get();
+  set({ selected: id }); keep();
+  const project = id ? await call(`/api/projects/${id}`) : null;
+  if (read === projectRead && org === get().org && id === get().selected) set({ project });
+};
 
-// the organizations, the one shown's projects and the picked project's calculations, read again
-export const loadProjects = () => guard(async () => {
-  const orgs = await call('/api/orgs'), org = orgs.some((o) => o.id === get().org) ? get().org : orgs[0].id;
-  const projects = await call(`/api/projects?org=${encodeURIComponent(org)}`);
-  set({ orgs, org, projects });
+// The live and deleted lists for the organization shown, and the picked project's calculations.
+const refreshProjects = async () => {
+  const read = ++projectsRead, orgs = await call('/api/orgs');
+  if (read !== projectsRead) return;
+  const org = orgs.some((o) => o.id === get().org) ? get().org : orgs[0].id, query = `?org=${encodeURIComponent(org)}`;
+  const [live, removed] = await Promise.allSettled([call(`/api/projects${query}`), call(`/api/deleted${query}`)]);
+  if (read !== projectsRead) return;
+  if (live.status === 'rejected') throw live.reason;
+  const projects = live.value, deleted = removed.status === 'fulfilled' ? { ...removed.value, readAt: Date.now() } : null;
+  set({ orgs, org, projects, deleted });
   await showProject(projects.some((p) => p.id === get().selected) ? get().selected : projects[0]?.id || null);
-});
-export const setOrg = (org) => { set({ org, projects: null, project: null, selected: null }); return loadProjects(); };
+  if (read === projectsRead && removed.status === 'rejected') throw removed.reason;
+};
+export const loadProjects = () => guard(refreshProjects);
+export const setOrg = (org) => { set({ org, projects: null, project: null, selected: null, deleted: null }); return loadProjects(); };
 export const selectProject = (id) => guard(() => showProject(id));
 
 // → the new project (picked)
@@ -64,7 +79,13 @@ export const renameProject = (id, name) => guard(async () => {
 export const removeProject = (id) => guard(async () => {
   await call(`/api/projects/${id}`, 'DELETE');
   unlink((o) => o.project.id === id);
-  await loadProjects();
+  await refreshProjects();
+});
+export const restoreProject = (id) => guard(async () => {
+  const p = await call(`/api/projects/${id}/restore`, 'POST');
+  if (p.org === get().org) { set({ selected: p.id, project: null }); keep(); }
+  await refreshProjects();
+  return p;
 });
 export const renameCalculation = (id, name) => guard(async () => {
   const c = await call(`/api/calculations/${id}`, 'PUT', { name });
@@ -74,7 +95,12 @@ export const renameCalculation = (id, name) => guard(async () => {
 export const removeCalculation = (id) => guard(async () => {
   await call(`/api/calculations/${id}`, 'DELETE');
   unlink((o) => o.id === id);
-  await loadProjects();
+  await refreshProjects();
+});
+export const restoreCalculation = (id) => guard(async () => {
+  const c = await call(`/api/calculations/${id}/restore`, 'POST');
+  await refreshProjects();
+  return c;
 });
 
 // The design on a kind's page, saved as a new calculation in a project; saved over the calculation it is; and a

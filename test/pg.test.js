@@ -19,6 +19,13 @@ const indexes = [
   'CREATE INDEX IF NOT EXISTS proposals_user ON proposals (user_id, created_at)',
   'CREATE INDEX IF NOT EXISTS jobs_user ON jobs (user_id, kind, created_at)',
 ];
+const deletedColumns = [
+  'ALTER TABLE projects ADD COLUMN deleted_at TIMESTAMPTZ',
+  'ALTER TABLE projects ADD COLUMN deleted_by TEXT',
+  'ALTER TABLE calculations ADD COLUMN deleted_at TIMESTAMPTZ',
+  'ALTER TABLE calculations ADD COLUMN deleted_by TEXT',
+];
+const migrationCount = 17;
 const schemaCount = 'SELECT COUNT(*)::int AS done FROM schema_version';
 const schemaCreate = 'CREATE TABLE IF NOT EXISTS schema_version (id INTEGER PRIMARY KEY, at TIMESTAMPTZ NOT NULL)';
 const schemaRecord = 'INSERT INTO schema_version (id, at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING';
@@ -61,8 +68,9 @@ test('Postgres migrations, handle and workspace over a local wire connection', a
     query(sql, params) { statements.push(sql); return super.query(sql, params); }
   }
   wire = await openPostgres(config, { Pool });
-  const installed = statements.filter((sql) => sql.startsWith('CREATE')).slice(1);
-  assert.equal(installed.length, 13);
+  const installed = statements.filter((sql) => /^(CREATE|ALTER) /.test(sql)).slice(1);
+  assert.equal(installed.length, migrationCount);
+  assert.deepEqual(installed.slice(-4), deletedColumns);
   assert.deepEqual(installed.filter((sql) => sql.startsWith('CREATE INDEX')), indexes);
   assert.equal(statements.filter((sql) => sql === schemaRecord).length, installed.length);
   const versions = () => wire.query('SELECT * FROM schema_version ORDER BY id');
@@ -106,7 +114,7 @@ test('Postgres migrations, handle and workspace over a local wire connection', a
 
 const failure = (code) => Object.assign(new Error(`Postgres error ${code}`), { code });
 
-function fakePostgres({ done = 13, query = () => undefined } = {}) {
+function fakePostgres({ done = migrationCount, query = () => undefined } = {}) {
   const statements = [], releases = [], waits = [];
   let pool;
   class Pool extends EventEmitter {
@@ -178,6 +186,7 @@ test('DSQL migrations use async indexes, retry conflicts and allow another opene
   let builds = 0, inserts = 0;
   const fake = fakePostgres({ done: 0, query(sql, params) {
     if (sql === asyncIndexes[0]) throw failure(++builds === 1 ? '40001' : '42P07');
+    if (sql === deletedColumns[0]) throw failure('42701');
     if (sql.startsWith('INSERT INTO schema_version') && params[0] === 3) {
       assert.equal(sql, schemaRecord);
       if (++inserts === 1) throw failure('40001');
@@ -186,14 +195,14 @@ test('DSQL migrations use async indexes, retry conflicts and allow another opene
   } });
   const db = await openPostgres(dsql, { ...fake.deps, signer: {} });
   t.after(() => db.close());
-  const schema = (f) => f.statements.map(([sql]) => sql).filter((sql) => sql.startsWith('CREATE'));
+  const schema = (f) => f.statements.map(([sql]) => sql).filter((sql) => /^(CREATE|ALTER) /.test(sql));
   const original = schema(plain), changed = [...new Set(schema(fake))];
   assert.deepEqual(original.map(dsqlMigration), changed);
   assert.deepEqual(changed.filter((sql) => sql.startsWith('CREATE INDEX')), asyncIndexes);
   assert.deepEqual(changed.filter((sql) => sql.startsWith('CREATE TABLE')),
     original.filter((sql) => sql.startsWith('CREATE TABLE')));
   assert.deepEqual(fake.statements.filter(([sql]) => sql === schemaRecord).map(([, params]) => params[0]),
-    [1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    [1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
   assert.deepEqual([builds, inserts, fake.waits.length], [2, 2, 2]);
 });
 

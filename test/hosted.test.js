@@ -98,6 +98,12 @@ test('each caller gets a Personal organization and can see only their projects a
   assert.equal((await api(`/calculations/${id}`, bob, 'DELETE')).status, 404);
   assert.deepEqual((await call('list_designs', {}, bob)).value, []);
   assert.match((await call('evaluate_design', { design: 'saved:Prototype' }, bob)).error, /No saved design named/);
+
+  assert.equal((await api(`/projects/${project.id}`, alice, 'DELETE')).status, 200);
+  assert.deepEqual((await api('/deleted', alice)).body.projects.map((p) => p.id), [project.id]);
+  assert.deepEqual((await api('/deleted', bob)).body, { projects: [], calculations: [] });
+  assert.equal((await api(`/deleted?org=${project.org}`, bob)).status, 404);
+  assert.equal((await api(`/projects/${project.id}/restore`, bob, 'POST')).status, 404);
 });
 
 test('simultaneous first requests to two hosted apps create one Personal organization and first project', async (t) => {

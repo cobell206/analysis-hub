@@ -5,16 +5,31 @@
 //   POST   /api/projects                       { org?, name, note? } → the project
 //   GET    /api/projects/:id                   the project with its calculations
 //   PATCH  /api/projects/:id                   { name?, note? }
-//   DELETE /api/projects/:id                   the project and all it holds
+//   DELETE /api/projects/:id                   hides the project and all it holds
+//   POST   /api/projects/:id/restore           the restored project
 //   POST   /api/projects/:id/calculations      { kind, name, inputs, results? } → the calculation
 //   GET    /api/calculations/:id               the calculation: its inputs, results and runs
 //   PUT    /api/calculations/:id               { name?, inputs?, results?, version? } → the calculation as saved
-//   DELETE /api/calculations/:id
+//   DELETE /api/calculations/:id               hides the calculation
+//   POST   /api/calculations/:id/restore       the restored calculation's summary
+//   GET    /api/deleted?org=                   the organization's deleted projects and calculations
 import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const LOCAL_USER = 'local';
+const localUser = () => LOCAL_USER;
 
-export function projectsRouter(workspace, userOf = () => LOCAL_USER,
+// Only the local server keeps CFD cases, and only this server's case folders may be removed.
+export function removeCaseFolders(dirs) {
+  const cases = fileURLToPath(new URL('../cfd/runs/', import.meta.url));
+  for (const dir of dirs) {
+    if (dir.startsWith(cases) && path.resolve(dir).startsWith(cases)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export function projectsRouter(workspace, userOf = localUser,
   { before = [], orgs = (user) => workspace.enter(user, 'Local') } = {}) {
   const r = express.Router(), body = express.json({ limit: '1mb' });
   const route = (method, path, ...handlers) => r[method](path, ...before, ...handlers);
@@ -26,10 +41,16 @@ export function projectsRouter(workspace, userOf = () => LOCAL_USER,
   route('get', '/projects/:id', async (req, res) => res.json(await workspace.project(userOf(req), req.params.id)));
   route('patch', '/projects/:id', body, async (req, res) => res.json(await workspace.updateProject(userOf(req), req.params.id, req.body || {})));
   route('delete', '/projects/:id', async (req, res) => { await workspace.removeProject(userOf(req), req.params.id); res.json({ ok: true }); });
+  route('post', '/projects/:id/restore', async (req, res) => res.json(await workspace.restoreProject(userOf(req), req.params.id)));
   route('post', '/projects/:id/calculations', body, async (req, res) => res.json(await workspace.createCalculation(userOf(req), req.params.id, req.body || {})));
   route('get', '/calculations/:id', async (req, res) => res.json(await workspace.calculation(userOf(req), req.params.id)));
   route('put', '/calculations/:id', body, async (req, res) => res.json(await workspace.saveCalculation(userOf(req), req.params.id, req.body || {})));
   route('delete', '/calculations/:id', async (req, res) => { await workspace.removeCalculation(userOf(req), req.params.id); res.json({ ok: true }); });
+  route('post', '/calculations/:id/restore', async (req, res) => res.json(await workspace.restoreCalculation(userOf(req), req.params.id)));
+  route('get', '/deleted', async (req, res) => {
+    const u = userOf(req);
+    res.json(await workspace.deleted(u, await orgOf(u, req.query.org), userOf === localUser ? removeCaseFolders : undefined));
+  });
   // (four arguments: Express's sign of an error handler)
   // eslint-disable-next-line no-unused-vars
   r.use((e, req, res, next) => {

@@ -20,7 +20,7 @@ import { localOnly } from './server/local.js';
 import { dbConfig, openDb, openPostgres } from './server/pg.js';
 import { createStore, moveOldState } from './server/store.js';
 import { createWorkspace } from './server/workspace.js';
-import { LOCAL_USER, projectsRouter } from './server/projects.js';
+import { LOCAL_USER, projectsRouter, removeCaseFolders } from './server/projects.js';
 import { moveOldLibrary, savedDesigns } from './server/library.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -59,9 +59,9 @@ if (auth) {
   }
   const cut = await store.interruptJobs();
   if (cut) console.log(`${cut} job(s) the last server didn't finish are marked failed.`);
-  // CFD cases past their time (only those under cfd/runs are this server's to delete)
-  const cases = path.join(root, 'cfd', 'runs') + path.sep;
-  for (const dir of await workspace.expireFiles()) if (dir.startsWith(cases)) fs.rmSync(dir, { recursive: true, force: true });
+  // CFD cases past their time, including those held by expired projects and calculations
+  removeCaseFolders(await workspace.expireFiles());
+  removeCaseFolders(await workspace.purgeDeleted());
   screen = createScreen(state, savedDesigns(workspace, LOCAL_USER));
   const { createCfdJobs } = await import('./server/cfd/jobs.js');
   const cfd = createCfdJobs(root, state, { put: (calculation, run) => workspace.putRun(LOCAL_USER, calculation, run), dropped: (dirs) => workspace.dropFiles(dirs) });

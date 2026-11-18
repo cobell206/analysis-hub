@@ -173,6 +173,10 @@ runs.
 - **The Projects page.** The projects, and the picked project's calculations: kind, name, results, when saved, and how
   many CFD checks. A calculation opens on its own page; if that page holds work no save has kept, it asks first.
   Projects and calculations are renamed and deleted here.
+- **Deleting.** A deleted project or calculation is hidden, from agents too, and its name is free at once. It is
+  listed under Deleted on the Projects page for 30 days and restored from there: a project comes back with
+  everything in it, under `<name> (2)` if its name was taken meanwhile. After 30 days it is removed for good with
+  its runs. Its files count as stored until then.
 - **Organizations.** A project belongs to an organization: a company's account, or one person's own. Everyone has one
   of their own, with a first project in it. Members read and write its projects; an admin also manages members; an
   owner also makes owners, and an organization always keeps one. Projects are visible only to their organization's
@@ -373,7 +377,8 @@ inside the server process and stores it in `DATA_DIR/projects` (`data/projects` 
 uses PGlite, so sign-in can be tried on a laptop.
 
 The schema statements run in order and are recorded in `schema_version`. DSQL uses `CREATE INDEX ASYNC`. The
-[project limits](#projects) keep a project deletion under DSQL's 3,000-row transaction limit.
+[project limits](#projects) keep the removal of a deleted project within DSQL's 3,000-row transaction limit (a
+project holding more is removed in batches).
 
 | Table | Holds |
 | --- | --- |
@@ -605,9 +610,12 @@ server serves only the built page in `dist/`, never Vite's development server.
 | --- | --- |
 | `/api/orgs` | `GET` |
 | `/api/projects` | `GET`, `POST`. `GET` takes an optional `org` query parameter and defaults to the user's first organization |
-| `/api/projects/:id` | `GET`, `PATCH`, `DELETE` |
+| `/api/projects/:id` | `GET`, `PATCH`, `DELETE` (restorable for 30 days) |
+| `/api/projects/:id/restore` | `POST` |
 | `/api/projects/:id/calculations` | `POST` |
-| `/api/calculations/:id` | `GET`, `PUT`, `DELETE` |
+| `/api/calculations/:id` | `GET`, `PUT`, `DELETE` (restorable for 30 days) |
+| `/api/calculations/:id/restore` | `POST` |
+| `/api/deleted` | `GET`: what the organization (`org`, optional) can still restore |
 | `/api/screen`, `/api/screen/beam`, `/api/screen/joint` | `PUT` with `{ "design": { ... } }` |
 
 With a valid token, other API routes return `404`, including events, proposal replies, heat sink optimization and
@@ -743,7 +751,7 @@ Dockerfile, docker-compose.yml   The app's image and deployment
 
 ## Testing
 
-`npm test` runs twenty-one files with `node:test`: 166 tests, none of which needs Docker. Run one file at a time
+`npm test` runs twenty-one files with `node:test`: 171 tests, none of which needs Docker. Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 
@@ -756,7 +764,7 @@ whose longest test takes about 54 s.
 | `test/mcp.test.js` | The MCP tools through the SDK's in-memory client |
 | `test/store.test.js` | Per-user working state across restarts, the legacy SQLite import, CFD case pruning and the saved heat sinks agents read |
 | `test/pg.test.js` | Migrations and workspace queries over a local PGlite socket, and DSQL signing and retry behavior with simulated connections |
-| `test/workspace.test.js` | Organizations and roles, projects, calculations and runs, what another organization's user reaches (nothing), and a restart |
+| `test/workspace.test.js` | Organizations and roles, projects, calculations and runs, what another organization's user reaches (nothing), deleting, restoring and removal after 30 days, and a restart |
 | `test/projects-api.test.js` | The projects' routes, as the page calls them |
 | `test/probe.test.js` | Probes and extremes on every fin type |
 | `test/sensitivity.test.js` | The settings moved for each kind of design, their steps and limits, the ranking, and one setting's range |

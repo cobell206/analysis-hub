@@ -54,6 +54,10 @@ const MIGRATIONS = [
   // everyone who has signed in to the hosted service (server/hosted.js): the row is the claim that makes a new
   // user's own organization once, however many servers see their first request at the same moment
   'CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL)',
+  'ALTER TABLE projects ADD COLUMN deleted_at TIMESTAMPTZ',
+  'ALTER TABLE projects ADD COLUMN deleted_by TEXT',
+  'ALTER TABLE calculations ADD COLUMN deleted_at TIMESTAMPTZ',
+  'ALTER TABLE calculations ADD COLUMN deleted_by TEXT',
 ];
 
 const handle = (query) => ({
@@ -74,6 +78,7 @@ async function migrate(db, dsql = false) {
   // the catalog's own unique rule. Asked again it finds the table there; an index DSQL is already building is done.
   const create = async (sql) => {
     try { await db.run(sql); } catch (e) {
+      if (e?.code === '42701' && /^ALTER TABLE \w+ ADD COLUMN /.test(sql)) return;
       if (e?.code !== '23505' && e?.code !== '42P07') throw e;
       if (!(dsql && sql.startsWith('CREATE INDEX ASYNC '))) await db.run(sql);
     }

@@ -1,9 +1,9 @@
 // The Projects page: the user's projects (of the organization shown, where they are in several) and the picked
 // project's calculations: what each is, its name, its headline results as saved, and when. A calculation opens on
 // its own page (a heat sink, a beam, a joint), which is where one is made and saved; here they are renamed and
-// deleted, and projects made.
+// deleted, projects are made, and deleted projects and calculations can be restored.
 import { useEffect, useState } from 'react';
-import { Bento, PageHeader, Tile } from '../../components/layout/Bento.jsx';
+import { Bento, PageHeader, Section, Tile } from '../../components/layout/Bento.jsx';
 import { Button, IconButton } from '../../components/ui/Button.jsx';
 import { StatusNote } from '../../components/ui/display.jsx';
 import { TextInput } from '../../components/ui/fields.jsx';
@@ -11,7 +11,10 @@ import { Picker } from '../../components/ui/Picker.jsx';
 import { cx, plural } from '../../lib/format.js';
 import { go, navigate } from '../../lib/route.js';
 import { KINDS } from '../../state/kinds.js';
-import { addProject, loadProjects, openCalculation, removeCalculation, removeProject, renameCalculation, renameProject, selectProject, setOrg, unsaved, useProjects } from '../../state/projects.js';
+import {
+  addProject, loadProjects, openCalculation, removeCalculation, removeProject, renameCalculation, renameProject,
+  restoreCalculation, restoreProject, selectProject, setOrg, unsaved, useProjects,
+} from '../../state/projects.js';
 
 const NAME_MAX = 48;
 const when = (iso) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -100,8 +103,50 @@ function Project({ project }) {
   );
 }
 
+// One deleted item, with the time left and a way to put it back.
+function DeletedRow({ item, kind, detail, readAt, restore }) {
+  const [restoring, setRestoring] = useState(false);
+  // whole days left, counted up (30 on the day it is deleted); under one day, today
+  const left = (Date.parse(item.expiresAt) - readAt) / (24 * 60 * 60 * 1000), days = left < 1 ? 0 : Math.ceil(left);
+  const putBack = async () => { setRestoring(true); await restore(item.id); setRestoring(false); };
+  return (
+    <li className="calc-row">
+      {kind && <span className="calc-row__kind">{kind}</span>}
+      <div className="calc-row__text">
+        <span className="calc-row__name">{item.name}</span>
+        <span className="calc-row__meta">{detail}</span>
+      </div>
+      <div className="calc-row__actions">
+        <time className="calc-row__meta" dateTime={item.expiresAt}>{days > 0 ? plural(days, 'day') : 'today'}</time>
+        <Button size="sm" aria-label={`Restore ${item.name}`} disabled={restoring} onClick={putBack}>Restore</Button>
+      </div>
+    </li>
+  );
+}
+
+function Deleted({ deleted }) {
+  if (!deleted || (!deleted.projects.length && !deleted.calculations.length)) return null;
+  const { projects, calculations, readAt } = deleted;
+  return (
+    <Section title="Deleted">
+      <Tile>
+        <ul className="calc-list deleted-list">
+          {projects.map((p) => (
+            <DeletedRow key={p.id} item={p} detail={plural(p.calculations, 'calculation')} readAt={readAt}
+              restore={restoreProject} />
+          ))}
+          {calculations.map((c) => (
+            <DeletedRow key={c.id} item={c} kind={KINDS[c.kind].label} detail={c.project.name} readAt={readAt}
+              restore={restoreCalculation} />
+          ))}
+        </ul>
+      </Tile>
+    </Section>
+  );
+}
+
 export function ProjectsPage() {
-  const { orgs, org, projects, project, selected, error } = useProjects();
+  const { orgs, org, projects, project, selected, deleted, error } = useProjects();
   useEffect(() => { loadProjects(); }, []);
   return (
     <div className="page">
@@ -127,6 +172,7 @@ export function ProjectsPage() {
           </Tile>
           {project && <Project key={project.id} project={project} />}
         </Bento>}
+        <Deleted deleted={deleted} />
       </main>
     </div>
   );
