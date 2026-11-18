@@ -181,6 +181,8 @@ runs.
   of their own, with a first project in it. Members read and write its projects; an admin also manages members; an
   owner also makes owners, and an organization always keeps one. Projects are visible only to their organization's
   members. On a laptop the organization is named `Local`. The member operations are in `server/workspace.js`.
+- **Tokens.** Each organization has a token balance and a ledger of changes, including holds for work.
+  Nothing is charged yet.
 - **Limits.** 100 projects to an organization, 100 calculations to a project, the newest 20 runs to a calculation,
   names of 48 characters, 200 kB of inputs. A run's case files may be deleted 30 days after it finishes (on this
   machine `CFD_KEEP` deletes them sooner); its record and results stay.
@@ -390,7 +392,9 @@ project holding more is removed in batches).
 | `users` | The users set up on first use in hosted mode |
 | `screens` | The last design each user sent from each calculator page |
 | `proposals` | Agents' proposals and the user's answers (newest 200 per user) |
-| `jobs` | CFD checks and heat sink optimizations with requests and results (newest 200 per user) |
+| `jobs` | CFD checks and heat sink optimizations with requests, results and their organization, if known (newest 200 per user) |
+| `token_ledger` | Each change to an organization's tokens, with its kind and reference |
+| `token_balances` | The tokens each organization can spend |
 
 Working state is keyed by user. Project access is checked through `members`. The local server uses the reserved
 user id `local`.
@@ -609,6 +613,7 @@ server serves only the built page in `dist/`, never Vite's development server.
 | Hosted API route | Methods |
 | --- | --- |
 | `/api/orgs` | `GET` |
+| `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization |
 | `/api/projects` | `GET`, `POST`. `GET` takes an optional `org` query parameter and defaults to the user's first organization |
 | `/api/projects/:id` | `GET`, `PATCH`, `DELETE` (restorable for 30 days) |
 | `/api/projects/:id/restore` | `POST` |
@@ -751,7 +756,7 @@ Dockerfile, docker-compose.yml   The app's image and deployment
 
 ## Testing
 
-`npm test` runs twenty-one files with `node:test`: 171 tests, none of which needs Docker. Run one file at a time
+`npm test` runs twenty-two files with `node:test`: 198 tests, none of which needs Docker. Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 
@@ -764,6 +769,7 @@ whose longest test takes about 54 s.
 | `test/mcp.test.js` | The MCP tools through the SDK's in-memory client |
 | `test/store.test.js` | Per-user working state across restarts, the legacy SQLite import, CFD case pruning and the saved heat sinks agents read |
 | `test/pg.test.js` | Migrations and workspace queries over a local PGlite socket, and DSQL signing and retry behavior with simulated connections |
+| `test/tokens.test.js` | Token balances, ledger entries, duplicate writes, concurrent spends and access by organization |
 | `test/workspace.test.js` | Organizations and roles, projects, calculations and runs, what another organization's user reaches (nothing), deleting, restoring and removal after 30 days, and a restart |
 | `test/projects-api.test.js` | The projects' routes, as the page calls them |
 | `test/probe.test.js` | Probes and extremes on every fin type |

@@ -7,30 +7,33 @@ const text = (value) => (value == null ? null : JSON.stringify(value));
 
 const screenRow = (r) => r ? { design: json(r.design), at: iso(r.updated_at) } : null;
 const proposalRow = (r) => r && { ...json(r.proposal), id: r.id, status: r.status, answeredAt: iso(r.answered_at) };
-const jobRow = (r) => r && { id: r.id, kind: r.kind, status: r.status, request: json(r.request), result: json(r.result),
+const jobRow = (r) => r && { id: r.id, org: r.org_id, kind: r.kind, status: r.status, request: json(r.request), result: json(r.result),
   error: r.error, submitted: iso(r.created_at), finished: iso(r.finished_at) };
 
 const SCREEN = 'INSERT INTO screens (user_id, page, design, updated_at) VALUES ($1, $2, $3, $4)';
 const PROPOSAL = `INSERT INTO proposals (user_id, id, proposal, status, created_at, answered_at)
   VALUES ($1, $2, $3, $4, $5, $6)`;
-const JOB = `INSERT INTO jobs (user_id, id, kind, status, request, result, error, created_at, finished_at)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`;
+const JOB = `INSERT INTO jobs (user_id, id, kind, status, request, result, error, created_at, finished_at, org_id)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`;
 const ACTIVE = "status IN ('queued', 'running')";
 
 // Prune after the upsert commits so concurrent writers' pruning can see their rows.
 async function prune(db, table, user) {
+  // Active jobs can outlive the newest 200. Check their status again when deleting.
+  const eligible = table === 'jobs' ? `NOT (${ACTIVE})` : 'true';
   let n;
   do {
-    n = await db.run(`DELETE FROM ${table} WHERE user_id = $1 AND id IN
-      (SELECT id FROM ${table} WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT ${KEEP} OFFSET ${KEEP})`, [user]);
+    n = await db.run(`DELETE FROM ${table} WHERE user_id = $1 AND ${eligible} AND id IN
+      (SELECT id FROM (SELECT id, status FROM ${table} WHERE user_id = $1
+        ORDER BY created_at DESC, id DESC OFFSET ${KEEP}) AS older WHERE ${eligible} LIMIT ${KEEP})`, [user]);
   } while (n === KEEP);
 }
 
-// db can be a handle or the promise of an in-memory database. Choosing a user only binds the queries' first argument.
+// db can be a handle or the promise of an in-memory database. A user's org is the default for new jobs.
 export function createStore(db) {
   const query = async (sql, params) => (await db).query(sql, params);
   return {
-    of: (user) => ({
+    of: (user, org = null) => ({
       screen: async (page = 'heatsink') => screenRow((await query(
         'SELECT design, updated_at FROM screens WHERE user_id = $1 AND page = $2', [user, page]))[0]),
       putScreen: async (design, page = 'heatsink') => {
@@ -59,7 +62,7 @@ export function createStore(db) {
         const q = await db;
         await q.run(`${JOB} ON CONFLICT (user_id, id) DO UPDATE SET status = excluded.status, result = excluded.result,
           error = excluded.error, finished_at = excluded.finished_at`, [user, j.id, j.kind, j.status, JSON.stringify(j.request),
-          text(j.result), j.error ?? null, iso(Date.parse(j.submitted) || Date.now()), iso(j.finished)]);
+          text(j.result), j.error ?? null, iso(Date.parse(j.submitted) || Date.now()), iso(j.finished), j.org ?? org]);
         await prune(q, 'jobs', user);
       },
     }),
@@ -92,7 +95,7 @@ export async function moveOldState(old, db, user) {
     for (const r of proposals) await q.run(`${PROPOSAL} ON CONFLICT (user_id, id) DO NOTHING`,
       [user, r.id, r.proposal, r.status, iso(r.created_at), iso(r.answered_at)]);
     for (const r of jobs) await q.run(`${JOB} ON CONFLICT (user_id, id) DO NOTHING`,
-      [user, r.id, r.kind, r.status, r.request, r.result, r.error, iso(r.created_at), iso(r.finished_at)]);
+      [user, r.id, r.kind, r.status, r.request, r.result, r.error, iso(r.created_at), iso(r.finished_at), null]);
     await prune(q, 'proposals', user);
     await prune(q, 'jobs', user);
   });

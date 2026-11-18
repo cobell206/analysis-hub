@@ -18,6 +18,7 @@ const indexes = [
   'CREATE INDEX IF NOT EXISTS runs_calculation ON runs (calculation_id)',
   'CREATE INDEX IF NOT EXISTS proposals_user ON proposals (user_id, created_at)',
   'CREATE INDEX IF NOT EXISTS jobs_user ON jobs (user_id, kind, created_at)',
+  'CREATE INDEX IF NOT EXISTS token_ledger_org ON token_ledger (org_id, created_at)',
 ];
 const deletedColumns = [
   'ALTER TABLE projects ADD COLUMN deleted_at TIMESTAMPTZ',
@@ -25,7 +26,7 @@ const deletedColumns = [
   'ALTER TABLE calculations ADD COLUMN deleted_at TIMESTAMPTZ',
   'ALTER TABLE calculations ADD COLUMN deleted_by TEXT',
 ];
-const migrationCount = 17;
+const migrationCount = 21;
 const schemaCount = 'SELECT COUNT(*)::int AS done FROM schema_version';
 const schemaCreate = 'CREATE TABLE IF NOT EXISTS schema_version (id INTEGER PRIMARY KEY, at TIMESTAMPTZ NOT NULL)';
 const schemaRecord = 'INSERT INTO schema_version (id, at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING';
@@ -70,7 +71,8 @@ test('Postgres migrations, handle and workspace over a local wire connection', a
   wire = await openPostgres(config, { Pool });
   const installed = statements.filter((sql) => /^(CREATE|ALTER) /.test(sql)).slice(1);
   assert.equal(installed.length, migrationCount);
-  assert.deepEqual(installed.slice(-4), deletedColumns);
+  assert.deepEqual(installed.filter((sql) => sql.startsWith('ALTER TABLE')),
+    [...deletedColumns, 'ALTER TABLE jobs ADD COLUMN org_id TEXT']);
   assert.deepEqual(installed.filter((sql) => sql.startsWith('CREATE INDEX')), indexes);
   assert.equal(statements.filter((sql) => sql === schemaRecord).length, installed.length);
   const versions = () => wire.query('SELECT * FROM schema_version ORDER BY id');
@@ -202,7 +204,7 @@ test('DSQL migrations use async indexes, retry conflicts and allow another opene
   assert.deepEqual(changed.filter((sql) => sql.startsWith('CREATE TABLE')),
     original.filter((sql) => sql.startsWith('CREATE TABLE')));
   assert.deepEqual(fake.statements.filter(([sql]) => sql === schemaRecord).map(([, params]) => params[0]),
-    [1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+    [1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
   assert.deepEqual([builds, inserts, fake.waits.length], [2, 2, 2]);
 });
 
