@@ -7,6 +7,7 @@ import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
 import { authConfig, hostedAuth } from '../server/auth.js';
 import { mountHosted } from '../server/hosted.js';
 import { openDb } from '../server/pg.js';
+import { createTokens } from '../server/tokens.js';
 import { createWorkspace } from '../server/workspace.js';
 
 const issuer = 'https://issuer.example', resource = 'https://designer.example/mcp';
@@ -104,6 +105,16 @@ test('each caller gets a Personal organization and can see only their projects a
   assert.deepEqual((await api('/deleted', bob)).body, { projects: [], calculations: [] });
   assert.equal((await api(`/deleted?org=${project.org}`, bob)).status, 404);
   assert.equal((await api(`/projects/${project.id}/restore`, bob, 'POST')).status, 404);
+});
+
+test('signed-in callers can only read tokens for organizations they belong to', async () => {
+  const [org] = (await api('/orgs', alice)).body;
+  const entry = await createTokens(db).add(org.id, 25, { ref: 'allowance' });
+  const path = `/tokens?org=${org.id}`;
+  assert.deepEqual(await api(path, alice), { status: 200, body: { tokens: 25, held: 0, entries: [entry] } });
+  assert.deepEqual(await api(path, bob), { status: 404, body: { error: 'No such organization.' } });
+  assert.deepEqual(await api('/tokens', bob), { status: 200, body: { tokens: 0, held: 0, entries: [] } });
+  assert.equal((await api(path)).status, 401);
 });
 
 test('simultaneous first requests to two hosted apps create one Personal organization and first project', async (t) => {

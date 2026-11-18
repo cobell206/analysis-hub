@@ -58,6 +58,14 @@ const MIGRATIONS = [
   'ALTER TABLE projects ADD COLUMN deleted_by TEXT',
   'ALTER TABLE calculations ADD COLUMN deleted_at TIMESTAMPTZ',
   'ALTER TABLE calculations ADD COLUMN deleted_by TEXT',
+  `CREATE TABLE IF NOT EXISTS token_ledger (
+     id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs (id), delta BIGINT NOT NULL,
+     kind TEXT NOT NULL, ref TEXT NOT NULL, user_id TEXT, note TEXT NOT NULL DEFAULT '',
+     created_at TIMESTAMPTZ NOT NULL, UNIQUE (org_id, kind, ref))`,
+  'CREATE INDEX IF NOT EXISTS token_ledger_org ON token_ledger (org_id, created_at)',
+  `CREATE TABLE IF NOT EXISTS token_balances (
+     org_id TEXT PRIMARY KEY REFERENCES orgs (id), tokens BIGINT NOT NULL, updated_at TIMESTAMPTZ NOT NULL)`,
+  'ALTER TABLE jobs ADD COLUMN org_id TEXT',
 ];
 
 const handle = (query) => ({

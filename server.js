@@ -19,6 +19,7 @@ import { mountHosted } from './server/hosted.js';
 import { localOnly } from './server/local.js';
 import { dbConfig, openDb, openPostgres } from './server/pg.js';
 import { createStore, moveOldState } from './server/store.js';
+import { createTokens } from './server/tokens.js';
 import { createWorkspace } from './server/workspace.js';
 import { LOCAL_USER, projectsRouter, removeCaseFolders } from './server/projects.js';
 import { moveOldLibrary, savedDesigns } from './server/library.js';
@@ -43,8 +44,8 @@ let screen;
 if (auth) {
   await mountHosted(app, db, workspace, auth);
 } else {
-  const store = createStore(db), state = store.of(LOCAL_USER);
   const [org] = await workspace.enter(LOCAL_USER, 'Local');
+  const store = createStore(db), state = store.of(LOCAL_USER, org.id);
   const legacy = path.join(data, 'analysis.db');
   if (fs.existsSync(legacy)) {
     const { openOldDb } = await import('./server/db.js');
@@ -67,7 +68,7 @@ if (auth) {
   const cfd = createCfdJobs(root, state, { put: (calculation, run) => workspace.putRun(LOCAL_USER, calculation, run), dropped: (dirs) => workspace.dropFiles(dirs) });
   app.get('/api/health', (req, res) => res.json({ ok: true }));
   app.use('/api', ...localOnly());
-  app.use('/api', projectsRouter(workspace));
+  app.use('/api', projectsRouter(workspace, undefined, { tokens: createTokens(db) }));
   app.use('/api', screen.router);
   app.use('/api/cfd', cfd.router);
   // One set of heat sink handlers for agents and the page, so they share the same optimization queue.

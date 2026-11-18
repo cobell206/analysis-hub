@@ -5,6 +5,7 @@ import { hostedMcpRouter } from './mcp.js';
 import { projectsRouter } from './projects.js';
 import { hostedScreenRouter, screenState } from './screen.js';
 import { createStore } from './store.js';
+import { createTokens } from './tokens.js';
 import { createWorkspace } from './workspace.js';
 
 const RECENT_USERS = 256;
@@ -43,7 +44,7 @@ export async function mountHosted(app, db, workspace, auth) {
   const api = express.Router();
   api.get('/health', (req, res) => res.json({ ok: true }));
   api.use(auth.guard);
-  api.use(projectsRouter(workspace, userOf, { before: [enter], orgs: workspace.orgs }));
+  api.use(projectsRouter(workspace, userOf, { before: [enter], orgs: workspace.orgs, tokens: createTokens(db) }));
   api.use(hostedScreenRouter((req) => store.of(userOf(req)), enter));
   api.use((req, res) => res.status(404).json({ error: 'Not part of the hosted service yet.' }));
   app.use(auth.metadata);

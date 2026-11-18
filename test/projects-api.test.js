@@ -3,13 +3,14 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { openDb } from '../server/pg.js';
+import { createTokens } from '../server/tokens.js';
 import { createWorkspace } from '../server/workspace.js';
 import { projectsRouter } from '../server/projects.js';
 
-const ws = createWorkspace(await openDb());
+const db = await openDb(), ws = createWorkspace(db), tokens = createTokens(db);
 const app = express();
 // who asks is the request's to say here, so two users can be tried (the local server has one)
-app.use('/api', projectsRouter(ws, (req) => req.headers['x-user'] || 'local'));
+app.use('/api', projectsRouter(ws, (req) => req.headers['x-user'] || 'local', { tokens }));
 const server = app.listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 after(async () => { server.close(); await ws.close(); });
@@ -50,6 +51,17 @@ test('a project, a calculation saved into it, saved over, opened and deleted', a
   assert.equal((await call('GET', `/calculations/${c.id}`)).status, 404);
   assert.deepEqual((await call('DELETE', `/projects/${p.id}`)).body, { ok: true });
   assert.equal((await call('GET', `/projects/${p.id}`)).status, 404);
+});
+
+test('an organization member can read its token balance and ledger', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const [org] = (await call('GET', '/orgs')).body;
+  const grant = await tokens.add(org.id, 20, { ref: 'allowance' });
+  t.mock.timers.tick(1);
+  const hold = await tokens.hold(org.id, 3, { ref: 'work' });
+  assert.deepEqual(await call('GET', '/tokens'), { status: 200, body: { tokens: 17, held: 3, entries: [hold, grant] } });
+  assert.deepEqual(await call('GET', `/tokens?org=${org.id}`, null, 'outsider'),
+    { status: 404, body: { error: 'No such organization.' } });
 });
 
 test('deleted routes return the organization’s trash and restore projects and calculations', async () => {

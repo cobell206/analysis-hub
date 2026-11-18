@@ -85,7 +85,7 @@ test('the old SQLite screen, proposals, jobs and saved designs move once under t
   assert.deepEqual(await local.pendingProposals(), [{ id: 'p', name: 'Waiting', at, status: 'pending', answeredAt: null }]);
   assert.deepEqual(await local.proposal('q'), { id: 'q', name: 'Answered', at, status: 'dismissed', answeredAt: finished });
   assert.deepEqual(await local.job('old-job'), { id: 'old-job', kind: 'optimize', status: 'done', request: { design: 'default' },
-    result: { best: 1 }, error: null, submitted: at, finished });
+    result: { best: 1 }, error: null, submitted: at, finished, org: null });
   assert.equal(await store.interruptJobs(), 1);
   assert.equal((await local.job('unfinished')).status, 'failed');
   assert.equal(await store.of('other').screen(), null);
@@ -166,6 +166,44 @@ test('each user keeps their newest 200 jobs and proposals', async (t) => {
   assert.equal(await a.job('0'), undefined);
   assert.equal((await b.proposal('0')).status, 'pending');
   assert.equal((await b.job('0')).status, 'done');
+});
+
+test('job pruning keeps queued and running jobs beyond the newest 200', async (t) => {
+  const db = await openDb(), store = createStore(db), s = store.of('local', 'first');
+  t.after(() => db.close());
+  const at = '2026-03-01T10:00:00.000Z', later = '2026-03-01T10:01:00.000Z';
+  const job = { kind: 'cfd', request: {}, submitted: at };
+  await s.putJob({ ...job, id: 'old', status: 'done', finished: at });
+  for (const status of ['queued', 'running']) await s.putJob({ ...job, id: status, status });
+  await Promise.all(Array.from({ length: 200 }, (_, i) =>
+    s.putJob({ ...job, id: String(i), status: 'done', submitted: later, finished: later })));
+  for (const status of ['queued', 'running']) {
+    const kept = await s.job(status);
+    assert.deepEqual([kept?.status, kept?.org], [status, 'first']);
+  }
+  assert.equal(await s.job('old'), undefined);
+  assert.equal((await s.recentJobs('cfd', 201)).length, 200);
+
+  await store.of('local', 'second').putJob({ ...job, id: 'running', status: 'done', submitted: later, finished: later });
+  assert.equal(await s.job('running'), undefined);
+  assert.equal((await s.job('queued')).status, 'queued');
+});
+
+test('a job keeps the organization it was first written with', async (t) => {
+  const db = await openDb(), store = createStore(db), local = store.of('local', 'first'), other = store.of('local', 'second');
+  t.after(() => db.close());
+  const job = { id: 'job', kind: 'cfd', status: 'queued', request: {} };
+  await local.putJob(job);
+  await local.putJob({ ...job, id: 'override', org: 'picked' });
+  await store.of('local').putJob({ ...job, id: 'unassigned' });
+  await other.putJob({ ...job, status: 'done', finished: new Date().toISOString() });
+  await other.putJob({ ...job, id: 'override', status: 'running', org: 'second' });
+  await other.putJob({ ...job, id: 'unassigned', status: 'running' });
+  assert.equal((await other.job('override')).org, 'picked');
+  assert.equal((await local.job('unassigned')).org, null);
+  assert.equal((await local.job('job')).status, 'done');
+  assert.equal((await local.latestJob('cfd')).org, 'first');
+  assert.equal((await local.recentJobs('cfd'))[0].org, 'first');
 });
 
 test('jobs cut short by a restart read as failed; the last finished CFD check is found', async (t) => {

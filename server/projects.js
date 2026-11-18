@@ -1,6 +1,7 @@
 // The projects, for the page (server/workspace.js holds them). `userOf(req)` names who is asking: the local user
 // on this machine, or the caller whose token was checked by the hosted server.
 //   GET    /api/orgs                           [{ id, name, role }]
+//   GET    /api/tokens?org=                    an organization's balance, holds and newest ledger entries
 //   GET    /api/projects?org=                  an organization's projects (the user's first, with no org)
 //   POST   /api/projects                       { org?, name, note? } → the project
 //   GET    /api/projects/:id                   the project with its calculations
@@ -30,12 +31,17 @@ export function removeCaseFolders(dirs) {
 }
 
 export function projectsRouter(workspace, userOf = localUser,
-  { before = [], orgs = (user) => workspace.enter(user, 'Local') } = {}) {
+  { before = [], orgs = (user) => workspace.enter(user, 'Local'), tokens } = {}) {
   const r = express.Router(), body = express.json({ limit: '1mb' });
   const route = (method, path, ...handlers) => r[method](path, ...before, ...handlers);
   // the organization asked for, or the user's first
   const orgOf = async (user, org) => (typeof org === 'string' && org ? org : (await orgs(user))[0].id);
   route('get', '/orgs', async (req, res) => res.json(await orgs(userOf(req))));
+  if (tokens) route('get', '/tokens', async (req, res) => {
+    const u = userOf(req), org = await orgOf(u, req.query.org);
+    const [balance, entries] = await Promise.all([tokens.balance(u, org), tokens.entries(u, org)]);
+    res.json({ ...balance, entries });
+  });
   route('get', '/projects', async (req, res) => { const u = userOf(req); res.json(await workspace.projects(u, await orgOf(u, req.query.org))); });
   route('post', '/projects', body, async (req, res) => { const u = userOf(req), b = req.body || {}; res.json(await workspace.createProject(u, await orgOf(u, b.org), b)); });
   route('get', '/projects/:id', async (req, res) => res.json(await workspace.project(userOf(req), req.params.id)));
