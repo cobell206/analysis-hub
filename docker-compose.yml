@@ -20,7 +20,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  # the SQLite file (server/db.js): saved designs, finished CFD checks and optimizations, proposals
+  # the database folder (server/pg.js): projects, finished CFD checks and optimizations, proposals
   data:
     name: analysis-data
   # the CFD check's cases (about 80 MB each; the last 5, CFD_KEEP): the solver's containers mount it by this name

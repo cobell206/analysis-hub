@@ -51,3 +51,52 @@ test('a project, a calculation saved into it, saved over, opened and deleted', a
   assert.deepEqual((await call('DELETE', `/projects/${p.id}`)).body, { ok: true });
   assert.equal((await call('GET', `/projects/${p.id}`)).status, 404);
 });
+
+test('deleted routes return the organization’s trash and restore projects and calculations', async () => {
+  const user = 'restorer';
+  const [org] = (await call('GET', '/orgs', null, user)).body;
+  const save = (path, body) => call('POST', path, body, user);
+  const { body: p } = await save('/projects', { name: 'Frame', note: 'Rev B' });
+  const add = (name) => save(`/projects/${p.id}/calculations`, { kind: 'beam', name, inputs: { L: 1 }, results: { safety: 2 } });
+  const { body: c } = await add('Rail'), { body: live } = await add('Arm');
+  const project = `/projects/${p.id}`, calculation = `/calculations/${c.id}`;
+  const get = (path) => call('GET', path, null, user);
+  const remove = (path) => call('DELETE', path, null, user);
+  assert.deepEqual(await remove(calculation), { status: 200, body: { ok: true } });
+  assert.deepEqual(await get(calculation), { status: 404, body: { error: 'No such calculation.' } });
+  assert.equal((await get(project)).body.calculations.length, 1);
+  assert.equal((await get('/projects')).body.find((row) => row.id === p.id).calculations, 1);
+  const { body: trash } = await get(`/deleted?org=${org.id}`);
+  const [deleted] = trash.calculations;
+  assert.deepEqual(trash, { projects: [], calculations: [{ id: c.id, kind: c.kind, name: c.name,
+    project: { id: p.id, name: p.name }, deletedAt: deleted.deletedAt, expiresAt: deleted.expiresAt }] });
+  for (const at of [deleted.deletedAt, deleted.expiresAt]) assert.equal(new Date(at).toISOString(), at);
+  assert.equal(Date.parse(deleted.expiresAt) - Date.parse(deleted.deletedAt), 30 * 864e5);
+  assert.equal((await add('rail')).status, 200);
+  assert.deepEqual(await remove(project), { status: 200, body: { ok: true } });
+  assert.equal((await get(project)).status, 404);
+  assert.equal((await get(`/calculations/${live.id}`)).status, 404);
+  assert.ok(!(await get('/projects')).body.some((row) => row.id === p.id));
+  const envelope = (await get('/deleted')).body;
+  const [hidden] = envelope.projects;
+  assert.deepEqual(envelope, { projects: [{ id: p.id, name: p.name, calculations: 2,
+    deletedAt: hidden.deletedAt, expiresAt: hidden.expiresAt }], calculations: [] });
+  assert.deepEqual(await save(calculation + '/restore'), { status: 409, body: { error: 'Restore the project first.' } });
+  for (const [method, path] of [['GET', `/deleted?org=${org.id}`], ['POST', project + '/restore'], ['POST', calculation + '/restore']]) {
+    const r = await call(method, path, null, 'outsider');
+    assert.equal(r.status, 404);
+    assert.equal(typeof r.body.error, 'string');
+  }
+  assert.deepEqual((await call('GET', '/deleted', null, 'outsider')).body, { projects: [], calculations: [] });
+  assert.equal((await save('/projects', { name: 'frame' })).status, 200);
+  const restored = await save(project + '/restore');
+  assert.equal(restored.status, 200);
+  assert.deepEqual(restored.body, { ...p, name: 'Frame (2)', calculations: 2, updatedAt: restored.body.updatedAt });
+  assert.deepEqual((await get('/projects')).body.find((row) => row.id === p.id), restored.body);
+  const rail = await save(calculation + '/restore');
+  assert.equal(rail.status, 200);
+  assert.deepEqual(rail.body, { id: c.id, kind: c.kind, name: 'Rail (2)', results: c.results,
+    updatedAt: rail.body.updatedAt, project: { id: p.id, name: 'Frame (2)' } });
+  assert.deepEqual((await get(calculation)).body.inputs, c.inputs);
+  assert.deepEqual((await get('/deleted')).body, { projects: [], calculations: [] });
+});

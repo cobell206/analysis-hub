@@ -17,28 +17,31 @@ const METRIC_IDS = new Set(METRICS.map((m) => m[0])), RUN_IDS = new Set(RUN_METR
 // a quantity's names read from a solved design: a metric, the run's numbers or a setting
 const lookIn = (d, r) => (name) => { const v = METRIC_IDS.has(name) ? r.metrics[name] : RUN_IDS.has(name) ? get(r, name) : get(d, name); return typeof v === 'number' ? v : NaN; };
 
-export function studyHandlers(screen, cfd) {
+export function studyHandlers(screen, cfd, { hosted = false } = {}) {
   const store = screen.store, library = screen.library || NO_LIBRARY;
+  const noScreen = hosted ? 'No Thermal page has sent its design yet.' :
+    'No Thermal page has sent its design yet: open http://localhost:3100.';
   // 'current' (the user's screen), 'default' or a design object (missing fields from the defaults). "saved:<name>"
   // (one of the user's projects' heat sinks: server/library.js) has become its design object by the time a handler
   // runs: settle, below.
-  const resolve = (spec = 'current') => {
+  const resolve = async (spec = 'current') => {
     if (spec === 'default') return completeDesign();
     if (typeof spec === 'string' && spec.startsWith('saved:')) throw bad(`No one saved design is named "${spec.slice(6).trim()}": list_designs has their names.`);
     if (spec === 'current') {
-      const c = screen.current();
-      if (!c) throw bad('No Thermal page has sent its design yet: open http://localhost:3100, or pass design "default" or a design object.');
+      const c = await screen.current();
+      if (!c) throw bad(hosted ? `${noScreen} Pass design "default" or a design object.` :
+        'No Thermal page has sent its design yet: open http://localhost:3100, or pass design "default" or a design object.');
       return completeDesign(c.design);
     }
     if (typeof spec === 'object') return completeDesign(spec);
     throw bad('design: "current", "default", "saved:<name>" or a design object.');
   };
-  const prepare = ({ design, changes, grid }) => {
-    let d = applyChanges(resolve(design), changes || []);
+  const prepare = async ({ design, changes, grid }) => {
+    let d = applyChanges(await resolve(design), changes || []);
     if (grid) d = { ...d, solver: { res: grid } };
     return checkDesign(d);
   };
-  const optimizer = createOptimizer(resolve, store);
+  const optimizer = hosted ? null : createOptimizer(resolve, store);
 
   const handlers = {
     describe: () => ({
@@ -58,7 +61,7 @@ export function studyHandlers(screen, cfd) {
       accuracy: 'Against a careful experiment: ±10% on thermal resistance for a ducted laminar plate sink, ±15–25% for pins, strips and open (bypassed) sinks, ±25% in transitional flow. Each result carries its own trust block: expected error, the spread between the model\'s alternatives, the closed-form check where it applies, and flags for any correlation out of range. Calibrated against OpenFOAM and checked on held-out cases (docs/calibration.md): laminar ducted plate fins within −3.3% to +1.2% of 35 conjugate CFD channels (air to a Pr 50 glycol), every independent reference within 1.7%.',
       parallel: `Batches and sweeps run on ${poolSize()} solver threads.`,
       // how to pose a problem to optimize_design and pareto_front (docs/optimization.md)
-      optimization: {
+      ...(!hosted ? { optimization: {
         variables: `Up to ${OPTIMIZE.variables}, each { path, min?, max?, step? } for a number setting (bounds default to its limits above: narrow them to what can be built; a whole-number setting moves in ones; step puts a size on stock steps, without it the resolution is about 1/200 of the range), { path, values: [numbers] } for a list of allowed sizes, or { path, values? } for a choice (fin.type, material, coolant.fluid, …). A fin type other than the design's comes at its default sizes; the variables then set the sizes they name.`,
         quantity: 'A metric id, a runMetrics id, a number setting\'s path, or arithmetic on them: + - * / ^, parentheses, min max abs sqrt exp log log10 pow. E.g. "Rth", "Rth * mass", "limit - run.peak", "fin.N * fin.t / base.W".',
         transient: 'Naming a runMetrics id (run.peak, run.atTime, run.end.Tpeak, run.tau63, …) anywhere makes every solve also run the design\'s load from cold: a step (run.tau63 needs one), a pulse (load.tOn, load.idle) or a cycle (load.period, load.duty, load.idle); set load.kind and the rest in changes, or make them variables. A solve with its run takes 2–10× a steady one (0.1–0.6 s on the coarse grid, 0.4–3 s on normal), so the default time limit is 600 s and most runs return an id to poll. The result\'s transient field says how far to believe a transient temperature: the steady thermal-resistance band on its rise over the inlet at the most, a few percent when the peak comes well inside the time constant.',
@@ -69,23 +72,23 @@ export function studyHandlers(screen, cfd) {
         run: `Searches on grid "coarse" and confirms the winner on "normal". budget is the most solves (default 150 per variable, at most ${OPTIMIZE.budget}); the time limit seconds defaults to ${OPTIMIZE.seconds} (${OPTIMIZE.secondsTransient} with a transient); ${OPTIMIZE.concurrency} solves at a time (concurrency, at most ${OPTIMIZE.maxConcurrency}), one run at a time, so a search leaves the machine cool: a two-variable problem takes a few seconds. The call waits up to wait seconds (default ${OPTIMIZE.wait}) and otherwise returns an id for check_optimization; cancel_optimization keeps the best so far.`,
         method: 'A mixed-variable pattern search on the variables\' lattice: a space-filling sample, then polls around the best point guided by quadratics fitted through the points already solved, the frame halving to one lattice step, from up to 5 starts. It converges to a design no adjoining design beats; it does not prove a global optimum (a lattice smaller than the budget is solved at every point, which does).',
         reading: 'best (values, changes to pass to evaluate_design or propose_design with the same design, metrics, trust), limits (value, slack, active, and whether each holds across the expected error), improvement (a gain inside the expected error is a tie), ties (other designs solved that are as good within the expected error), history and evaluations.',
-      },
+      } } : {}),
     }),
 
-    evaluate: async ({ design, changes, transient, grid, probes }) => run({ design: prepare({ design, changes, grid }), transient: !!transient, detail: true, probes }),
+    evaluate: async ({ design, changes, transient, grid, probes }) => run({ design: await prepare({ design, changes, grid }), transient: !!transient, detail: true, probes }),
 
     evaluateMany: async ({ designs, grid }) => {
       if (!designs?.length) throw bad('designs: at least one.');
       if (designs.length > 64) throw bad('At most 64 designs per call.');
-      const jobs = designs.map((x, i) => {
-        try { return run({ design: prepare({ design: x.design, changes: x.changes, grid: grid || x.grid }) }).then((r) => ({ i, label: x.label, ...r }), (e) => ({ i, label: x.label, error: e.message })); }
-        catch (e) { return Promise.resolve({ i, label: x.label, error: e.message }); }
+      const jobs = designs.map(async (x, i) => {
+        try { return { i, label: x.label, ...await run({ design: await prepare({ design: x.design, changes: x.changes, grid: grid || x.grid }) }) }; }
+        catch (e) { return { i, label: x.label, error: e.message }; }
       });
       return Promise.all(jobs);
     },
 
     sweep: async ({ design, changes, path, values, from, to, steps, grid }) => {
-      const base = applyChanges(resolve(design), changes || []);
+      const base = applyChanges(await resolve(design), changes || []);
       let vals = values;
       // neither: half to double the design's value, as the page's sensitivity curve
       if (!vals && from === undefined && to === undefined) vals = rangePlan(base, path).points.map((p) => p.value);
@@ -104,7 +107,7 @@ export function studyHandlers(screen, cfd) {
     },
 
     compareFinTypes: async ({ design, changes }) => {
-      const d = prepare({ design, changes });
+      const d = await prepare({ design, changes });
       const rows = await run({ kind: 'compare', design: d });
       return rows.map((r) => ({ type: r.type, ...(r.current ? { current: true } : {}),
         ...(r.ok ? { Tpeak: +r.Tpeak.toPrecision(4), Rth: +r.Rth.toPrecision(4), dp: +r.dp.toPrecision(4), mass: Math.round(r.mass * 1000) } : { error: r.error }) }));
@@ -113,7 +116,7 @@ export function studyHandlers(screen, cfd) {
     // Which small change helps most (lib/thermal/sensitivity): each setting moved step either way, the rest held,
     // every side solved on the pool; ranked by the objective's gain on the better side.
     sensitivity: async ({ design, changes, variables, objective, quantities, step = STEP, grid = 'coarse' }) => {
-      const d = prepare({ design, changes, grid });
+      const d = await prepare({ design, changes, grid });
       const goals = objective ? ['minimize', 'maximize'].filter((g) => objective[g] !== undefined) : ['minimize'];
       if (goals.length !== 1) throw bad('objective: { minimize: quantity } or { maximize: quantity }.');
       const qs = [objective ? objective[goals[0]] : 'Tpeak', ...(quantities ?? ['dp', 'mass'])].map(quantity)
@@ -153,36 +156,38 @@ export function studyHandlers(screen, cfd) {
       };
     },
 
-    optimize: (a) => optimizer.start(a),
-    paretoFront: (a) => optimizer.tradeOff(a),
-    optimizationStatus: (a) => optimizer.check(a),
-    cancelOptimization: (a) => optimizer.cancel(a),
+    ...(optimizer ? {
+      optimize: (a) => optimizer.start(a),
+      paretoFront: (a) => optimizer.tradeOff(a),
+      optimizationStatus: (a) => optimizer.check(a),
+      cancelOptimization: (a) => optimizer.cancel(a),
+    } : {}),
 
     // the heat sinks saved in the user's projects: name, project, when saved, the metrics as solved then, and what
     // to pass a tool as its design
     designs: () => library.list(),
 
-    current: () => {
-      const c = screen.current();
-      if (!c) throw bad('No Thermal page has sent its design yet: open http://localhost:3100.');
-      return { design: completeDesign(c.design), sentAt: c.at, pagesOpen: screen.pagesOpen() };
+    current: async () => {
+      const c = await screen.current();
+      if (!c) throw bad(noScreen);
+      return { design: completeDesign(c.design), sentAt: c.at, pagesOpen: screen.pagesOpen?.() ?? 0 };
     },
 
     propose: async ({ name, note, design, changes }) => {
-      const d = prepare({ design, changes });
+      const d = await prepare({ design, changes });
       const r = await run({ design: d });
       if (!screen.pagesOpen()) throw bad('No Thermal page is open to show it on: ask the user to open http://localhost:3100.');
-      const p = screen.propose({ name, note, design: d, changes: changes || [], metrics: r.metrics, verdict: r.status });
+      const p = await screen.propose({ name, note, design: d, changes: changes || [], metrics: r.metrics, verdict: r.status });
       return { id: p.id, status: p.status, metrics: r.metrics, shownOn: `${screen.pagesOpen()} open page(s)` };
     },
 
-    cfdCheck: ({ design, changes, mesh }) => {
+    cfdCheck: async ({ design, changes, mesh }) => {
       if (!cfd) throw bad('CFD is not available on this server.');
-      return cfd.submit(applyChanges(resolve(design), changes || []), mesh);
+      return cfd.submit(applyChanges(await resolve(design), changes || []), mesh);
     },
-    cfdStatus: ({ id }) => {
+    cfdStatus: async ({ id }) => {
       if (!cfd) throw bad('CFD is not available on this server.');
-      const j = cfd.get(id);
+      const j = await cfd.get(id);
       const r = j.result, c = r?.cfd, num = (v, n) => (Number.isFinite(v) ? +v.toFixed(n) : null);
       // the channel check's (temperatures, laminar CHT) or an open sink's (the flow in its duct, k-ω SST)
       return { ...j, design: undefined, result: r && {
@@ -198,9 +203,9 @@ export function studyHandlers(screen, cfd) {
 
     // A part of the user's page to look at (show_user), checked against the design on screen and sent to the open
     // pages; a page goes there when the user clicks. The section, if not given, is the one the rest implies.
-    showUser: ({ note, section, setting, slice, show, probes, time }) => {
+    showUser: async ({ note, section, setting, slice, show, probes, time }) => {
       if (!screen.pagesOpen()) throw bad('No Thermal page is open to point at: ask the user to open http://localhost:3100.');
-      const d = resolve('current'), L = d.base.L, W = d.base.W, Z = +(d.base.t + d.fin.H).toFixed(3);
+      const d = await resolve('current'), L = d.base.L, W = d.base.W, Z = +(d.base.t + d.fin.H).toFixed(3);
       if (setting !== undefined) {
         const rows = tweakable(d).map((t) => t[0]);
         if (!rows.includes(setting)) throw bad(`setting: ${setting} isn't a row of the sensitivity table for the design on screen; its rows are ${rows.join(', ')}.`);
@@ -218,15 +223,15 @@ export function studyHandlers(screen, cfd) {
       return { id: p.id, section: at, shownOn: `${screen.pagesOpen()} open page(s)` };
     },
 
-    checkProposal: ({ id }) => {
-      const p = screen.proposal(id);
+    checkProposal: async ({ id }) => {
+      const p = await screen.proposal(id);
       if (!p) throw bad('No such proposal.');
       return { id: p.id, name: p.name, status: p.status, answeredAt: p.answeredAt || null };
     },
   };
 
-  // Every handler, with a "saved:<name>" design in its arguments read from the library first (the one thing here that
-  // waits on the database). In a list of designs one that can't be read is left as it is, so the list's other designs
+  // Every handler, with a "saved:<name>" design in its arguments read from the library first. In a list of designs
+  // one that can't be read is left as it is, so the list's other designs
   // still solve and that one reports its own error.
   const saved = (x) => typeof x?.design === 'string' && x.design.startsWith('saved:');
   const settle = async (a) => {

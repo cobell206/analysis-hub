@@ -1,6 +1,9 @@
 # only what the image needs: package files, index.html, vite.config.js, src/, server.js, server/
 # (cfd/ holds the CFD runs, GBs, and the solvers' own Dockerfiles)
 node_modules
+# the CDK app, but for the hosted image's own Dockerfile
+infra
+!infra/lambda.Dockerfile
 dist
 data
 cfd

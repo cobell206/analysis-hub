@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import express from 'express';
 import { mcpServer } from '../server/mcp.js';
-import { pose } from '../server/optimize.js';
+import { createOptimizer, pose } from '../server/optimize.js';
 import { optimizeRouter, studyHandlers } from '../server/study.js';
 import { createScreen } from '../server/screen.js';
 import { lane } from '../server/pool.js';
@@ -177,6 +177,36 @@ test('a long run is a job: an id at once, progress, a cancel that keeps the best
   assert.ok(cut.notes.some((n) => /did not converge/.test(n)));
   const next = await finished({ value: second });
   assert.equal(next.status, 'done'); assert.match(next.stopped, /^every point/);
+});
+
+test('cancelling the next optimization while its queued write is pending leaves the third in line', async () => {
+  const rows = new Map(), writingFirst = Promise.withResolvers(), releaseFirst = Promise.withResolvers();
+  const writingSecond = Promise.withResolvers(), releaseSecond = Promise.withResolvers();
+  const optimizer = createOptimizer(completeDesign, { async putJob(j) {
+    if (j.request.seed === 1 && j.status === 'done') { writingFirst.resolve(); await releaseFirst.promise; }
+    if (j.request.seed === 2 && j.status === 'queued') { writingSecond.resolve(j.id); await releaseSecond.promise; }
+    rows.set(j.id, j);
+  } });
+  const ask = { variables: [{ path: 'fin.N', values: [20] }], objective: { minimize: 'Rth' }, confirm: 'none', wait: 0 };
+  const first = await optimizer.start({ ...ask, seed: 1 });
+  const second = optimizer.start({ ...ask, seed: 2, wait: 10 });
+  const secondId = await writingSecond.promise;
+  const third = await optimizer.start({ ...ask, seed: 3 });
+  assert.equal(third.status, 'queued'); assert.equal(third.ahead, 2);
+  await writingFirst.promise;
+  assert.equal((await optimizer.check({ id: first.id })).status, 'running');
+  const firstDone = optimizer.check({ id: first.id, wait: 10 });
+  releaseFirst.resolve();
+  assert.equal((await firstDone).status, 'done'); assert.equal(rows.get(first.id).status, 'done');
+
+  const cancelling = optimizer.cancel({ id: secondId });
+  releaseSecond.resolve();
+  const cut = await cancelling;
+  assert.equal(cut.status, 'cancelled'); assert.equal((await second).status, 'cancelled');
+  const saved = rows.get(secondId);
+  assert.equal(saved.status, 'cancelled'); assert.ok(saved.finished); assert.equal(saved.result, null, 'the second never ran');
+  const next = await optimizer.check({ id: third.id, wait: 10 });
+  assert.equal(next.status, 'done'); assert.equal(rows.get(third.id).status, 'done'); assert.ok(next.evaluations.solves > 0);
 });
 
 test('pareto_front: resistance against pressure drop, every point on the brute-force front', async () => {

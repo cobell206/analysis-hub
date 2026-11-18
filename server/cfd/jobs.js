@@ -1,6 +1,6 @@
 // CFD checks as background jobs, one OpenFOAM run at a time (each uses the machine's cores). The page (POST
 // /api/cfd/jobs) and the agents (MCP run_cfd_check) share the queue. Each job and its result are kept in the store
-// (server/db.js), so a finished check outlives a restart; its case files on disk are kept for the last few checks only
+// (server/store.js), so a finished check outlives a restart; its case files on disk are kept for the last few checks only
 // (CFD_KEEP, default 5), since the result holds everything the page and the agents read.
 //   POST /api/cfd/jobs        { design, mesh?, calculation? } → the job (calculation: the saved calculation it is a
 //                             run of, server/workspace.js: the run is then recorded under it as well)
@@ -101,67 +101,83 @@ export function createCfdJobs(root, store, runs = null) {
     return out;
   };
   const stored = (r) => { if (!r) return r; const design = completeDesign(r.request.design); return { id: r.id, status: r.status, mesh: r.request.mesh, submitted: r.submitted, finished: r.finished, progress: null, error: r.error, result: withEffect(r, design), design }; };
-  const save = (j) => {
-    if (j.calculation && runs) runs.put(j.calculation, jobRun(root, j)).catch((e) => console.error('recording the CFD run', e.message));
-    store?.putJob({ id: j.id, kind: 'cfd', status: j.status, request: { design: j.sent, mesh: j.mesh }, result: j.result || null, error: j.error || null, submitted: j.submitted, finished: j.finished || null });
+  const save = async (j) => {
+    await store?.putJob({ id: j.id, kind: 'cfd', status: j.status, request: { design: j.sent, mesh: j.mesh },
+      result: j.result || null, error: j.error || null, submitted: j.submitted, finished: j.finished || null });
+    if (j.calculation && runs) {
+      try { await runs.put(j.calculation, jobRun(root, j)); } catch (e) { console.error('recording the CFD run', e.message); }
+    }
   };
+
+  async function check(j) {
+    const dir = runDir(root, `job-${j.id}`), progress = (p) => { j.progress = p; };
+    if (j.design.coolant.duct === 'open' && j.design.coolant.fluid === 'air') {
+      // an open sink: the flow around it, in its duct (server/cfd/ductCheck.js)
+      const t1 = solverFlow(j.design), { cfd, visual, visualError } = await cfdDuct(j.design, j.mesh, dir, progress);
+      return { kind: 'duct', tier1: t1, cfd, rows: ductRows(t1, cfd), visual, visualError };
+    }
+    const res = tier1Solve(j.design), t1 = tier1Channel(j.design, res), cfd = await cfdChannel(j.design, j.mesh, dir, progress);
+    // the fields for the page's pictures; the comparison stands without them
+    let visual = null, visualError = null;
+    // (a pin cell's O-grids aren't on one grid: its section pictures aren't drawn yet)
+    if (j.design.fin.type.startsWith('pin')) visualError = 'Pictures of a pin cell aren\'t drawn yet.';
+    else try { visual = channelVisual(evenlyHeated(j.design), res, dir); } catch (e) { visualError = e.message; }
+    return { kind: 'channel', tier1: { ...t1, ms: Math.round(t1.ms) }, cfd, rows: compareRows(t1, cfd), visual, visualError };
+  }
 
   async function pump() {
     if (running || !queue.length) return;
     const j = (running = queue.shift());
-    j.status = 'running'; j.progress = { stage: 'starting', iteration: 0, of: 0 };
-    try {
-      if (j.design.coolant.duct === 'open' && j.design.coolant.fluid === 'air') {
-        // an open sink: the flow around it, in its duct (server/cfd/ductCheck.js)
-        const t1 = solverFlow(j.design), dir = runDir(root, `job-${j.id}`);
-        const { cfd, visual, visualError } = await cfdDuct(j.design, j.mesh, dir, (p) => { j.progress = p; });
-        j.result = { kind: 'duct', tier1: t1, cfd, rows: ductRows(t1, cfd), visual, visualError };
-        j.result.effect = cfdEffect(j.design, j.result);
-        j.status = 'done';
-        return;
-      }
-      const res = tier1Solve(j.design), t1 = tier1Channel(j.design, res), dir = runDir(root, `job-${j.id}`);
-      const cfd = await cfdChannel(j.design, j.mesh, dir, (p) => { j.progress = p; });
-      // the fields for the page's pictures; the comparison stands without them
-      let visual = null, visualError = null;
-      // (a pin cell's O-grids aren't on one grid: its section pictures aren't drawn yet)
-      if (j.design.fin.type.startsWith('pin')) visualError = 'Pictures of a pin cell aren\'t drawn yet.';
-      else try { visual = channelVisual(evenlyHeated(j.design), res, dir); } catch (e) { visualError = e.message; }
-      j.result = { kind: 'channel', tier1: { ...t1, ms: Math.round(t1.ms) }, cfd, rows: compareRows(t1, cfd), visual, visualError };
-      j.result.effect = cfdEffect(j.design, j.result);
-      j.status = 'done';
-    } catch (e) {
-      j.status = 'failed'; j.error = /docker|daemon|Cannot connect/i.test(e.message) ? 'Docker isn\'t running: start Docker Desktop.' : e.message;
-    } finally {
-      j.finished = new Date().toISOString(); running = null;
-      try { save(j); } catch (e) { console.error('saving the CFD job', e); }
-      const dropped = pruneCases(path.join(root, 'cfd', 'runs'));
-      if (dropped.length) runs?.dropped(dropped).catch((e) => console.error('recording the deleted CFD cases', e.message));
-      pump();
+    try { await j.saved; } catch {
+      jobs.delete(j.id); running = null; pump(); return;
     }
+    j.status = 'running'; j.progress = { stage: 'starting', iteration: 0, of: 0 };
+    let result, error, status;
+    try {
+      result = await check(j);
+      result.effect = cfdEffect(j.design, result);
+      status = 'done';
+    } catch (e) {
+      status = 'failed'; error = /docker|daemon|Cannot connect/i.test(e.message) ? 'Docker isn\'t running: start Docker Desktop.' : e.message;
+    }
+    const end = { status, result, error, finished: new Date().toISOString() };
+    try { await save({ ...j, ...end }); Object.assign(j, end); }
+    catch (e) { console.error('saving the CFD job', e); j.writeError = e; }
+    try {
+      const dropped = pruneCases(path.join(root, 'cfd', 'runs'));
+      if (dropped.length) await runs?.dropped(dropped);
+    } catch (e) { console.error('cleaning up old CFD cases', e.message); }
+    running = null; pump();
   }
 
-  function submit(design, mesh = 'base', calculation = null) {
+  async function submit(design, mesh = 'base', calculation = null) {
     const d = completeDesign(design), why = cfdUnsupported(d) || designErrors(d)[0];
     if (why) throw bad(why);
     if (!['base', 'fine'].includes(mesh)) throw bad('mesh: base or fine.');
     const j = { id: randomUUID().slice(0, 8), status: 'queued', mesh, design: d, sent: design, calculation: typeof calculation === 'string' && calculation ? calculation : null, submitted: new Date().toISOString(), progress: { stage: 'queued', iteration: 0, of: 0 } };
-    jobs.set(j.id, j); queue.push(j); save(j); pump();
+    j.saved = save(j);
+    jobs.set(j.id, j); queue.push(j); pump();
+    await j.saved;
     return view(j);
   }
-  const get = (id) => {
-    if (jobs.has(id)) return view(jobs.get(id));
-    const r = store?.job(id);
+  const get = async (id) => {
+    const j = jobs.get(id);
+    if (j) {
+      await j.saved;
+      if (j.writeError) throw j.writeError;
+      return view(j);
+    }
+    const r = await store?.job(id);
     if (r?.kind !== 'cfd') throw bad('No such CFD job.');
     return stored(r);
   };
-  const latest = () => { const r = store?.latestJob('cfd'); return r ? { job: stored(r), forDesign: r.request.design } : null; };
+  const latest = async () => { const r = await store?.latestJob('cfd'); return r ? { job: stored(r), forDesign: r.request.design } : null; };
   // a design's checks: the same design (completed, so key order and defaults don't matter), or the same flow (what an
   // open sink's flow-only check depends on: the base's footprint, the fins, the coolant)
-  const find = (design) => {
+  const find = async (design) => {
     const d = completeDesign(design), key = JSON.stringify(d), flow = (x) => JSON.stringify([x.base.L, x.base.W, x.fin, x.coolant]);
     let flowMatch = null;
-    for (const r of store?.recentJobs('cfd') || []) {
+    for (const r of await store?.recentJobs('cfd') || []) {
       if (!r.result) continue;
       const rd = completeDesign(r.request.design);
       if (JSON.stringify(rd) === key) return { job: stored(r), forDesign: design };
@@ -172,10 +188,10 @@ export function createCfdJobs(root, store, runs = null) {
 
   const router = express.Router();
   router.use(express.json({ limit: '1mb' }));
-  router.post('/jobs', (req, res) => { try { res.json(submit(req.body?.design, req.body?.mesh, req.body?.calculation)); } catch (e) { res.status(e.expose ? 400 : 500).json({ error: e.message }); } });
-  router.get('/jobs/:id', (req, res) => { try { res.json(get(req.params.id)); } catch (e) { res.status(404).json({ error: e.message }); } });
-  router.get('/latest', (req, res) => res.json(latest()));
-  router.post('/find', (req, res) => { try { res.json(find(req.body?.design)); } catch (e) { res.status(400).json({ error: e.message }); } });
+  router.post('/jobs', async (req, res) => { try { res.json(await submit(req.body?.design, req.body?.mesh, req.body?.calculation)); } catch (e) { res.status(e.expose ? 400 : 500).json({ error: e.message }); } });
+  router.get('/jobs/:id', async (req, res) => { try { res.json(await get(req.params.id)); } catch (e) { res.status(e.expose ? 404 : 500).json({ error: e.message }); } });
+  router.get('/latest', async (req, res) => res.json(await latest()));
+  router.post('/find', async (req, res) => { try { res.json(await find(req.body?.design)); } catch (e) { res.status(400).json({ error: e.message }); } });
 
   return { router, submit, get, latest, find };
 }

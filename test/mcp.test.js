@@ -130,7 +130,7 @@ test('show_user checks what it points at against the design on screen and sends 
   assert.match((await call('show_user', { note: 'x', section: 'flow' })).error, /No Thermal page is open/);
   // a page open on the default design
   const s = createScreen(), sent = [];
-  s.pagesOpen = () => 1; s.store.putScreen(completeDesign()); s.events.on('focus', (p) => sent.push(p));
+  s.pagesOpen = () => 1; await s.store.putScreen(completeDesign()); s.events.on('focus', (p) => sent.push(p));
   const [x, y] = InMemoryTransport.createLinkedPair(), c = new Client({ name: 'test', version: '1' });
   await mcpServer(s).connect(x); await c.connect(y);
   const show = async (args) => {
@@ -148,7 +148,7 @@ test('show_user checks what it points at against the design on screen and sends 
   assert.deepEqual(sent.map((p) => [p.section, p.setting, p.slice, p.time]), [['sensitivity', 'fin.H', undefined, undefined], ['temperature', undefined, { axis: 'z', at: 20 }, undefined], ['warm-up', undefined, undefined, 60]]);
   assert.ok(sent.every((p) => p.note === 'Look here' && p.id));
   // a steady load has no warm-up to show
-  s.store.putScreen(applyChanges(completeDesign(), [{ path: 'load.kind', value: 'steady' }]));
+  await s.store.putScreen(applyChanges(completeDesign(), [{ path: 'load.kind', value: 'steady' }]));
   assert.match(await show({ time: 10 }), /no transient run/);
   await c.close();
 });

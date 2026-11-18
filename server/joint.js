@@ -36,7 +36,7 @@ function merge(base, over, path) {
   const out = clone(base);
   for (const [k, v] of Object.entries(over)) {
     const at = path ? `${path}.${k}` : k;
-    if (!(k in base)) throw bad(`Unknown joint field "${at}": describe_joint has the fields.`);
+    if (!Object.hasOwn(base, k)) throw bad(`Unknown joint field "${at}": describe_joint has the fields.`);
     out[k] = plain(v) && plain(base[k]) ? merge(base[k], v, at) : clone(v);
   }
   return out;
@@ -64,9 +64,13 @@ export function applyJointChanges(design, changes = []) {
     if (!c?.path) throw bad('A change needs a path.');
     const keys = c.path.split('.'), none = () => bad(`No setting at "${c.path}": describe_joint has the paths.`);
     let o = d;
-    for (const k of keys.slice(0, -1)) { o = o?.[k]; if (o === null || typeof o !== 'object') throw none(); }
+    for (const k of keys.slice(0, -1)) {
+      if (!Object.hasOwn(o, k)) throw none();
+      o = o[k];
+      if (o === null || typeof o !== 'object') throw none();
+    }
     const last = keys[keys.length - 1];
-    if (!(last in o)) throw none();
+    if (!Object.hasOwn(o, last)) throw none();
     if (c.by !== undefined) {
       if (typeof o[last] !== 'number') throw bad(`${c.path} is not a number to change by.`);
       o[last] += c.by;
@@ -116,17 +120,17 @@ function report(d) {
 
 // screen: the page link (server/screen.js), for the joint on the user's Fasteners page
 export function jointHandlers(screen) {
-  const resolve = (spec = 'current') => {
+  const resolve = async (spec = 'current') => {
     if (spec === 'default') return completeJoint();
     if (spec === 'current') {
-      const c = screen?.currentJoint?.();
+      const c = await screen?.currentJoint?.();
       if (!c) throw bad('No Fasteners page has sent its joint since the server started: open the Fasteners page, or pass design "default" or a joint object.');
       return completeJoint(c.design);
     }
     if (plain(spec)) return completeJoint(spec);
     throw bad('design: "current", "default" or a joint object.');
   };
-  const prepare = ({ design, changes }) => check(applyJointChanges(resolve(design), changes || []));
+  const prepare = async ({ design, changes }) => check(applyJointChanges(await resolve(design), changes || []));
   const materials = Object.entries(MATERIALS).filter(([k]) => k !== 'custom').map(([value, m]) => ({ value, label: m.label, E: m.E, Sy: m.Sy, Su: m.Su }));
   const names = (series, fine) => THREADS.filter((t) => t.series === series && t.fine === fine).map((t) => t.name).join(', ');
 
@@ -174,10 +178,10 @@ export function jointHandlers(screen) {
       solver: 'Closed forms. Bolted: Shigley\'s Mechanical Engineering Design, chapter 8 (the bolt and the members as springs, the members as 30° frusta), the torque by the thread\'s pitch and friction (ISO 16047), thread stripping by the shear areas of FED-STD-H28 at the 6g/6H limits. Pinned: pin shear and bending, bearing, tension at the hole and tear-out (the shear planes of ASME BTH-1). A bolt pattern shares its loads as a rigid plate about the bolts\' centroid (Shigley, section 8-12). The tests hold the bolted joint to Shigley\'s worked examples. A solve takes well under a millisecond.',
       accuracy: 'Exact within the model; the model is a designer\'s first check, not a design code. Strengths are specified minimums for bolts and typical values for most materials. The preload is only as good as the friction: a nut factor is rarely known within 20 %, which is what scatter stands for. flags name what this design strains; unchecked names what is never checked (fatigue, embedding and thermal loss of preload, prying and bending, stress concentration at a lug\'s hole).',
     }),
-    evaluate: (a) => report(prepare(a)),
+    evaluate: async (a) => report(await prepare(a)),
     // one setting over a list of values, numbers or names: each value's factors, or why it can't be solved
-    sweep: ({ design, changes, path, values, from, to, steps }) => {
-      const base = prepare({ design, changes });
+    sweep: async ({ design, changes, path, values, from, to, steps }) => {
+      const base = await prepare({ design, changes });
       let list = values;
       if (!list) {
         const cur = path.split('.').reduce((v, k) => (v == null ? v : v[k]), base);

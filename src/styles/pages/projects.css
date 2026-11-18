@@ -1,5 +1,5 @@
 /* The Projects page: the projects in a list (the picked one marked) over the field that adds one; beside it the
-   picked project's calculations, one to a row: its kind, its name over its results and date, and its buttons. */
+   picked project's calculations, one to a row; below them the deleted items that can still be restored. */
 .project-list ul, .calc-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .project-list ul { gap: var(--space-1); margin-bottom: var(--space-6); }
 .project-item {
@@ -27,3 +27,4 @@
 .project__empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); font-size: var(--fs-ui); color: var(--ink-2); }
 .project__empty span { margin-right: var(--space-4); }
 .project__empty .btn { text-decoration: none; }
+.deleted-list .calc-row__meta { overflow-wrap: anywhere; }

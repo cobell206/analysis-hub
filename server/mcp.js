@@ -5,7 +5,7 @@
 // puts a design in front of the user to load or dismiss (only their click changes their design), and show_user, which
 // points them at a part of their page (it goes there when they click). Long work is a job
 // with an id to poll: a CFD check, an optimization (server/optimize.js).
-// Local only: the Host must be this machine and a browser's Origin must be too (no DNS rebinding).
+// Local calls use the loopback Host and Origin checks. Hosted calls use a token and the caller's own state.
 import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -34,6 +34,13 @@ How to work:
 - Beams are a separate, exact calculator (the user's Beam page): describe_beam for its fields and units (metric only), evaluate_beam for one beam (reactions, largest moment, shear, deflection, bending and shear stress, the safety factor on yield; at: positions to read; diagram: points along it), sweep_beam for one size over a range (to find the depth that meets a deflection limit, say), and optimize_beam for the lightest (or stiffest for its mass, or most compact) rolled section that meets the beam's criteria: the Beam page's own ranking. A beam is "current" (the user's Beam page), "default" or a beam object; none of the heat sink tools apply to it. Read flags and unchecked before calling a beam safe: it is bending theory, not a design-code check.
 - Bolted and pinned joints are a third calculator (the user's Fasteners page): describe_joint for the fields, thread sizes, bolt grades, materials and checks, evaluate_joint for one joint, sweep_joint for one setting over numbers or names (bolt.thread over sizes to pick a bolt, pin.d to pick a pin). A joint is "current" (the user's Fasteners page), "default" or a joint object with kind "bolt" or "pin". Every failure mode comes back as a check with its factor n and the factor it must have: quote the governing one, and say a joint is adequate only when ok is true. For bolts in a pattern under a load off its centre (a bracket), set bolt.pattern (on, the layout, where the load acts) and read each bolt's tension and shear in pattern. For "what torque": tighten by proof and read metrics.torque with the preload's range; for "is this engagement enough": fastening tapped, and read strip. Read flags and unchecked before calling a joint safe: fatigue and loss of preload are not checked, and it is not a design code.
 - To point the user at something on their page (a setting's sensitivity curve, the temperature field sliced through a hot spot, probes on it, a moment of the transient), show_user with a note saying what to look at and why. Their page shows the note and goes there when they click Show me; it doesn't move until they do.`;
+
+const HOSTED_INSTRUCTIONS = `This is the hosted service. The heat sink, Beam and Fasteners solvers run during each call.
+Use describe_model, describe_beam and describe_joint for the design fields, units and solver limits. Pass "default",
+a design object, or "current" for the signed-in user's last screen design. current_design reads their last Thermal
+design. list_designs lists the heat sinks in their projects, which thermal tools accept as "saved:<name>".
+Agents have read-only access to saved calculations. Page proposals and pointers, background heat sink optimization
+and CFD are unavailable. optimize_beam ranks the standard beam sections during the call.`;
 
 const json = (v) => ({ content: [{ type: 'text', text: JSON.stringify(v) }] });
 const fail = (e) => { if (!e.expose) console.error(e); return { isError: true, content: [{ type: 'text', text: e.expose ? e.message : `Server error: ${e.message}` }] }; };
@@ -82,7 +89,13 @@ const searching = {
 };
 
 export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = beamHandlers(screen), j = jointHandlers(screen)) {
-  const server = new McpServer({ name: 'heat-sink-designer', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+  return toolServer(h, b, j, { cfd });
+}
+
+function toolServer(h, b, j, { cfd = null, hosted = false } = {}) {
+  const instructions = hosted ? HOSTED_INSTRUCTIONS : INSTRUCTIONS;
+  const server = new McpServer({ name: 'heat-sink-designer', version: '0.1.0' }, { instructions });
+  const localTool = (...args) => { if (!hosted) server.registerTool(...args); };
   server.registerTool('describe_model', {
     title: 'Describe the heat sink model',
     description: 'Every setting an agent may change (path, unit, limits), the choices (fin types, materials, coolants, flow and duct options), the metrics returned and which way is better, and the solver\'s method and accuracy.',
@@ -134,12 +147,12 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = bea
     description: 'This design as it is (current: true), then every fin type at its default sizes on its base, coolant, flow and load (coarse grid, steady, so they compare like for like): hottest source, thermal resistance, pressure drop and mass.',
     inputSchema: { design, changes }, annotations: READ,
   }, safe((a) => h.compareFinTypes(a)));
-  server.registerTool('optimize_design', {
+  localTool('optimize_design', {
     title: 'Optimize a heat sink',
     description: 'Finds the best design under limits: you state the variables (setting paths with bounds), the objective (a metric, an expression or a weighted sum) and the constraints (limits on metrics or settings); a run.* quantity (run.peak: the hottest the source gets under the design\'s step, pulse or cycle load) makes every solve run the transient too, 2–10× the time. The server searches with the page\'s solver (a mixed-variable pattern search on the coarse grid, two solves at a time so the machine stays cool; a two-variable problem takes a few seconds) and confirms the winner on the normal grid. Returns the best design (values, the changes that make it, metrics, trust block), each limit\'s value, slack and whether it is active and holds across the solver\'s expected error, the gain over the starting design (a gain inside the expected error is called a tie), the other designs that tie with the winner, the convergence history and the solve counts. A run longer than wait returns { id, status: "running", progress }: read it with check_optimization.',
     inputSchema: { design, changes, variables, objective, constraints, ...searching }, annotations: READ,
   }, safe((a) => h.optimize(a)));
-  server.registerTool('pareto_front', {
+  localTool('pareto_front', {
     title: 'Trade one quantity against another',
     description: 'The trade-off (Pareto front) between two quantities, or three, over the same variables and constraints, e.g. thermal resistance against pressure drop, or against pressure drop and mass. Two: the best of each alone, then the first optimized with the second held under each of a few values between (the ε-constraint method), every point confirmed on the normal grid; returns the points in order with their settings and metrics, and marks steps along the front smaller than the solver\'s expected error. Three (against: a list of two): the same on a grid of levels of the second and third, the searches sharing every solve; returns front (a sample of the surface in order of the first quantity, bestFor marking the best of each alone), dominated (points another beats on all three, and which), ranges (each quantity and each variable across the front) and how many solved designs are on the front in all. Costs about one optimize_design per point (less: they share their solves; three objectives over three variables took 406–463 solves, 19–23 s); returns an id for check_optimization when it outlasts wait.',
     inputSchema: {
@@ -150,12 +163,12 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = bea
       constraints, ...searching,
     }, annotations: READ,
   }, safe((a) => h.paretoFront(a)));
-  server.registerTool('check_optimization', {
+  localTool('check_optimization', {
     title: 'Read an optimization',
     description: 'An optimize_design or pareto_front run by its id: queued, running (phase, solves so far, the best so far), done, cancelled or failed, with the full result when it has one. wait holds the call until it finishes, up to that many seconds.',
     inputSchema: { id: z.string(), wait: z.number().min(0).max(50).optional().describe('Seconds to wait for it to finish, default 0') }, annotations: READ,
   }, safe((a) => h.optimizationStatus(a)));
-  server.registerTool('cancel_optimization', {
+  localTool('cancel_optimization', {
     title: 'Cancel an optimization',
     description: 'Stops a queued or running optimization. A running one confirms and returns the best design it had found.',
     inputSchema: { id: z.string() }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -170,7 +183,7 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = bea
     description: 'The design the user\'s Thermal page shows now, as it last sent it (kept across restarts, so also with no page open: pagesOpen says).',
     inputSchema: {}, annotations: READ,
   }, safe(() => h.current()));
-  server.registerTool('propose_design', {
+  localTool('propose_design', {
     title: 'Propose a design to the user',
     description: 'Shows a design on the user\'s open Thermal page with your name and note; they load it or dismiss it (their click, not yours). Solves it first and returns its metrics and the proposal id for check_proposal.',
     inputSchema: {
@@ -180,7 +193,7 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = bea
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, safe((a) => h.propose(a)));
-  if (cfd) {
+  if (cfd && !hosted) {
     server.registerTool('run_cfd_check', {
       title: 'Check a design with CFD',
       description: 'Queues an OpenFOAM conjugate heat transfer run (laminar, one channel of the sink heated evenly over its base) and the in-browser solver on the same evenly heated sink, to check the channel physics: base, fin and coolant temperature rises and the pressure drop. Plate, offset strip or pin fins, ducted (air or a liquid), flow set by velocity or volume; pins as a column of half-pin cells (O-grids around each pin) with the coolant by k-ω SST, about two minutes. mesh base (~47k cells, about 6 s) or fine (~150k, several times longer). An open plate or strip sink (air, with clearances) runs instead as the whole sink in its duct, the flow only (k-ω SST, ~200–400k cells, one to three minutes): the share of the air through the fins, its velocity there and the pressure drop across the sink, against the solver\'s bypass split. One run at a time. Returns a job id for check_cfd.',
@@ -193,7 +206,7 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = bea
       inputSchema: { id: z.string() }, annotations: READ,
     }, safe((a) => h.cfdStatus(a)));
   }
-  server.registerTool('show_user', {
+  localTool('show_user', {
     title: 'Point the user at part of their page',
     description: 'Shows your note on the user\'s open Thermal page, pointing at one part of it; when they click Show me the page scrolls there and sets it up as you ask: a section; the sensitivity curve of one setting (its row picked, the setting from half to double its value); the 3D temperature view sliced at an x, y or z and what it shows; probes at points; a moment of the transient run. Checked against the design on screen; it doesn\'t change the design (that is propose_design). A newer note replaces one not yet answered.',
     inputSchema: {
@@ -267,7 +280,7 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = bea
       values: z.array(z.union([z.number(), z.string()])).optional(), from: z.number().optional(), to: z.number().optional(), steps: z.number().int().min(2).max(101).optional(),
     }, annotations: READ,
   }, safe((a) => j.sweep(a)));
-  server.registerTool('check_proposal', {
+  localTool('check_proposal', {
     title: 'Check a proposal',
     description: 'Whether the user loaded or dismissed a proposal (pending until they answer).',
     inputSchema: { id: z.string() }, annotations: READ,
@@ -278,10 +291,23 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = bea
 // h: the heat sink handlers, shared with the page's own optimization route (server/study.js optimizeRouter), so an
 // agent's runs and the page's queue one after another
 export function mcpRouter(screen, cfd = null, h = studyHandlers(screen, cfd)) {
+  return transportRouter(localOnly(), () => mcpServer(screen, h, cfd));
+}
+
+export function hostedMcpRouter(auth, screenFor) {
+  return transportRouter([auth.guard], async (req) => {
+    const screen = await screenFor(req);
+    return toolServer(studyHandlers(screen, null, { hosted: true }), beamHandlers(screen), jointHandlers(screen),
+      { hosted: true });
+  });
+}
+
+function transportRouter(guards, serverFor) {
   const r = express.Router();
-  r.use(...localOnly(), express.json({ limit: '1mb' }));
+  r.use(...guards, express.json({ limit: '1mb' }));
   r.post('/', async (req, res) => {
-    const server = mcpServer(screen, h, cfd);
+    const server = await serverFor(req);
+    if (res.destroyed) return;
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => { transport.close(); server.close(); });
     await server.connect(transport);

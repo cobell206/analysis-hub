@@ -109,7 +109,7 @@ UI (React, zustand)
   ├─ Tier 1: worker.postMessage(params)     Web Worker, plain JS, Float64Array
   │        steady  → fields, scalars, fan operating point
   │        transient → time series (+ optional field snapshots), Z_th
-  └─ Tier 2: POST /api/cfd/jobs             Express → Docker (OpenFOAM), async
+  └─ Tier 2: POST /api/cfd/jobs             Local server → Docker (OpenFOAM), async
            → R_th, ΔP, T_max, outlet T, slices; shown as overlay on Tier-1 results
 ```
 
@@ -702,7 +702,8 @@ Commercial codes (Icepak, FloTHERM, 6SigmaET, COMSOL) solve the same equations a
 - Image: `opencfd/openfoam-default:2506` (or `:2512`). Both tags publish `linux/arm64` **[V]**; pin the digest. Fallbacks with arm64 builds: `microfluidica/openfoam`, or the native macOS OpenFOAM.app build.
 - Keep the case directory on a Docker **named volume**. macOS bind mounts are slow for thousands of small files.
 - Give Docker Desktop at least 10 GB RAM and all cores.
-- Server pattern (same as the OpenSees container in the sibling project): `POST /api/cfd/jobs` writes the case from the Tier-1 parameter set and starts the run; `GET /api/cfd/jobs/:id` returns log tail, residuals and monitored $T_{max}$; results are parsed from `postProcessing/`.
+- On the local server, `POST /api/cfd/jobs` queues a run from a Tier 1 design. `GET /api/cfd/jobs/:id` reads its
+  status, progress and result. The job record is kept in Postgres and the case files stay on disk for recent runs.
 
 ### 6.2 Case template
 
@@ -901,8 +902,8 @@ grid convergence (normal within 1 % of fine), Tier 0 within 15 % (it lands withi
   docs/calibration.md (35 conjugate CFD channels, fitted on half and checked on the rest), docs/bypass.md (two wind
   tunnel studies of open sinks and duct CFD of both) and docs/pins.md (2D SU2 pin cells).
 - Tier 2: the single-channel case (plate fins, ducted, air or liquid, laminar) and the half sink with its real sources
-  are built (`server/cfd`); the channel check runs from the page and from MCP in 5–7 s with the modified solver
-  (docs/openfoam-speed.md). Measured on the M5: 47k cells 5 s, 148k cells 2.1 min and 299k cells 4.2 min at the stock
+  are built (`server/cfd`). On the local server the channel check runs from the page and from MCP in 5–7 s with
+  the modified solver (docs/openfoam-speed.md). Measured on the M5: 47k cells 5 s, 148k cells 2.1 min and 299k cells 4.2 min at the stock
   fixed iteration counts, 17 s for the 299k half sink with SIMPLEC and the residual stop; this replaces §6.4's
   estimates for those rows.
 - Tier 2, open sinks (server/cfd/duct.js, ductFields.js, ductCheck.js): the plate-fin sink in its duct with the

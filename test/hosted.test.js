@@ -1,0 +1,161 @@
+// Hosted enrollment, projects and working state over HTTP, with signed-in callers sharing an in-memory database.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import express from 'express';
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
+import { authConfig, hostedAuth } from '../server/auth.js';
+import { mountHosted } from '../server/hosted.js';
+import { openDb } from '../server/pg.js';
+import { createWorkspace } from '../server/workspace.js';
+
+const issuer = 'https://issuer.example', resource = 'https://designer.example/mcp';
+const { publicKey, privateKey } = await generateKeyPair('RS256');
+const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), kid: 'test' }] });
+const token = (sub) => new SignJWT({ sub, token_use: 'access' }).setProtectedHeader({ alg: 'RS256', kid: 'test' })
+  .setIssuer(issuer).setAudience(resource).setExpirationTime('5m').sign(privateKey);
+const [alice, bob] = await Promise.all([token('alice'), token('bob')]);
+const db = await openDb(), workspace = createWorkspace(db);
+const config = authConfig({ AUTH_ISSUER: issuer, MCP_URL: resource });
+const listenHosted = async (ws) => {
+  const app = express();
+  await mountHosted(app, db, ws, hostedAuth(config, keys));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server;
+};
+const server = await listenHosted(workspace);
+after(async () => { server.close(); await db.close(); });
+const baseOf = (server) => `http://127.0.0.1:${server.address().port}`;
+const base = baseOf(server);
+
+const apiAt = (base) => async (path, bearer, method = 'GET', body) => {
+  const res = await fetch(`${base}/api${path}`, { method, headers: {
+    ...(bearer ? { Authorization: `Bearer ${bearer}`, Origin: 'https://designer.example' } : {}),
+    ...(body ? { 'Content-Type': 'application/json' } : {}),
+  }, body: JSON.stringify(body) });
+  return { status: res.status, body: await res.json() };
+};
+const api = apiAt(base);
+const rpc = (method, params, bearer) => fetch(`${base}/mcp`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+    ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+});
+const call = async (name, args, bearer) => {
+  const res = await rpc('tools/call', { name, arguments: args }, bearer);
+  assert.equal(res.status, 200);
+  const { result } = await res.json();
+  return result.isError ? { error: result.content[0].text } : { value: JSON.parse(result.content[0].text) };
+};
+
+test('health is open and both hosted endpoints challenge callers without tokens', async () => {
+  assert.deepEqual(await api('/health'), { status: 200, body: { ok: true } });
+  for (const path of ['/orgs', '/screen', '/events']) assert.equal((await api(path)).status, 401);
+  const mcp = await rpc('tools/list');
+  assert.equal(mcp.status, 401);
+  assert.match(mcp.headers.get('www-authenticate'), /resource_metadata=/);
+  await mcp.json();
+  for (const user of ['local', 'alice', 'bob']) assert.deepEqual(await workspace.orgs(user), []);
+});
+
+test('each caller gets a Personal organization and can see only their projects and saved heat sinks', async () => {
+  const [firstMcp, b] = await Promise.all([call('list_designs', {}, alice), api('/orgs', bob)]);
+  assert.deepEqual(firstMcp.value, []);
+  assert.deepEqual((await workspace.orgs('alice')).map((o) => o.name), ['Personal']);
+  const a = await api('/orgs', alice);
+  for (const r of [a, b]) {
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.map((o) => [o.name, o.role]), [['Personal', 'owner']]);
+  }
+  assert.notEqual(a.body[0].id, b.body[0].id);
+  const [ap, bp] = await Promise.all([api('/projects', alice), api('/projects', bob)]);
+  for (const r of [ap, bp]) {
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.map((p) => [p.name, p.calculations]), [['First project', 0]]);
+  }
+  const [project] = ap.body, [other] = bp.body;
+  assert.deepEqual([project.org, other.org], [a.body[0].id, b.body[0].id]);
+  const inputs = { base: { L: 125 } }, results = { Rth: 0.3 };
+  const saved = await api(`/projects/${project.id}/calculations`, alice, 'POST', {
+    kind: 'heatsink', name: 'Prototype', inputs, results,
+  });
+  assert.equal(saved.status, 200);
+  const { id, updatedAt } = saved.body;
+  assert.deepEqual((await api(`/calculations/${id}`, alice)).body.inputs, inputs);
+  assert.deepEqual((await call('list_designs', {}, alice)).value, [{
+    name: 'Prototype', project: project.name, savedAt: updatedAt, metrics: results, design: 'saved:Prototype',
+  }]);
+  const report = await call('evaluate_design', { design: 'saved:Prototype', grid: 'coarse' }, alice);
+  assert.equal(report.value.design.base.L, 125);
+  assert.ok(report.value.metrics.Rth > 0);
+
+  assert.deepEqual((await api(`/projects/${other.id}`, bob)).body.calculations, []);
+  for (const path of [`/projects?org=${project.org}`, `/projects/${project.id}`, `/calculations/${id}`]) {
+    assert.equal((await api(path, bob)).status, 404, path);
+  }
+  assert.equal((await api(`/calculations/${id}`, bob, 'PUT', { name: 'Changed' })).status, 404);
+  assert.equal((await api(`/calculations/${id}`, bob, 'DELETE')).status, 404);
+  assert.deepEqual((await call('list_designs', {}, bob)).value, []);
+  assert.match((await call('evaluate_design', { design: 'saved:Prototype' }, bob)).error, /No saved design named/);
+
+  assert.equal((await api(`/projects/${project.id}`, alice, 'DELETE')).status, 200);
+  assert.deepEqual((await api('/deleted', alice)).body.projects.map((p) => p.id), [project.id]);
+  assert.deepEqual((await api('/deleted', bob)).body, { projects: [], calculations: [] });
+  assert.equal((await api(`/deleted?org=${project.org}`, bob)).status, 404);
+  assert.equal((await api(`/projects/${project.id}/restore`, bob, 'POST')).status, 404);
+});
+
+test('simultaneous first requests to two hosted apps create one Personal organization and first project', async (t) => {
+  const other = await listenHosted(createWorkspace(db));
+  t.after(() => { other.close(); });
+  const charlie = await token('charlie'), apps = [api, apiAt(baseOf(other))];
+  const [first, ...rest] = await Promise.all(Array.from({ length: 3 }).flatMap(() =>
+    apps.map((get) => get('/orgs', charlie))));
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.deepEqual(first.body.map((o) => o.name), ['Personal']);
+  for (const r of rest) assert.deepEqual(r, first);
+
+  const [org] = first.body;
+  const projects = await Promise.all(apps.map((get) => get(`/projects?org=${org.id}`, charlie)));
+  for (const r of projects) {
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.map((p) => [p.name, p.org]), [['First project', org.id]]);
+  }
+  assert.deepEqual(projects[0], projects[1]);
+  assert.deepEqual(await Promise.all(apps.map((get) => get('/orgs', charlie))), [first, first]);
+});
+
+test('the screen inputs for all three pages are private to their caller', async () => {
+  const cases = [
+    ['', 'current_design', { base: { L: 135 } }, (d) => d.base.L, 135, 'Thermal'],
+    ['/beam', 'evaluate_beam', { L: 3000 }, (d) => d.L, 3000, 'Beam'],
+    ['/joint', 'evaluate_joint', { kind: 'pin' }, (d) => d.kind, 'pin', 'Fasteners'],
+  ];
+  for (const [suffix, tool, design, pick, expected, page] of cases) {
+    const put = await api(`/screen${suffix}`, alice, 'PUT', { design });
+    assert.deepEqual(put, { status: 200, body: { ok: true } });
+    assert.equal(pick((await call(tool, {}, alice)).value.design), expected);
+    assert.match((await call(tool, {}, bob)).error, new RegExp(`No ${page} page`));
+  }
+  await api('/screen', bob, 'PUT', { design: { base: { L: 105 } } });
+  assert.equal((await call('current_design', {}, bob)).value.design.base.L, 105);
+  assert.equal((await call('current_design', {}, alice)).value.design.base.L, 135);
+});
+
+test('hosted routes and MCP tools exclude page interaction, background work and agent writes', async () => {
+  for (const [path, method] of [['/events', 'GET'], ['/proposals/p', 'POST'], ['/cfd/latest', 'GET'],
+    ['/optimize', 'POST'], ['/screen', 'GET'], ['/elsewhere', 'GET']]) {
+    assert.deepEqual(await api(path, alice, method), { status: 404, body: { error: 'Not part of the hosted service yet.' } });
+  }
+  const { result: { tools } } = await (await rpc('tools/list', {}, alice)).json();
+  const hidden = [
+    'propose_design', 'check_proposal', 'show_user', 'optimize_design', 'pareto_front', 'check_optimization',
+    'cancel_optimization', 'run_cfd_check', 'check_cfd', 'save_design', 'delete_design',
+  ];
+  for (const name of hidden) {
+    assert.ok(!tools.some((t) => t.name === name));
+    const response = await (await rpc('tools/call', { name, arguments: {} }, alice)).json();
+    assert.match(response.error?.message ?? response.result.content[0].text, /not found/i, name);
+  }
+});

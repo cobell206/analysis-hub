@@ -3,8 +3,8 @@
 # modules the browser runs (src/engine, src/lib). The CFD check starts OpenFOAM in a container of its own through the
 # host's Docker (the client is installed here; docker-compose.yml mounts the socket), against the image and volume
 # built on the host first (cfd/openfoam/README.md), with the cases on the analysis-cfd-runs volume (server/cfd/run.js).
-# What outlives a restart (saved designs, finished CFD checks and optimizations) is one SQLite file in /data (the
-# analysis-data volume).
+# What outlives a restart (projects, finished CFD checks and optimizations) is the database folder in /data (the
+# analysis-data volume; server/pg.js).
 
 # ---- build the front end ----
 FROM node:24-alpine AS build

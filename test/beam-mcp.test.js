@@ -58,7 +58,7 @@ test('evaluate_beam: a beam object and changes', async () => {
 test('"current" is the beam the page sent', async () => {
   let r = await call('evaluate_beam');
   assert.match(r.error, /No Beam page/);
-  screen.putBeam({ ...completeBeam(), L: 1000, loads: [{ id: 1, kind: 'point', x: 500, P: 400 }] });
+  await screen.putBeam({ ...completeBeam(), L: 1000, loads: [{ id: 1, kind: 'point', x: 500, P: 400 }] });
   r = await call('evaluate_beam');
   near(r.value.metrics.M, 100);
 });
