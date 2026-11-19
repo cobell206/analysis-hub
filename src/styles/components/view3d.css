@@ -1,0 +1,46 @@
+/* The CFD canvas and its screen-sized controls, clipped together inside the viewport. */
+.view3d__root { position: relative; isolation: isolate; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; background: #17191c; }
+.view3d__root[data-theme="light"] { background: #e9e7e3; }
+.view3d__canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.view3d__canvas:active { cursor: grabbing; }
+.view3d__handles { position: absolute; z-index: 1; inset: 0; pointer-events: none; }
+.view3d__handle {
+  position: absolute; width: 22px; height: 22px; padding: 0; transform: translate(-50%, -50%);
+  background: transparent; border: 0; border-radius: var(--radius-pill); cursor: move; pointer-events: auto; touch-action: none;
+}
+.view3d__handle::before {
+  position: absolute; inset: 6px; content: ""; border: 1px solid var(--ink);
+  border-radius: var(--radius-pill); background: #fff; box-shadow: var(--shadow-knob);
+}
+.view3d__handle:is(:hover, :focus-visible, [data-dragging])::before {
+  inset: 5px; border-color: var(--accent);
+}
+.view3d__dimension {
+  position: absolute; z-index: 4; padding: var(--space-1) var(--space-3); border: 1px solid var(--rule);
+  border-radius: var(--radius-sm); background: var(--glass-tint-strong); color: var(--ink); white-space: nowrap;
+  font: 500 var(--fs-small)/1.4 var(--mono); font-variant-numeric: tabular-nums; box-shadow: var(--shadow-raised);
+  pointer-events: none;
+}
+.view3d__gizmo {
+  position: absolute; z-index: 2; top: var(--space-6); right: var(--space-6); width: 64px; height: 64px;
+  pointer-events: none;
+}
+.view3d__axis--x { --view3d-axis: var(--accent); --view3d-axis-fill: var(--accent); --view3d-axis-ink: var(--on-accent); }
+.view3d__axis--y { --view3d-axis: var(--t-fin); }
+.view3d__axis--z { --view3d-axis: var(--t-fluid); }
+.view3d__axis-line {
+  position: absolute; top: 50%; left: 50%; height: 1px; transform-origin: 0 50%;
+  background: color-mix(in srgb, var(--view3d-axis) 75%, transparent);
+}
+.view3d__axis-dot {
+  position: absolute; z-index: 1; top: 50%; left: 50%; width: 4px; height: 4px;
+  border-radius: var(--radius-pill); background: var(--view3d-axis); opacity: .45;
+}
+.view3d__axis {
+  position: absolute; top: 50%; left: 50%; display: grid; width: 16px; height: 16px; place-items: center;
+  padding: 0; cursor: pointer; pointer-events: auto; border: 1px solid var(--view3d-axis); border-radius: var(--radius-pill);
+  background: var(--view3d-axis-fill, color-mix(in srgb, var(--view3d-axis) 22%, var(--surface)));
+  color: var(--view3d-axis-ink, var(--ink)); font: 700 var(--fs-caption)/1 var(--body);
+}
+.view3d__axis:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--view3d-axis) 42%, transparent); }
+.view3d__axis:focus-visible, .view3d__handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
