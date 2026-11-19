@@ -59,12 +59,12 @@ export function settledAt(rows, window, tol) {
 // process count). settle: { read(dir) → rows, window, tol } stops the solver once its answers have settled
 // (settledAt), by writing the trigger file its abort function object watches (<case>/SETTLED; it then writes and ends);
 // settled is the iteration it was asked to stop at.
-export function runCase(dir, { onLine, onIteration, tree, solver = 'chtMultiRegionSimpleFoam', cpus = caseCpus(dir), settle } = {}) {
+export function runCase(dir, { onLine, onIteration, tree, solver = 'chtMultiRegionSimpleFoam', cpus = caseCpus(dir), settle, name } = {}) {
   const t0 = Date.now();
   let settled = null;
   return new Promise((resolve) => {
     const at = caseMount(dir);
-    const p = spawn('docker', ['run', '--rm', `--cpus=${cpus}`, ...at.args, '-v', `${VOLUME}:/opt/OpenFOAM:ro`, '-w', at.cwd, IMAGE, 'bash', '-c', `. ${bashrc(tree)} && cd ${at.cwd} && ./Allrun`], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn('docker', ['run', '--rm', ...(name ? ['--name', name] : []), `--cpus=${cpus}`, ...at.args, '-v', `${VOLUME}:/opt/OpenFOAM:ro`, '-w', at.cwd, IMAGE, 'bash', '-c', `. ${bashrc(tree)} && cd ${at.cwd} && ./Allrun`], { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const take = (b) => { const s = b.toString(); out += s; s.split('\n').forEach((l) => l && onLine?.(l)); };
     // the solver's iteration, from its log as it writes it

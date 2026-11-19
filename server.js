@@ -65,11 +65,16 @@ if (auth) {
   removeCaseFolders(await workspace.purgeDeleted());
   screen = createScreen(state, savedDesigns(workspace, LOCAL_USER));
   const { createCfdJobs } = await import('./server/cfd/jobs.js');
+  const { createParts } = await import('./server/cfd/parts.js');
+  const { createPartJobs } = await import('./server/cfd/partJobs.js');
   const cfd = createCfdJobs(root, state, { put: (calculation, run) => workspace.putRun(LOCAL_USER, calculation, run), dropped: (dirs) => workspace.dropFiles(dirs) });
+  const parts = createParts(root), partJobs = createPartJobs(root, state, { parts });
   app.get('/api/health', (req, res) => res.json({ ok: true }));
   app.use('/api', ...localOnly());
   app.use('/api', projectsRouter(workspace, undefined, { tokens: createTokens(db) }));
   app.use('/api', screen.router);
+  app.use('/api/cfd/parts', parts.router);
+  app.use('/api/cfd', partJobs.router);
   app.use('/api/cfd', cfd.router);
   // One set of heat sink handlers for agents and the page, so they share the same optimization queue.
   const study = studyHandlers(screen, cfd);

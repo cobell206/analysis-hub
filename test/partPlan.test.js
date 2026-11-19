@@ -1,0 +1,210 @@
+// Exercises the shared placement and automatic mesh plan with closed CAD surfaces, without running OpenFOAM.
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { generalPartCase } from '../server/cfd/generalPart.js';
+import { partPlan } from '../server/cfd/partPlan.js';
+import { AXES, placement, toDuct, validSetup } from '../src/lib/cfd/placement.js';
+
+const setup = { part: 'test', flow: 'x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'standard' };
+const blockBounds = { lo: [4, -2, 10], hi: [22, 9, 15] };
+
+// Emit only exposed voxel faces. This gives the comb one shared base with no internal or overlapping triangles.
+async function voxelStl(t, name, edges, filled) {
+  const directory = await mkdtemp(join(tmpdir(), 'part-plan-')), file = join(directory, name + '.stl');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dims = edges.map((edge) => edge.length - 1), lines = ['solid part'];
+  for (let x = 0; x < dims[0]; x++) for (let y = 0; y < dims[1]; y++) for (let z = 0; z < dims[2]; z++) {
+    const voxel = [x, y, z];
+    if (!filled(voxel)) continue;
+    for (let k = 0; k < 3; k++) for (const sign of [-1, 1]) {
+      const neighbor = voxel.slice();
+      neighbor[k] += sign;
+      if (neighbor[k] >= 0 && neighbor[k] < dims[k] && filled(neighbor)) continue;
+      const a = (k + 1) % 3, b = (k + 2) % 3;
+      const face = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => {
+        const corner = voxel.slice();
+        corner[k] += Number(sign > 0);
+        corner[a] += u; corner[b] += v;
+        return corner.map((index, i) => edges[i][index]);
+      });
+      if (sign < 0) face.reverse();
+      for (const tri of [[0, 1, 2], [0, 2, 3]]) {
+        lines.push('facet normal 0 0 0', 'outer loop', ...tri.map((i) => 'vertex ' + face[i].join(' ')),
+          'endloop', 'endfacet');
+      }
+    }
+  }
+  await writeFile(file, [...lines, 'endsolid part', ''].join('\n'));
+  return file;
+}
+
+const block = (t) => voxelStl(t, 'block', blockBounds.lo.map((lo, i) => [lo, blockBounds.hi[i]]), () => true);
+const comb = (t, length = 20) => voxelStl(t, 'comb', [[0, length], [0, 1, 4, 5, 8, 9, 12, 13], [0, 2, 12]],
+  ([, y, z]) => z === 0 || y % 2 === 0);
+
+test('placement and the case use the same geometry for every signed flow and up axis', async (t) => {
+  const file = await block(t), expectedDimensions = { x: 18, y: 11, z: 5 };
+  let orientations = 0;
+  for (const flow of AXES) for (const up of AXES) {
+    if (flow[1] === up[1]) continue;
+    orientations++;
+    const first = flow[1], last = up[1], across = [...'xyz'].find((axis) => axis !== first && axis !== last);
+    for (const mount of ['floor', 'float']) {
+      const options = { ...setup, flow, up, mount, margins: { side: 6, top: 3 }, size: '2x1x0.5' };
+      const place = placement(blockBounds, options);
+      const { meta } = await generalPartCase(file, { ...options, sink: place.sink });
+      const [L, W, H] = [first, across, last].map((axis) => expectedDimensions[axis]);
+      assert.deepEqual(meta.dimensions, [L, W, H]);
+      assert.deepEqual(place.dimensions, meta.dimensions);
+      assert.deepEqual(place.rows, meta.rows);
+      assert.deepEqual(place.centre, [13, 3.5, 12.5]);
+      assert.deepEqual(place.centre, meta.centre);
+      assert.deepEqual(place.box, { lo: [-1.5 * L, -W / 2 - 6, -H / 2 + (mount === 'floor' ? place.sink : -3)],
+        hi: [2.5 * L, W / 2 + 6, H / 2 + 3] });
+      assert.deepEqual(place.box, meta.box);
+      assert.deepEqual(toDuct(place, place.centre), [0, 0, 0]);
+      const x = 'xyz'.indexOf(first), z = 'xyz'.indexOf(last), p = place.centre.slice();
+      p[x] += flow[0] === '-' ? -2 : 2;
+      p[z] += up[0] === '-' ? -1 : 1;
+      assert.deepEqual(toDuct(place, p), [2, 0, 1]);
+      const [a, b, c] = place.rows;
+      assert.equal(a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2])
+        + a[2] * (b[0] * c[1] - b[1] * c[0]), 1);
+    }
+  }
+  assert.equal(orientations, 24);
+  const { meta } = await generalPartCase(file, { size: '2x1x0.5' });
+  assert.equal(meta.sink, 0.25);
+  assert.deepEqual(placement(blockBounds, setup), placement(blockBounds, { ...setup, flow: '+x' }));
+});
+
+test('setup validation reports the first invalid choice', () => {
+  assert.equal(validSetup(setup), null);
+  assert.match(validSetup({ ...setup, up: '-x', U: 0 }), /different axes/);
+  assert.match(validSetup({ ...setup, flow: 'sideways' }), /optional sign/);
+  assert.match(validSetup({ ...setup, mount: 'unsupported' }), /mount/);
+  assert.match(validSetup({ ...setup, U: 0 }), /inlet speed/);
+  assert.match(validSetup({ ...setup, W: -1 }), /heater power/);
+  assert.equal(validSetup({ ...setup, W: 0, margins: { top: 2 } }), null);
+  assert.match(validSetup({ ...setup, margins: { side: 0 } }), /margins/);
+  assert.match(validSetup({ ...setup, fidelity: 'ultra' }), /draft, standard or fine/);
+});
+
+test('default margins round up in duct axes and explicit margins keep their precision', () => {
+  const bounds = { lo: [0, 0, 0], hi: [10.1, 5.2, 6.3] };
+  const place = placement(bounds, { ...setup, flow: 'y', up: 'x', margins: { side: 3.25 } });
+  assert.deepEqual(place.margins, { up: 6, down: 11, side: 3.25, top: 6 });
+});
+
+test('area-sampled rays find the comb gaps and walls and no air gap in a block', async (t) => {
+  const finPlan = await partPlan(await comb(t), setup);
+  const blockPlan = await partPlan(await block(t), setup);
+  assert.equal(finPlan.feature.gap, 3);
+  assert.equal(finPlan.feature.thickness, 1);
+  assert.equal(blockPlan.feature.gap, null);
+  assert.equal(blockPlan.feature.thickness, 5);
+});
+
+test('each mesh is finer and builds a case in the same duct', async (t) => {
+  const file = await comb(t), selected = { ...setup, flow: '-x', U: 1.5, W: 42, margins: { down: 35 } };
+  const { place, levels } = await partPlan(file, selected);
+  let previousCells = 0, previousSurface = Infinity, previousMinutes = 0;
+  for (const fidelity of ['draft', 'standard', 'fine']) {
+    const { surfaceCell, cells, minutes, opts, tune, warnings } = levels[fidelity];
+    assert.ok(cells > previousCells && minutes > previousMinutes && surfaceCell < previousSurface);
+    assert.ok(surfaceCell <= Math.max(...place.dimensions) / 68 * 1.001);
+    assert.equal(surfaceCell, opts.size / 2 ** opts.level);
+    assert.ok(opts.level >= 1 && opts.level <= 3);
+    assert.equal(opts.solid, true);
+    assert.equal(opts.W, selected.W);
+    assert.equal(opts.U, selected.U);
+    assert.equal(opts.flow, selected.flow);
+    assert.equal(tune.procs, 1);
+    assert.deepEqual(warnings, []);
+    const { meta, files } = await generalPartCase(file, opts, tune);
+    assert.deepEqual(meta.box, place.box);
+    assert.equal(meta.sink, place.sink);
+    assert.equal(meta.near, opts.near);
+    assert.equal(meta.layers.n, opts.layers.n);
+    assert.ok(files['system/snappyHexMeshDict']);
+    previousCells = cells; previousSurface = surfaceCell; previousMinutes = minutes;
+  }
+});
+
+test('part and flow warnings apply to every level', async (t) => {
+  const margins = { side: 0.1, top: 0.1 };
+  const blocked = await partPlan(await block(t), { ...setup, U: 0.1, margins });
+  const vented = await partPlan(await comb(t), { ...setup, margins });
+  assert.ok(blocked.warnings.some((warning) => /blocks \d+% of the duct/.test(warning)));
+  assert.ok(blocked.warnings.some((warning) => /Reynolds number/.test(warning)));
+  assert.ok(!vented.warnings.some((warning) => /blocks/.test(warning)));
+  assert.ok(Object.values(blocked.levels).every((level) => level.warnings.length === 0));
+});
+
+test('mesh warnings apply to the affected fidelity and never relax a gap limit', async (t) => {
+  const narrow = await voxelStl(t, 'narrow', [[0, 50], [0, 1, 1.2, 2.2, 2.4, 3.4], [0, 2, 30]],
+    ([, y, z]) => z === 0 || y % 2 === 0);
+  const { feature, levels, warnings } = await partPlan(narrow, setup);
+  assert.deepEqual(warnings, []);
+  for (const [name, across] of [['draft', 4], ['standard', 5], ['fine', 6]]) {
+    const level = levels[name];
+    assert.ok(level.surfaceCell <= feature.gap / across * 1.001);
+    assert.equal(level.warnings.length, 1);
+    assert.match(level.warnings[0], /^Needs about .+ M cells to resolve 0\.2 mm gaps$/);
+  }
+});
+
+test('a draft can exceed its budget up to twice over to keep thin walls', async (t) => {
+  const margins = { up: 250, down: 250, side: 250, top: 250 };
+  const { feature, levels, warnings } = await partPlan(await comb(t, 45), { ...setup, margins });
+  assert.equal(levels.draft.surfaceCell, feature.thickness / 1.6);
+  assert.ok(levels.draft.cells > 400_000 && levels.draft.cells < 800_000);
+  assert.deepEqual(levels.draft.warnings, []);
+  assert.deepEqual(warnings, []);
+});
+
+test('the earlier sample keeps its calibrated single-layer draft mesh', async (t) => {
+  const y = [0, ...Array.from({ length: 20 }, (_, i) => [1.9 + 5 * i, 3.1 + 5 * i]).flat(), 100];
+  const file = await voxelStl(t, 'sample', [[0, 100], y, [0, 6, 41]], ([, j, k]) => k === 0 || j % 2 === 1);
+  const { feature, levels, place, warnings } = await partPlan(file, setup);
+  assert.deepEqual(place.margins, { up: 100, down: 200, side: 50, top: 21 });
+  const { draft, standard, fine } = levels;
+  assert.ok(Math.abs(feature.thickness - 1.2) < 1e-5 && Math.abs(feature.gap - 3.8) < 1e-5);
+  assert.equal(draft.surfaceCell, 0.75);
+  assert.equal(draft.opts.size, 6);
+  assert.equal(draft.opts.level, 3);
+  assert.equal(draft.opts.near, 0.75);
+  assert.deepEqual(draft.opts.layers, { n: 1, first: 0.12, ratio: 1.3 });
+  assert.ok(Math.abs(draft.cells / 1_244_889 - 1) < 0.05);
+  assert.ok(standard.surfaceCell <= 1.2 / 2.5);
+  assert.ok(fine.surfaceCell <= 1.2 / 4);
+  assert.deepEqual(warnings, []);
+  assert.equal(draft.warnings.length, 1);
+  assert.match(draft.warnings[0], /^Needs about .+ M cells to hold 1\.2 mm walls$/);
+});
+
+test('the sample starts with the measured meshes and estimates their cells and one-core time', async (t) => {
+  const y = [0, ...Array.from({ length: 6 }, (_, i) => [3 + 8 * i, 5 + 8 * i]).flat(), 48];
+  const file = await voxelStl(t, 'sample', [[0, 60], y, [0, 5, 30]], ([, j, k]) => k === 0 || j % 2 === 1);
+  const { feature, levels, place, warnings } = await partPlan(file, setup);
+  assert.deepEqual(feature, { gap: 6, thickness: 2 });
+  assert.equal(place.sink, 0.25);
+  assert.deepEqual(warnings, []);
+  for (const [name, cell, near, n, firstCell, measuredCells, measuredMinutes] of [
+    ['draft', 0.8824, 0.8824, 1, 0.16, 144_684, 8.2],
+    ['standard', 0.5607, 1.1214, 5, 0.09, 678_150, 22.3],
+    ['fine', 0.5, 0.5, 5, 0.09, 785_268, null],
+  ]) {
+    const { surfaceCell, cells, minutes, opts } = levels[name];
+    assert.equal(surfaceCell, cell);
+    assert.equal(opts.size, 8 * cell);
+    assert.equal(opts.level, 3);
+    assert.equal(opts.near, near);
+    assert.deepEqual(opts.layers, { n, first: cell * firstCell, ratio: 1.3 });
+    assert.ok(Math.abs(cells / measuredCells - 1) < 0.3);
+    if (measuredMinutes !== null) assert.ok(Math.abs(minutes / measuredMinutes - 1) < 0.3);
+  }
+});
