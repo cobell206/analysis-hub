@@ -35,7 +35,7 @@ export function FinTypes({ compare, busy, design, result }) {
     <Button size="sm" icon="undo" title={`Back to ${label(before.type).toLowerCase()}, ${sizes(before)}`} onClick={st.restoreFin}>Back to {label(before.type).toLowerCase()}</Button>
   );
   return (
-    <Tile span={7} spanXl={4} flush title="Fin type comparison" hint={HINT} actions={back} className="alt-fins" busy={busy}>
+    <Tile flush title="Fin type comparison" hint={HINT} actions={back} className="alt-fins" busy={busy}>
       <Table variant="readout" aria-label="Each fin type against this design">
         <thead><tr><th scope="col">Fin type</th><th scope="col">Peak source</th>{dpShown && <th scope="col">Δp</th>}<th scope="col">Mass</th><th scope="col">W/(K·kg)</th></tr></thead>
         <tbody>

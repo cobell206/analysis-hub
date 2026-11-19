@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
-import { Bento, PageHeader, Section, Tile } from '../../components/layout/Bento.jsx';
+import { Bento, PageHeader, Section, SectionRow, Tile } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Stat, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
@@ -151,14 +151,14 @@ function BeamContent({ design, result: r }) {
         </div>
       </Bento>
     </Section>
-    {loaded && <>
-      <Section id="beam-optimization" title="Optimization">
+    {loaded && <SectionRow>
+      <Section id="beam-optimization" title="Optimization" className="section-row__narrow">
         <BeamOptimize design={design} result={r} />
       </Section>
-      <Section id="beam-equations" title="Hand calculation" hint="The textbook formulas behind the numbers above, worked with this beam's values so they can be checked on paper.">
+      <Section id="beam-equations" title="Hand calculation" className="section-row__wide" hint="The textbook formulas behind the numbers above, worked with this beam's values so they can be checked on paper.">
         <BeamEquations design={design} result={r} />
       </Section>
-    </>}
+    </SectionRow>}
   </>;
 }
 

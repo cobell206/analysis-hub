@@ -6,7 +6,7 @@
 import { useMemo } from 'react';
 import { Chart } from '../../components/charts/Chart.jsx';
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
-import { Bento, PageHeader, Section, Tile } from '../../components/layout/Bento.jsx';
+import { Bento, PageHeader, Section, SectionRow, Tile } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Legend, Stat, Status, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
@@ -141,7 +141,7 @@ function LoadChart({ result: r }) {
     };
   }, [r, U, C]);
   return (
-    <Tile span={5} spanMd={12} title="Bolt and clamp force" hint="Against the axial load on one bolt. The bolt takes only its share of the load while the members stay clamped; where the clamp force reaches zero they part, and the bolt carries all of it.">
+    <Tile span={4} spanMd={12} title="Bolt and clamp force" hint="Against the axial load on one bolt. The bolt takes only its share of the load while the members stay clamped; where the clamp force reaches zero they part, and the bolt carries all of it.">
       <Legend small items={[{ kind: 'line', color: C['t-peak'], label: 'Bolt, at the highest preload' }, { kind: 'line', color: C['t-fluid'], label: 'Clamp, at the lowest preload' }]} />
       <Chart plot={plot.plot} label="Bolt force and clamp force against the axial load on one bolt" xLabel="Axial load on one bolt" xUnit={plot.unit} xZero height={210} />
     </Tile>
@@ -170,7 +170,7 @@ function JointContent({ design, result: r }) {
   return <>
     <Section id="joint-results" title="Results">
       <Bento>
-        <Tile span={7} spanMd={12} title={bolt ? 'Bolted joint' : 'Pinned joint'} hint={bolt ? 'To scale, in section. Dashed: the 30° pressure cone that carries the clamp force through the members.' : 'To scale. Dashed across the pin: the planes it is sheared at. On the face: the section left beside the hole, and the two planes the part tears out along.'}>
+        <Tile span={8} spanMd={12} title={bolt ? 'Bolted joint' : 'Pinned joint'} hint={bolt ? 'To scale, in section. Dashed: the 30° pressure cone that carries the clamp force through the members.' : 'To scale. Dashed across the pin: the planes it is sheared at. On the face: the section left beside the hole, and the two planes the part tears out along.'}>
           {bolt ? <BoltDrawing design={design} result={r} /> : <PinDrawing design={design} result={r} face={face} />}
         </Tile>
         <div className="beam-side joint-side">
@@ -184,16 +184,18 @@ function JointContent({ design, result: r }) {
     </Section>
     <Section id="joint-checks" title="Checks">
       <Bento>
-        <Checks result={r} span={bolt ? 7 : 12} />
+        <Checks result={r} span={bolt ? 8 : 12} />
         {bolt && <LoadChart result={r} />}
       </Bento>
     </Section>
-    <Section id="joint-optimization" title="Optimization">
-      <JointOptimize design={design} result={r} />
-    </Section>
-    <Section id="joint-equations" title="Equations">
-      <JointEquations design={design} result={r} />
-    </Section>
+    <SectionRow>
+      <Section id="joint-optimization" title="Optimization" className="section-row__narrow">
+        <JointOptimize design={design} result={r} />
+      </Section>
+      <Section id="joint-equations" title="Equations" className="section-row__wide">
+        <JointEquations design={design} result={r} />
+      </Section>
+    </SectionRow>
   </>;
 }
 
