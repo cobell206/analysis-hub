@@ -1,0 +1,45 @@
+/* The duct fills the workspace. The result controls sit over the model and the plots sit below it. */
+.cfd-page { --cfd-navbar-h: calc(var(--nav-h) + var(--space-5)); --cfd-inset: var(--space-8); font-variant-numeric: tabular-nums; }
+.cfd-stage {
+  position: relative; isolation: isolate;
+  height: calc(100dvh - var(--cfd-navbar-h)); background: var(--bg); scroll-margin-top: var(--cfd-navbar-h);
+}
+.cfd-viewport { position: absolute; inset: 0; }
+.cfd-message {
+  position: absolute; top: 50%; left: 50%; translate: -50% -50%;
+  max-width: calc(100% - 2 * var(--cfd-inset)); padding: var(--space-3) var(--space-6);
+  border-radius: var(--radius-md); color: var(--ink-2); font-size: var(--fs-ui); pointer-events: none;
+}
+.cfd-overlay { position: absolute; display: grid; gap: var(--space-4); pointer-events: none; }
+.cfd-overlay--status { top: var(--cfd-inset); left: var(--cfd-inset); max-width: calc(100% - 2 * var(--cfd-inset)); }
+.cfd-overlay--bottom { inset: auto var(--cfd-inset) var(--cfd-inset); grid-template-columns: minmax(0, 1fr) minmax(0, 45%); align-items: end; }
+.cfd-overlay--bottom:not(:has(> :not(:empty))) { gap: 0; }
+.cfd-overlay__readout, .cfd-overlay__layers { display: grid; min-width: 0; gap: var(--space-4); }
+.cfd-overlay__readout { justify-items: start; }
+.cfd-overlay__layers { justify-items: end; }
+.cfd-overlay--status > .cfd-run-status, .cfd-overlay__layers > :is(.cfd-legend, .cfd-layer-toggles) { position: static; max-inline-size: 100%; }
+.cfd-overlay__readout > .cfd-readout { position: relative; inset: auto; max-inline-size: 100%; }
+.cfd-overlay__layers > .cfd-legend { inline-size: min(100%, 200px); }
+.cfd-alert, .cfd-overlay__layers > * { pointer-events: auto; min-width: 0; }
+.cfd-alert { padding: var(--space-3) var(--space-5); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.cfd-sections { gap: 0; padding-block: 0; }
+.cfd-section-anchor { scroll-margin-top: calc(var(--cfd-navbar-h) + var(--space-6)); }
+.cfd-section-anchor > .section { margin-top: var(--section-gap); }
+.cfd-sections:has(.section) { padding-bottom: var(--space-14); }
+.workspace:not(:has(#cfd-convergence > *)) .cfd-nav [href="#cfd-convergence"],
+.workspace:not(:has(#cfd-checks > *)) .cfd-nav [href="#cfd-checks"] { display: none; }
+.cfd-drop {
+  position: fixed; inset: 0; z-index: 110; pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.cfd-file { font: 600 var(--fs-ui) var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfd-open { align-self: flex-start; margin-top: var(--space-3); }
+.cfd-mesh .seg button { height: auto; min-height: calc(2 * var(--ctl-h)); padding-block: var(--space-3); }
+.cfd-mesh__estimate { display: block; margin-top: var(--space-1); color: var(--ink-2); font: 500 var(--fs-caption)/1.3 var(--body); font-variant-numeric: tabular-nums; }
+.cfd-run { flex: none; align-self: flex-end; min-width: calc(2 * var(--ctl-h)); }
+
+@container workspace (max-width: 620px) {
+  .cfd-page { --cfd-inset: var(--space-4); }
+  .cfd-overlay--bottom { grid-template-columns: minmax(0, 1fr); }
+}

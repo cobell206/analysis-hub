@@ -1,0 +1,106 @@
+// The CFD set-up in the Settings drawer: CAD, duct orientation and dimensions, flow, heat and mesh.
+import { useId, useRef } from 'react';
+import { Button } from '../../components/ui/Button.jsx';
+import { KeyValues, StatusNote } from '../../components/ui/display.jsx';
+import { Field, NumberField, SelectField } from '../../components/ui/fields.jsx';
+import { Segmented } from '../../components/ui/Segmented.jsx';
+import { AXES, placement, validSetup } from '../../lib/cfd/placement.js';
+import { cancel, openFile, run, setSetup, usePart } from '../../state/part.js';
+import { SettingGroup } from '../settings/SettingGroup.jsx';
+
+const MOUNTS = [['floor', 'Floor'], ['float', 'Floating']];
+const MARGINS = [['up', 'Upstream'], ['down', 'Downstream'], ['side', 'Side'], ['top', 'Top']];
+const LEVELS = [['draft', 'Draft'], ['standard', 'Standard'], ['fine', 'Fine']];
+const integer = new Intl.NumberFormat();
+const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 });
+const millions = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const hours = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 2 });
+// cells as a short count with its unit: 70k cells, 1.3M cells
+const cellCount = (n) => `${n < 1e6 ? `${integer.format(Math.round(n / 1e4) * 10)}k` : `${millions.format(n / 1e6)}M`} cells`;
+const duration = (minutes) => minutes < 60 ? `${integer.format(Math.round(minutes))} min` : `${hours.format(minutes / 60)} h`;
+
+function AxisField({ label, value, other, onChange }) {
+  const id = useId(), axisOf = (axis) => axis.at(-1).toLowerCase();
+  const selected = value.startsWith('-') ? `-${axisOf(value)}` : `+${axisOf(value)}`;
+  return <Field row label={label} htmlFor={id}>
+    <span className="ctl-wrap ctl-wrap--select">
+      <select className="ctl" id={id} value={selected} onChange={(e) => onChange(e.target.value)}>
+        {AXES.map((axis) => <option key={axis} value={axis} disabled={axisOf(axis) === axisOf(other)}>{axis.replace('-', '−')}</option>)}
+      </select>
+    </span>
+  </Field>;
+}
+
+function Geometry({ part, dimensions, uploading }) {
+  const file = useRef(null);
+  return <SettingGroup title="Geometry">
+    {part && <>
+      <div className="cfd-file" title={part.name}>{part.name}</div>
+      <KeyValues items={[
+        ['Triangles', integer.format(part.triangles)],
+        ['L × W × H', `${dimensions.map((v) => number.format(v)).join(' × ')} mm`],
+      ]} />
+      {part.problems.map((problem) => <StatusNote key={problem} as="div" state="warn">{problem}</StatusNote>)}
+    </>}
+    <input ref={file} type="file" accept=".step,.stp,.stl" hidden onChange={(e) => {
+      const picked = e.target.files[0];
+      if (picked) openFile(picked);
+      e.target.value = '';
+    }} />
+    <Button className="cfd-open" icon="upload" disabled={uploading} onClick={() => file.current.click()}>Open CAD</Button>
+  </SettingGroup>;
+}
+
+function Mesh({ fidelity, plan, planning }) {
+  const options = LEVELS.map(([value, label]) => {
+    const level = plan?.levels[value];
+    return { value, label: <>
+      {label}
+      <span className="cfd-mesh__estimate">{level ? cellCount(level.cells) : '–'}</span>
+      {level && <span className="cfd-mesh__estimate">{duration(level.minutes)}</span>}
+    </> };
+  });
+  return <SettingGroup title="Mesh">
+    <div aria-busy={planning} className="cfd-mesh">
+      <Segmented label="Mesh fidelity" value={fidelity} options={options} onChange={(value) => setSetup({ fidelity: value })} />
+    </div>
+    {plan && [...plan.warnings, ...(plan.levels[fidelity]?.warnings ?? [])].map((warning) =>
+      <StatusNote key={warning} as="div" state="warn">{warning}</StatusNote>)}
+  </SettingGroup>;
+}
+
+export function CfdSettings() {
+  const part = usePart((s) => s.part), uploading = usePart((s) => s.uploading), setup = usePart((s) => s.setup);
+  const plan = usePart((s) => s.plan), planning = usePart((s) => s.planning);
+  const active = usePart((s) => s.job?.status === 'queued' || s.job?.status === 'running');
+  const canCancel = usePart((s) => Boolean(s.job?.id));
+  let place;
+  if (part) {
+    try { place = placement(part.bounds, { ...setup, margins: undefined }); } catch { /* a degenerate CAD part has no duct */ }
+  }
+  const dimensions = place?.dimensions ?? part?.bounds.hi.map((v, i) => v - part.bounds.lo[i]);
+  const reason = uploading ? 'Loading CAD' : !part ? 'No CAD part' : !part.closed ? 'The part is open' : validSetup(setup);
+  return <>
+    <Geometry part={part} dimensions={dimensions} uploading={uploading} />
+    <SettingGroup title="Orientation">
+      <AxisField label="Flow axis" value={setup.flow} other={setup.up} onChange={(flow) => setSetup({ flow })} />
+      <AxisField label="Up axis" value={setup.up} other={setup.flow} onChange={(up) => setSetup({ up })} />
+      <SelectField row label="Mount" value={setup.mount} options={MOUNTS} onChange={(mount) => setSetup({ mount })} />
+    </SettingGroup>
+    <SettingGroup title="Duct">
+      {MARGINS.map(([key, label]) => <NumberField key={key} row label={label} unit="mm" step={1}
+        value={Math.round(setup.margins?.[key] ?? place?.margins[key])} onCommit={(value) => setSetup({ margins: { [key]: value } })} />)}
+    </SettingGroup>
+    <SettingGroup title="Flow">
+      <NumberField row label="Air speed" unit="m/s" value={setup.U} step={0.1} onCommit={(U) => setSetup({ U })} />
+    </SettingGroup>
+    <SettingGroup title="Heat">
+      <NumberField row label="Power" unit="W" value={setup.W} step={1} onCommit={(W) => setSetup({ W })} />
+    </SettingGroup>
+    <Mesh fidelity={setup.fidelity} plan={plan} planning={planning} />
+    <Button className="cfd-run" variant={active ? undefined : 'primary'} icon={active ? 'close' : 'play'}
+      disabled={active ? !canCancel : Boolean(reason)} title={active ? undefined : reason || undefined} onClick={active ? cancel : run}>
+      {active ? 'Cancel' : 'Run'}
+    </Button>
+  </>;
+}

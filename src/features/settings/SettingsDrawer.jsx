@@ -6,6 +6,7 @@ import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { Segmented } from '../../components/ui/Segmented.jsx';
 import { useSettingsDrawer } from '../../state/settingsDrawer.js';
 import { CoolantSettings, LoadSettings, SinkSettings, SolverSettings } from '../thermal/ThermalSettings.jsx';
+import { CfdSettings } from '../cfd/CfdSettings.jsx';
 import { BeamSettings, LoadSettings as BeamLoads } from '../beam/BeamSettings.jsx';
 import { JointLoads, JointSettings, TightenSettings } from '../joint/JointSettings.jsx';
 import { useJoint } from '../../state/joint.js';
@@ -16,6 +17,7 @@ export function SettingsButton({ className }) {
 }
 
 const TABS = {
+  cfd: [{ value: 'cfd', label: 'CFD' }],
   thermal: [
     { value: 'sink', label: 'Heat sink' },
     { value: 'load', label: 'Heat load' },
@@ -45,11 +47,12 @@ export function SettingsDrawer({ page = 'thermal' }) {
   return (
     <aside id="settings-drawer" className={`settings-drawer glass${open ? ' is-open' : ''}${closing ? ' is-closing' : ''}`} role="dialog" aria-label="Settings" hidden={!shown} inert={closing || undefined}>
       <header className="settings-drawer__head">
-        <div className="settings-drawer__title"><h2>Settings</h2><InfoTip label="Settings">{HELP}</InfoTip></div>
+        <div className="settings-drawer__title"><h2>Settings</h2>{page !== 'cfd' && <InfoTip label="Settings">{HELP}</InfoTip>}</div>
         <IconButton ref={closeRef} icon="close" label="Close settings" onClick={close} />
       </header>
-      <div className="settings-drawer__sections"><Segmented label="Settings section" value={section} onChange={setSection} options={tabs} /></div>
+      {page !== 'cfd' && <div className="settings-drawer__sections"><Segmented label="Settings section" value={section} onChange={setSection} options={tabs} /></div>}
       <div className="settings-drawer__body">
+        {section === 'cfd' && <CfdSettings />}
         {section === 'sink' && <SinkSettings />}
         {section === 'load' && <LoadSettings />}
         {section === 'coolant' && <CoolantSettings />}
