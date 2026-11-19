@@ -17,3 +17,8 @@
 .ranking__none { color: var(--ink-2); }
 .ranking__failing th[scope=rowgroup] { padding-top: var(--space-6); font: 600 var(--fs-small) var(--body); color: var(--ink-2); text-align: left; border-bottom-color: var(--axis); }
 .ranking__failing tr:not(:first-child) > * { color: var(--ink-2); }
+/* a narrow tile (a third of a wide screen): closer columns, and the headings wrap */
+@container (max-width: 760px) {
+  .ranking__table th, .ranking__table td { padding-left: var(--space-3); padding-right: var(--space-3); }
+  .ranking .ranking__table thead th { white-space: normal; text-wrap: balance; vertical-align: bottom; }
+}

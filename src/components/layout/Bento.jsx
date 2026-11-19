@@ -58,6 +58,14 @@ export function Tile({ span = 12, spanMd, spanXl, rows, title, unit, hint, infoL
   );
 }
 
+// Two sections in one row on a wide screen (a workspace of 1800 px or more), on the page's one split: the one with
+// className "section-row__wide" (the hand calculation, the fin types) on the left two thirds, "section-row__narrow"
+// (the optimization) on the right third, their tiles stretched to one height. Narrower, one under the other in the
+// page's order.
+export function SectionRow({ children }) {
+  return <div className="section-row">{children}</div>;
+}
+
 // Vertical stack of tiles that acts as one grid cell (e.g. one design column).
 export function Stack({ span = 12, spanMd, spanXl, children, className, ...rest }) {
   return <div className={cx('stack', `span-${span}`, spanMd && `md-span-${spanMd}`, spanXl && `xl-span-${spanXl}`, className)} {...rest}>{children}</div>;

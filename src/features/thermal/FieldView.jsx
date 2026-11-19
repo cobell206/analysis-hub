@@ -135,7 +135,7 @@ export function FieldView({ result, design, busy }) {
   const showSeg = <Segmented label="Show" value={chosen} onChange={(v) => { useThermal.getState().setShow(v); setHover(null); }} options={shows} />;
   const viewSeg = cfd && flow && <Segmented label="CFD view" value={lines ? 'lines' : 'planes'} onChange={(v) => { setField({ cfdView: v }); setHover(null); }} options={CFD_VIEWS} />;
   return (
-    <Tile span={12} spanXl={7} className="field-tile" busy={busy && !cfd}>
+    <Tile className="field-tile" busy={busy && !cfd}>
       {cfd && !lines && <div className="cfd-view"><div className="cfd-view__bar">{showSeg}{viewSeg}</div><CfdView result={result} design={design} /></div>}
       <div className="field-view" hidden={cfd && !lines}>
         <div className="viewport">

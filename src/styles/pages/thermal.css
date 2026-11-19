@@ -31,17 +31,20 @@
 .probe-hint { margin: 0; font-size: var(--fs-small); color: var(--muted); }
 
 
-/* ---- beside the field: the key numbers, the axial profile, the run and the operating point, 2 × 2 on a wide screen
-   (each half the field's height), else four in a row under it (two on a tablet, one on a phone) ---- */
-.results-quad { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); }
-@container workspace (min-width: 700px) { .results-quad { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container workspace (min-width: 1100px) { .results-quad { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@container workspace (min-width: 1800px) {
-  .results-quad { grid-column: span 5; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
-  /* no run: the axial profile takes the second column's height */
-  .results-quad--3 > .axial-tile { grid-row: span 2; }
+/* ---- the results, on the page's one split (two thirds | one third): the field, and beside it the key numbers over
+   the operating point; then the axial profile and the run (the profile across the row when there's no run). A
+   tablet: the field, then the rest two to a row; a phone: one to a row. ---- */
+@container workspace (min-width: 700px) {
+  .results > .tile:where(:not(.field-tile)) { grid-column: span 6; }
 }
-.results-quad > .tile { grid-column: auto; min-height: 0; }
+@container workspace (min-width: 1100px) {
+  .results > .field-tile { grid-column: span 8; grid-row: span 2; }
+  .results > .key-numbers, .results > .op-tile, .results > .time-tile { grid-column: span 4; }
+  .results > .axial-tile { grid-column: span 8; }
+  .results:not(:has(> .time-tile)) > .axial-tile { grid-column: span 12; }
+  .results > .op-tile { order: 1; }
+  .results > .axial-tile, .results > .time-tile { order: 2; }
+}
 /* the key numbers: two to a row, spread over the tile's height */
 .key-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: space-between; gap: var(--space-6) var(--space-8); }
 .key-numbers__item { min-width: 0; }
@@ -70,6 +73,9 @@
 /* ---- the sensitivity: the better way for each setting, a bar for how much it cools the hottest source; a row picks
    the setting the charts beside it show over a wider range. Narrower than its columns need, a table scrolls
    sideways in its wrap ---- */
+@container workspace (min-width: 1100px) {
+  #th-sensitivity .bento:not(:has(> .sensitivity__curve)) > .sensitivity { grid-column: span 12; }
+}
 #th-sensitivity tr.is-current > * { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .sensitivity .table { min-width: 560px; }
 .sensitivity .table thead th:first-child { width: 30%; }

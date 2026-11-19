@@ -3,7 +3,7 @@
 // cools the hottest source, with its change in conductance per kilogram, W/(K·kg) (whether it cools for its weight);
 // the table scrolls when its rows outrun its tile. Beside the table, the picked row's setting (the top row until one
 // is picked) from half to double its value: the hottest source, the pressure drop, the mass and the conductance per
-// kilogram, stacked on one x axis. Then the other fin types against this design (FinTypes).
+// kilogram, stacked on one x axis. (The other fin types against this design are a section of their own: FinTypes.)
 import { useMemo } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
 import { Bento, Section, Tile } from '../../components/layout/Bento.jsx';
@@ -17,7 +17,6 @@ import { flowIsSet } from '../../lib/thermal/design.js';
 import { fmt } from '../../lib/format.js';
 import { dpOut, dpUnit } from './format.js';
 import { Delta } from './Delta.jsx';
-import { FinTypes } from './FinTypes.jsx';
 
 const HINT = `One parameter at a time, ±${STEP * 100}% with the rest held; steady, coarse grid; ranked by the drop in peak source temperature. W/(K·kg): watts per kelvin of the hottest source's rise, per kilogram of sink; up means more cooling for the weight. Click a row to plot it from 0.5× to 2× its value.`;
 
@@ -40,7 +39,7 @@ export function Sensitivity({ solve, design }) {
   return (
     <Section id="th-sensitivity" title="Sensitivity" hint={HINT}>
       <Bento>
-        <Tile span={7} spanXl={5} flush className="sensitivity" busy={stale}>
+        <Tile span={8} flush className="sensitivity" busy={stale}>
           {rows?.error
             ? <p className="sensitivity__none">Couldn't move the settings: {rows.error}</p>
             : (
@@ -54,7 +53,6 @@ export function Sensitivity({ solve, design }) {
             )}
         </Tile>
         {curve && !curve.error && <Curves curve={curve} design={design} busy={stale || curve.path !== chosen || solve.curveId !== solve.id} />}
-        <FinTypes compare={solve.compare} busy={steady || solve.compareId !== solve.id} design={design} result={r} />
       </Bento>
     </Section>
   );
@@ -127,7 +125,7 @@ function Curves({ curve, design, busy }) {
   const { below, above } = trimmed(curve.points);
   const ends = [below, above].filter(Boolean).map((p) => `At ${val(p.value, unit)}, ${p.why}.`).join(' ');
   return (
-    <Tile span={5} spanXl={3} className="sensitivity__curve" busy={busy}>
+    <Tile span={4} className="sensitivity__curve" busy={busy}>
       <ChartStack plots={plots} label={`The hottest source, pressure drop, mass and conductance per mass against ${label.toLowerCase()}`} xLabel={label} xUnit={unit} />
       {ends && <Note>{ends}</Note>}
     </Tile>

@@ -6,8 +6,10 @@
 .joint-drawing__label { font: 600 var(--fs-caption) var(--body); font-variant-numeric: tabular-nums; }
 .joint-drawing__title { font: 500 var(--fs-small) var(--body); }
 
-/* ---- beside it: the key numbers over the torque's split (five columns to the drawing's seven) ---- */
-.joint-side { grid-column: span 5; }
+/* ---- beside it: the key numbers over the torque's split (four columns to the drawing's eight: the page's one split) ---- */
+.joint-side { grid-column: span 4; }
+/* the last tile beside the drawing takes the height left, so the column ends with the drawing (a pin has no torque) */
+.joint-side > .tile:last-child { flex: 1 1 auto; }
 @container workspace (max-width: 1099px) { .joint-side { grid-column: 1 / -1; } }
 .joint-numbers .stat__sub { text-wrap: balance; }
 .torque-split { display: flex; flex-direction: column; gap: var(--space-6); }

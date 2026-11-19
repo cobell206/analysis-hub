@@ -96,6 +96,18 @@
   .md-span-7.rows-2 { grid-row: span 2; }
 }
 
+/* ---- two sections in one row (components/layout SectionRow): on a wide screen the wide one on the left two thirds
+   and the narrow one on the right third, the page's one split, their tiles stretched to one height; narrower, one
+   under the other ---- */
+.section-row { display: flex; flex-direction: column; gap: var(--page-gap); }
+.section-row > .section { min-width: 0; }
+@container workspace (min-width: 1800px) {
+  .section-row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gap); }
+  .section-row__wide { grid-column: 1 / span 8; grid-row: 1; }
+  .section-row__narrow { grid-column: 9 / span 4; grid-row: 1; }
+  .section-row > .section > .bento { flex: 1 1 auto; }
+}
+
 /* ---- tiles ---- */
 .tile {
   container-type: inline-size;
