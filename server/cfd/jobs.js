@@ -21,6 +21,7 @@ import { channelVisual } from './channelFields.js';
 import { cfdDuct, ductRows, solverFlow } from './ductCheck.js';
 import { ductCase } from './duct.js';
 import { ductResult } from './ductFields.js';
+import { withCfdLock } from './lock.js';
 import { completeDesign } from '../../src/lib/thermal/settings.js';
 import { designErrors } from '../../src/lib/thermal/design.js';
 import { quickSolve } from '../../src/engine/thermal/index.js';
@@ -134,7 +135,7 @@ export function createCfdJobs(root, store, runs = null) {
     j.status = 'running'; j.progress = { stage: 'starting', iteration: 0, of: 0 };
     let result, error, status;
     try {
-      result = await check(j);
+      result = await withCfdLock(() => check(j));
       result.effect = cfdEffect(j.design, result);
       status = 'done';
     } catch (e) {

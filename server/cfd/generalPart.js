@@ -2,6 +2,7 @@
 // floor-mounted part or surround a floating one. Mesh checks compare the region volume and wetted wall to the CAD.
 import fs from 'node:fs';
 import { createInterface } from 'node:readline';
+import { axesProblem, placement } from '../../src/lib/cfd/placement.js';
 import { DEFAULT_DESIGN } from '../../src/lib/thermal/design.js';
 import { caseFiles, coolant, dict, head, K0, onPatch } from './common.js';
 import { generalSettle } from './general.js';
@@ -11,22 +12,16 @@ const metres = (v) => v * 1e-3;
 const vector = (v) => `(${v.join(' ')})`;
 const cross = ([x, y, z], [u, v, w]) => [y * w - z * v, z * u - x * w, x * v - y * u];
 
-function orientation(flow, up) {
-  const axis = (s) => {
-    const m = /^([+-]?)([xyz])$/i.exec(s);
-    if (!m) throw new Error('Use x, y or z with an optional sign for flow and up.');
-    return [...'xyz'].map((c) => c === m[2].toLowerCase() ? (m[1] === '-' ? -1 : 1) : 0);
-  };
-  const x = axis(flow), z = axis(up), y = cross(z, x);
-  if (!y.some(Boolean)) throw new Error('Use different axes for flow and up.');
-  // Rows of the rotation give the signed CAD axes in duct coordinates. Convert to OpenFOAM's axis-angle.
+// Convert the duct's rotation rows to OpenFOAM's axis-angle.
+function axisAngle(rows) {
+  const [x, y, z] = rows;
   const trace = x[0] + y[1] + z[2];
   let rotationAxis = [z[1] - y[2], x[2] - z[0], y[0] - x[1]];
   if (trace === -1) {
-    const rows = [x, y, z], k = rows.findIndex((r, i) => r[i] >= 0);
+    const k = rows.findIndex((r, i) => r[i] >= 0);
     rotationAxis = rows[k].map((v, i) => v + Number(i === k));
   }
-  return { rows: [x, y, z], angle: Math.acos((trace - 1) / 2) * 180 / Math.PI, rotationAxis };
+  return { angle: Math.acos((trace - 1) / 2) * 180 / Math.PI, rotationAxis };
 }
 
 // Only three vertices are retained at a time. The input is copied as a file and transformed by OpenFOAM.
@@ -269,24 +264,15 @@ export async function generalPartCase(stlPath, opts = {}, tune = {}) {
   const near = opts.near ?? 2 * Math.min(edges[0], edges[1]) / 2 ** level, layers = partLayers(opts.layers ?? {});
   if (!Number.isFinite(near) || near < 0) throw new Error('Use a non-negative near distance in mm.');
 
-  const { rows, angle, rotationAxis } = orientation(flow, up);
+  const problem = axesProblem(flow, up);
+  if (problem) throw new Error(problem);
+  const stl = await stlBounds(stlPath);
+  if (!(stl.volume > 0)) throw new Error('The STL must enclose a nonzero volume.');
+  const { rows, centre, dimensions, margins, sink, box } = placement(stl,
+    { flow, up, mount, margins: opts.margins, sink: opts.sink ?? edges[2] / 2, half, solid });
+  const { angle, rotationAxis } = axisAngle(rows), { lo, hi } = box;
   const axes = rows.map((r) => r.findIndex(Boolean));
-  const stl = await stlBounds(stlPath), dimensions = axes.map((k) => stl.hi[k] - stl.lo[k]);
-  const [length, width, height] = dimensions, centre = stl.lo.map((v, i) => v + (stl.hi[i] - v) / 2);
-  if (!dimensions.every((v) => Number.isFinite(v) && v > 0) || !(stl.volume > 0)) {
-    throw new Error('The STL must enclose a nonzero volume.');
-  }
-  const margins = { up: length, down: 2 * length, side: width / 2, top: height / 2, ...opts.margins };
-  if (!['up', 'down', 'side', 'top'].every((key) => Number.isFinite(margins[key]) && margins[key] > 0)) {
-    throw new Error('Use positive duct margins in mm.');
-  }
-  const floor = mount === 'floor', sink = floor ? opts.sink ?? edges[2] / 2 : 0;
-  if (floor && (!Number.isFinite(sink) || sink < 0 || (solid && sink === 0) || sink >= height)) {
-    throw new Error(`Set the floor cut to a ${solid ? 'positive' : 'non-negative'} depth smaller than the part height.`);
-  }
-  const lo = [-length / 2 - margins.up, half ? 0 : -width / 2 - margins.side,
-    -height / 2 + (floor ? sink : -margins.top)];
-  const hi = [length / 2 + margins.down, width / 2 + margins.side, height / 2 + margins.top];
+  const floor = mount === 'floor', height = dimensions[2];
   const n = hi.map((v, i) => Math.max(1, Math.round((v - lo[i]) / edges[i])));
   const [, yAxis, zAxis] = axes, zSign = rows[2][zAxis];
   const floorCut = floor ? [zAxis, zSign, centre[zAxis] + zSign * lo[2]] : null;
@@ -565,6 +551,7 @@ ${meshOnly ? '' : `${start}${limit}${solver} \\
 echo done > DONE
 `;
   const meta = { size, level, near, layers, flow, up, mount, sink, margins, dimensions, cells: n.reduce((a, b) => a * b),
+    box, rows, centre,
     triangles: stl.triangles, stlVolume: stl.volume * 1e-9, stlArea: stl.area * 1e-6, exactSolidVolume, exactWettedArea,
     Tin: d.coolant.Tin, heatIn: solid ? W : 0, cp: pr.cp, solid, scale, U: solid ? +U.toFixed(5) : U,
     solver, ...(!solid ? { rho: pr.rho } : {}),
