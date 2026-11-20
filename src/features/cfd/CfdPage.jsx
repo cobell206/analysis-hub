@@ -5,12 +5,12 @@ import { initPart, usePart } from '../../state/part.js';
 import { DropZone } from './DropZone.jsx';
 import { Checks, Convergence, LayerToggles, LegendBar, Readout, RunStatus } from './result/index.js';
 
-const SECTIONS = [['cfd-results', 'Results'], ['cfd-convergence', 'Convergence'], ['cfd-checks', 'Checks']];
+const SECTIONS = [['#', 'Results'], ['#cfd-convergence', 'Convergence'], ['#cfd-checks', 'Checks']];
 const CfdViewport = lazy(() => import('./CfdViewport.jsx').then(({ CfdViewport }) => ({ default: CfdViewport })));
 
 export function CfdNav() {
   return <nav className="navbar__links cfd-nav" aria-label="Sections">
-    {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
+    {SECTIONS.map(([href, label]) => <a key={href} href={href}>{label}</a>)}
   </nav>;
 }
 
@@ -36,7 +36,7 @@ export function CfdPage() {
       </div>
       <div className="cfd-overlay cfd-overlay--bottom">
         <div className="cfd-overlay__readout"><Readout /></div>
-        <div className="cfd-overlay__layers"><LegendBar /><LayerToggles /></div>
+        <div className="cfd-overlay__layers"><LayerToggles /><LegendBar /></div>
       </div>
     </section>
     <div className="page page__body cfd-sections">

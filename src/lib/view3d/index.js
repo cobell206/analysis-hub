@@ -15,6 +15,7 @@ const fallback = new Box3(new Vector3(-40, -30, -30), new Vector3(40, 30, 30));
 const unitScale = new Vector3(1, 1, 1);
 const ease = (p) => p * p * (3 - 2 * p);
 const mix = (a, b, t) => a + (b - a) * t;
+const boundsBox = ({ lo, hi }) => new Box3(new Vector3(...lo), new Vector3(...hi));
 
 function placementState(place, mount) {
   return { lo: new Vector3().fromArray(place.box.lo), hi: new Vector3().fromArray(place.box.hi),
@@ -30,7 +31,7 @@ export function createViewport(container, { theme = 'dark' } = {}) {
   const doc = container.ownerDocument, win = doc.defaultView, motion = win.matchMedia('(prefers-reduced-motion: reduce)');
   const root = doc.createElement('div');
   root.className = 'view3d__root';
-  const scene = new Scene(), camera = new PerspectiveCamera(38, 1, 0.1, 20000), world = new Group();
+  const scene = new Scene(), camera = new PerspectiveCamera(38), world = new Group();
   world.applyMatrix4(ductToWorld);
   scene.add(world);
   world.updateMatrixWorld();
@@ -51,14 +52,14 @@ export function createViewport(container, { theme = 'dark' } = {}) {
   const duct = createDuct(world);
   const layers = new Set(), events = new Map();
   const translation = new Vector3(), centre = new Vector3(), rotation = new Quaternion(), pose = new Matrix4();
-  const lo = new Vector3(), hi = new Vector3(), framedSize = new Vector3(), lens = new Vector2();
+  const lo = new Vector3(), hi = new Vector3(), framedSize = new Vector3(), lens = new Vector2(), viewSize = new Vector2();
   const nextSize = new Vector3(), previousSize = new Vector3();
-  let placement, visual, partBounds, placeTween, cameraTween, editable = false, mode = 'setup';
-  let drag = false, orbiting = false, pendingFit = false, controlsEnabled = true, canvasPointer, hoverEvent;
+  let placement, visual, partBounds, focus, placeTween, cameraTween, editable = false, mode = 'setup';
+  let drag = false, orbiting = false, pendingFit, controlsEnabled = true, canvasPointer, hoverEvent;
   let insets = { top: 0, right: 0, bottom: 0, left: 0 };
   let width = 0, height = 0, pixelRatio = 0, raf = null, previous = null, time = 0;
   let dirty = false, inFrame = false, disposed = false, layersWereMoving = false;
-  let nearLimit = 1;
+  let nearLimit;
 
   function emit(event, value) { events.get(event)?.forEach((fn) => fn(value)); }
 
@@ -72,6 +73,9 @@ export function createViewport(container, { theme = 'dark' } = {}) {
     camera.updateMatrixWorld();
     ray.setFromCamera(new Vector2(2 * (event.clientX - rect.left) / Math.max(1, rect.width) - 1,
       1 - 2 * (event.clientY - rect.top) / Math.max(1, rect.height)), camera);
+    // Keep line and point picking within the same number of CSS pixels at the camera target.
+    camera.getViewSize(controls.getDistance(), viewSize);
+    ray.params.Line.threshold = ray.params.Points.threshold = 4 * viewSize.y / Math.max(1, rect.height);
     return ray;
   }
 
@@ -119,11 +123,11 @@ export function createViewport(container, { theme = 'dark' } = {}) {
     next.hi.y += margins.side - p.margins.side;
     next.hi.z += margins.top - p.margins.top;
     if (p.mount === 'float') next.lo.z -= margins.top - p.margins.top;
-    const refit = placementNeedsFit(next);
+    const needsFit = placementNeedsFit(next);
     placeTween = null;
     visual = next;
     applyPlacement(visual);
-    if (refit) fit();
+    if (needsFit) refit();
     invalidate();
     emit('margins', margins);
   }
@@ -154,12 +158,14 @@ export function createViewport(container, { theme = 'dark' } = {}) {
 
   const overlays = createOverlays(root, { camera, world, raycaster, view, invalidate, onDrag, onMargins: previewMargins });
 
-  function frameBox() {
+  function ductBox() {
     if (visual) return new Box3(visual.lo, visual.hi);
     if (!partBounds) return fallback;
     const size = partBounds.getSize(new Vector3()).multiplyScalar(0.5);
     return new Box3(size.clone().negate(), size);
   }
+
+  const resultFocus = () => mode === 'result' ? focus : null;
 
   function shiftLens(x, y) {
     const w = width || 1, h = height || 1;
@@ -167,26 +173,27 @@ export function createViewport(container, { theme = 'dark' } = {}) {
     camera.setViewOffset(w, h, -x * w / 2, y * h / 2, w, h);
   }
 
-  function moveCamera(direction, animate) {
-    const box = frameBox(), target = box.getCenter(new Vector3()).applyMatrix4(ductToWorld);
+  function moveCamera(direction, animate, customBox) {
+    const box = customBox ?? ductBox(), target = box.getCenter(new Vector3()).applyMatrix4(ductToWorld);
     const [min, max] = [box.min, box.max], corners = [];
     for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
       corners.push(new Vector3(x, y, z).applyMatrix4(ductToWorld));
     }
-    pendingFit = false;
-    const span = Math.max(0.1, box.getSize(framedSize).length());
+    pendingFit = null;
+    const span = box.getSize(framedSize).length() || 1;
+    duct.setMode(mode, Boolean(customBox));
     const to = new Spherical().setFromVector3(direction).makeSafe();
     direction = new Vector3().setFromSpherical(to);
     const { distance, shiftX, shiftY } = ductFrame(corners, target, direction, camera, width || 1, height || 1, insets);
     to.radius = distance;
     stopDamping();
     const from = new Spherical().setFromVector3(camera.position.clone().sub(controls.target));
-    const minDistance = Math.max(0.001, span * 0.001);
+    const minDistance = span * 0.001;
     const maxDistance = Math.max(40 * span, to.radius);
     nearLimit = span * 0.02;
     controls.minDistance = minDistance;
     controls.maxDistance = maxDistance;
-    camera.far = Math.max(controls.maxDistance, from.radius) * 4;
+    camera.far = Math.max(maxDistance, animate && !motion.matches ? from.radius : 0) * 4;
     if (animate && !motion.matches) {
       controls.minDistance = Math.min(controls.minDistance, from.radius);
       controls.maxDistance = Math.max(controls.maxDistance, from.radius);
@@ -205,24 +212,34 @@ export function createViewport(container, { theme = 'dark' } = {}) {
 
   function view(name, { animate = true } = {}) {
     if (!Object.hasOwn(views, name)) throw new RangeError(`Unknown viewport view: ${name}`);
-    moveCamera(views[name].clone().transformDirection(ductToWorld), animate);
+    moveCamera(views[name].clone().transformDirection(ductToWorld), animate, resultFocus());
   }
-  function fit(animate = true) {
+  function fitFrame(box, animate = true) {
     if (disposed) return;
     if (drag || orbiting || (canvasPointer !== undefined && canvas.hasPointerCapture(canvasPointer))) {
-      pendingFit = true;
+      pendingFit = { box, animate };
       return;
     }
-    moveCamera(camera.position.clone().sub(controls.target), animate);
+    moveCamera(camera.position.clone().sub(controls.target), animate, box);
   }
-  function flushFit() { if (pendingFit) fit(); }
+  function fit(box) { fitFrame(box ? boundsBox(box) : null); }
+  function refit(animate = true) { fitFrame(resultFocus(), animate); }
+  function flushFit() {
+    if (pendingFit) fitFrame(pendingFit.box, pendingFit.animate);
+  }
+  function setFocus(box) {
+    const next = box && boundsBox(box);
+    if (next ? focus?.equals(next) : !focus) return;
+    focus = next;
+    if (mode === 'result') refit();
+  }
 
   function setInsets(next = {}) {
     const values = Object.fromEntries(Object.keys(insets).map((edge) => [edge,
       Number.isFinite(next[edge]) ? Math.max(0, next[edge]) : 0]));
     if (Object.keys(insets).every((edge) => values[edge] === insets[edge])) return;
     insets = values;
-    if (width && height) fit();
+    if (width && height) refit();
   }
 
   function advance(dt) {
@@ -240,12 +257,13 @@ export function createViewport(container, { theme = 'dark' } = {}) {
       controls.target.copy(tween.start).lerp(tween.target, p);
       camera.position.setFromSphericalCoords(mix(from.radius, to.radius, p),
         mix(from.phi, to.phi, p), mix(from.theta, to.theta, p)).add(controls.target);
-      shiftLens(mix(tween.lens.x, tween.shiftX, p), mix(tween.lens.y, tween.shiftY, p));
       if (fraction === 1) {
         controls.minDistance = tween.minDistance;
         controls.maxDistance = tween.maxDistance;
+        camera.far = tween.maxDistance * 4;
         cameraTween = null;
       }
+      shiftLens(mix(tween.lens.x, tween.shiftX, p), mix(tween.lens.y, tween.shiftY, p));
     }
   }
 
@@ -281,7 +299,7 @@ export function createViewport(container, { theme = 'dark' } = {}) {
       if (dirty || tweening || moving || layerSettled || aoChanged) {
         const updateOverlays = dirty || tweening || damping;
         dirty = false;
-        const radius = mode === 'setup' && visual && partBounds ? Math.max(0.05, (hi.z - lo.z) * 0.115) : 0;
+        const radius = mode === 'setup' && visual && partBounds ? (hi.z - lo.z) * 0.115 : 0;
         dirty = rendering.draw(dt, radius, elapsed * 1000) || dirty;
         if (updateOverlays) overlays.draw(lo, hi, mode === 'setup' && editable ? visual?.margins : null, width, height);
         emit('frame');
@@ -298,13 +316,12 @@ export function createViewport(container, { theme = 'dark' } = {}) {
     if (!w || !h) { width = w; height = h; previous = null; return; }
     if (w === width && h === height && ratio === pixelRatio) return;
     const first = !width || !height;
-    const refit = w / h !== camera.aspect || ((w !== width || h !== height) && Object.values(insets).some(Boolean));
+    const needsFit = w / h !== camera.aspect || ((w !== width || h !== height) && Object.values(insets).some(Boolean));
     width = w; height = h; pixelRatio = ratio;
     controls.rotateSpeed = h / 900;
     shiftLens(lens.x, lens.y);
     rendering.resize(w, h, ratio);
-    if (first) fit(false);
-    else if (refit) fit();
+    if (first || needsFit) refit(!first);
     invalidate();
   }
 
@@ -353,17 +370,17 @@ export function createViewport(container, { theme = 'dark' } = {}) {
   function setPart(buffer) {
     partBounds = rendering.setPart(buffer);
     part.visible = Boolean(partBounds) && mode === 'setup';
-    if (!visual) { applyPlacement(null); if (partBounds) fit(false); }
+    if (!visual) { applyPlacement(null); if (partBounds) refit(false); }
     invalidate();
   }
 
   function setPlacement(place, { mount = 'floor', editable: canEdit = false } = {}) {
     editable = canEdit;
     const next = place && placementState(place, mount);
-    const refit = next && placementNeedsFit(next);
+    const needsFit = next && placementNeedsFit(next);
     if (drag && editable && next && sameOrientation(placement, next)) {
       placement = next;
-      if (refit) pendingFit = true;
+      if (needsFit) pendingFit ??= { box: null, animate: true };
       return;
     }
     overlays.cancel();
@@ -378,8 +395,8 @@ export function createViewport(container, { theme = 'dark' } = {}) {
       visual = next;
       if (!placeTween) applyPlacement(visual);
     }
-    if (first && next) fit(false);
-    else if (refit) fit();
+    if (first && next) refit(false);
+    else if (needsFit) refit();
     invalidate();
   }
 
@@ -388,9 +405,9 @@ export function createViewport(container, { theme = 'dark' } = {}) {
     mode = next;
     if (mode === 'result') overlays.cancel();
     part.visible = Boolean(partBounds) && mode === 'setup';
-    duct.setMode(mode);
+    duct.setMode(mode, Boolean(resultFocus()));
     renderer.shadowMap.needsUpdate = true;
-    fit();
+    refit();
     invalidate();
   }
 
@@ -442,8 +459,8 @@ export function createViewport(container, { theme = 'dark' } = {}) {
   setTheme(theme);
   view('iso', { animate: false });
   resize();
-  return { scene, camera, renderer, controls, world, setTheme, setPart, setPlacement, setMode, setInsets,
-    view, fit: () => fit(), add, remove, on, raycaster, invalidate, dispose };
+  return { scene, camera, renderer, controls, world, setTheme, setPart, setPlacement, setMode, setInsets, setFocus,
+    view, fit, add, remove, on, raycaster, invalidate, dispose };
 }
 
 // An effect can connect the viewport in its setup callback and return this helper's cleanup directly.

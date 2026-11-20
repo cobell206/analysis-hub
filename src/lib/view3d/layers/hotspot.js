@@ -1,9 +1,11 @@
 // Mark the surface maximum with a settling pulse and a dimmer ring through occluding geometry.
-import { Color, GLSL3, GreaterDepth, Mesh, PlaneGeometry, ShaderMaterial } from 'three';
+import { Color, GLSL3, GreaterDepth, Group, Mesh, PlaneGeometry, ShaderMaterial } from 'three';
 import { reducedMotion } from './scalar.js';
 
 export function hotspotLayer(viewJson, { theme = 'dark' } = {}) {
-  const { box: { lo, hi }, surface: { hottest } } = viewJson;
+  const hottest = viewJson.surface?.hottest;
+  if (viewJson.physics === 'drag' || !hottest) return { object: new Group(), dispose() {} };
+  const { lo, hi } = viewJson.focus ?? viewJson.box;
   const geometry = new PlaneGeometry(2, 2), radius = Math.max(...hi.map((v, k) => v - lo[k])) * 0.012;
   const uniforms = { radius: { value: radius }, ringOpacity: { value: 1 },
     rim: { value: new Color() }, fill: { value: new Color() } };

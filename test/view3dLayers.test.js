@@ -16,6 +16,13 @@ const view = {
   volume: { dims: [2, 2, 2], origin: [0, 0, 0], spacing: 1, T: { min: 25, max: 39 }, speed: { max: 5 }, p: { min: -3, max: 4 } },
   streamlines: { time: { max: 2 }, speed: { max: 4 } },
 };
+const dragView = {
+  physics: 'drag', U: 40, box: { lo: [-2500, -800, -500], hi: [4000, 800, 900] },
+  focus: { lo: [-79, 239, -39], hi: [-21, 271, 29] },
+  surface: { field: 'cp', cp: { min: -0.75, max: 1.25 }, stagnation: { at: [0, 2, 0], cp: 1.25 } },
+  volume: { dims: [3, 2, 4], origin: [-70, 245, -35], spacing: 20, speed: { max: 46 }, p: { min: -5, max: 12 } },
+  streamlines: { time: { max: 0.08 }, speed: { max: 41.5 } },
+};
 const toHalf = DataUtils.toHalfFloat;
 const positions = [0, 0, 0, 2, 0, 0, 0, 2, 0], indices = [0, 1, 2], temperature = [20, 30, 40];
 const flow = Array.from({ length: 8 }, (_, n) =>
@@ -84,10 +91,14 @@ test('field ranges use the part vertices and cache the hottest air voxel indepen
     volume: { ...view.volume, T: { min: 25, max: 73 }, p: { min: -6, max: 4 } } };
   assert.deepEqual(fieldRanges(json, volume), { T: [67, 73], air: [25, 37], speed: [0, 5], p: [-6, 6] });
   assert.deepEqual(Object.values(FIELDS).map(({ label, unit, map }) => [label, unit, map]),
-    [['Part', '°C', 'heat'], ['Air', '°C', 'heat'], ['Speed', 'm/s', 'speed'], ['Pressure', 'Pa', 'pressure']]);
+    [['Part', '°C', 'heat'], ['Air', '°C', 'heat'], ['Cp', '', 'cp'], ['Speed', 'm/s', 'speed'], ['Pressure', 'Pa', 'pressure']]);
   volume.rgba[4 * 6 + 3] = toHalf(20);
   assert.deepEqual(fieldRanges(json, volume).air, [25, 37]);
   assert.deepEqual(fieldRanges(json, parseVolume(volume.rgba.buffer)).air, [25, 45]);
+});
+
+test('drag ranges use fixed Cp limits, inlet speed and signed pressure extrema', () => {
+  assert.deepEqual(fieldRanges(dragView), { cp: [-1, 1], speed: [0, 60], p: [-5, 12] });
 });
 
 test('STR1 retains separate paths and rejects inconsistent offsets', () => {
@@ -129,6 +140,35 @@ test('pressure has a neutral midpoint and symmetric lightness, and legends use t
   assert.match(css('speed'), /rgb\(253 231 37\) 100\.00000%\)$/);
 });
 
+test('Cp has evenly spaced lightness from blue suction through grey zero to red stagnation', () => {
+  const bytes = lut('cp'), rgb = (i) => [...bytes.slice(4 * i, 4 * i + 3)];
+  const [r0, , b0] = rgb(0), [r1, , b1] = rgb(255);
+  assert.ok(b0 > r0 && r1 > b1);
+  assert.deepEqual(rgb(127), [158, 158, 158]);
+  assert.deepEqual(rgb(128), rgb(127));
+  // OKLab lightness from linear sRGB, using the same coefficients as the heat ramp.
+  function L(i) {
+    const [r, g, b] = rgb(i).map((v) => linear(v / 255));
+    return 0.2104542553 * Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+      + 0.793617785 * Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+      - 0.0040720468 * Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  }
+  for (let i = 0; i < 256; i++) near(L(i), 0.70 - 0.24 * Math.abs(2 * i / 255 - 1), 0.004);
+  const grey = lightness(bytes, 127);
+  assert.ok((grey + 0.05) / (linear(28 / 255) + 0.05) > 2);
+  assert.ok((linear(227 / 255) + 0.05) / (grey + 0.05) > 2);
+  assert.match(css('cp'), /rgb\(158 158 158\) 49\.80392%, rgb\(158 158 158\) 50\.19608%/);
+});
+
+test('diverging legends put the neutral colour at zero with asymmetric and one-sided ranges', () => {
+  assert.match(css('cp', [-1, 3]), /rgb\(158 158 158\) 24\.90196%, rgb\(158 158 158\) 25\.29412%/);
+  assert.match(css('pressure', [-3, 1]), /rgb\(244 244 244\) 74\.70588%, rgb\(244 244 244\) 75\.09804%/);
+  assert.match(css('cp', [0, 1]), /^linear-gradient\(90deg in srgb-linear, rgb\(158 158 158\) 0\.39216%/);
+  assert.match(css('cp', [-1, 0]), /rgb\(158 158 158\) 99\.60784%\)$/);
+  assert.equal(css('cp', [-1, 1]), css('cp'));
+  assert.equal(css('speed', [0, 60]), css('speed'));
+});
+
 test('nice ticks stay inside the range, use decimal spacing and include zero across a signed scale', () => {
   assert.deepEqual(niceTicks(-3, 7, 6), [-2, 0, 2, 4, 6]);
   assert.deepEqual(niceTicks(0, 0.001, 5), [0, 0.00025, 0.0005, 0.00075, 0.001]);
@@ -144,6 +184,7 @@ test('surface probes interpolate vertex temperature and return duct coordinates'
   const [mesh, edges] = layer.object.children;
   assert.equal(edges.geometry.parameters.thresholdAngle, 30);
   assert.equal(mesh.material.uniforms.colourMap.value.colorSpace, SRGBColorSpace);
+  assert.equal(mesh.material.uniforms.centreAtZero.value, false);
   const hit = layer.probe(ray([10.5, 20.5, 34], [0, 0, -1]));
   assert.deepEqual(hit, { value: 27.5, at: [0.5, 0.5, 0], field: 'T' });
   assert.equal(layer.probe(ray([0, 0, 1], [0, 0, -1])), null);
@@ -157,6 +198,27 @@ test('surface probes interpolate vertex temperature and return duct coordinates'
   layer.set({ range: null });
   assert.deepEqual(mesh.material.uniforms.valueRange.value.toArray(), [20, 40]);
   layer.dispose();
+});
+
+test('the drag surface uses the SRF1 values as Cp, with no hottest-point marker', () => {
+  const surface = parseSurface(pack('SRF1', [3, 1],
+    [['Float32', positions], ['Uint32', indices], ['Float32', [-1, 0, 1]]]));
+  const layer = surfaceLayer(dragView, surface);
+  const { material } = layer.object.children[0], { uniforms } = material;
+  assert.equal(material.transparent, false);
+  assert.equal(material.depthTest, true);
+  assert.equal(material.depthWrite, true);
+  assert.deepEqual(uniforms.colourMap.value.image.data, lut('cp'));
+  assert.deepEqual(layer.probe(ray([0.5, 0.5, 1], [0, 0, -1])), { value: -0.25, at: [0.5, 0.5, 0], field: 'cp' });
+  assert.deepEqual(uniforms.valueRange.value.toArray(), [-1, 1]);
+  layer.set({ map: FIELDS.cp.map, range: [-2, 1] });
+  assert.deepEqual(uniforms.valueRange.value.toArray(), [-2, 1]);
+  assert.equal(uniforms.centreAtZero.value, true);
+  layer.dispose();
+  const hotspot = hotspotLayer(dragView);
+  assert.equal(hotspot.object.children.length, 0);
+  assert.equal(hotspot.object.isMesh, undefined);
+  hotspot.dispose();
 });
 
 test('section probes trilinear half-floats then computes speed or adds inlet temperature', () => {
@@ -236,6 +298,52 @@ test('the plane follows a ray drag along its normal, with no jump and stops at t
   layer.dispose();
 });
 
+test('drag slices use the shifted volume for drawing, limits, pointer drags and probes', () => {
+  const { dims } = dragView.volume, count = dims.reduce((a, b) => a * b);
+  const rgba = Array.from({ length: count }, (_, n) => [toHalf(n + 1), 0, 0, 0]).flat();
+  const p = Array.from({ length: count }, (_, n) => toHalf(n - 5));
+  const mask = Array.from({ length: count }, (_, n) => n === 4 ? 255 : 0);
+  const volume = parseVolume(pack('VOL1', dims, [['Uint16', rgba], ['Uint16', p], ['Uint8', mask]], true));
+  const changes = [];
+  const layer = sectionLayer(dragView, volume, { axis: 'y', at: 0.25, field: 'T', range: [25, 35],
+    onMove: (next) => changes.push(next), cells: true });
+  const { uniforms } = layer.object.material;
+  assert.deepEqual(uniforms.gridOrigin.value.toArray(), [-80, 235, -45]);
+  assert.deepEqual(uniforms.gridExtent.value.toArray(), [60, 40, 80]);
+  assert.deepEqual(uniforms.valueRange.value.toArray(), [0, 60]);
+  assert.equal(uniforms.field.value, 1);
+  assert.equal(uniforms.centreAtZero.value, false);
+  // This voxel's centre falls inside the volume. A nearby point in the duct lies outside the slice.
+  const probe = ray([-50, 700, -35], [0, -1, 0]), outside = ray([-90, 700, -35], [0, -1, 0]);
+  assert.deepEqual(layer.probe(probe), { value: 2, at: [-50, 245, -35], field: 'speed' });
+  assert.equal(layer.probe(outside), null);
+  assert.equal(layer.pointer.down(outside), false);
+  layer.set({ field: 'p' });
+  assert.deepEqual(uniforms.valueRange.value.toArray(), [-5, 12]);
+  assert.equal(uniforms.centreAtZero.value, true);
+  assert.deepEqual(layer.probe(probe), { value: -4, at: [-50, 245, -35], field: 'p' });
+  layer.set({ at: 0.75 });
+  assert.equal(layer.probe(probe), null);
+  assert.ok(uniforms.neutral.value.getHex() > 0);
+  assert.equal(layer.pointer.down(probe), true);
+  layer.pointer.move(probe);
+  assert.deepEqual(changes, []);
+  layer.pointer.up();
+  const grab = ray([-70, 300, -20], [0, -1, -1]);
+  assert.equal(layer.pointer.down(grab), false);
+  layer.set({ at: 0.5 });
+  const slide = (y) => ray([-50, y, 10], [0, -1, -1]);
+  assert.equal(layer.pointer.down(slide(300)), true);
+  layer.pointer.move(slide(310));
+  layer.pointer.move(slide(390));
+  layer.pointer.move(slide(210));
+  near(changes[0], 0.75);
+  assert.deepEqual(changes.slice(1), [1, 0]);
+  assert.deepEqual(layer.probe(probe).at, [-50, 235, -35]);
+  layer.pointer.up();
+  layer.dispose();
+});
+
 test('stream ribbons share one mesh, skip the gaps between paths and stop ticking when static', () => {
   const paths = parseStreamlines(streamBytes());
   paths.positions[3] = 0.5;
@@ -246,6 +354,9 @@ test('stream ribbons share one mesh, skip the gaps between paths and stop tickin
   assert.equal(geometry.attributes.samples.getX(4), 2);
   assert.deepEqual([...geometry.attributes.progress.array], [0, 0, 0.125, 0.125, 1, 1, 0, 0, 1, 1]);
   assert.equal(material.depthTest, true);
+  assert.equal(material.depthWrite, false);
+  assert.equal(material.transparent, true);
+  assert.equal(uniforms.freeStream.value, 0);
   assert.deepEqual(uniforms.valueRange.value.toArray(), [25, 30]);
   layer.set({ range: [25, 45] });
   assert.deepEqual(uniforms.valueRange.value.toArray(), [25, 45]);
@@ -259,6 +370,36 @@ test('stream ribbons share one mesh, skip the gaps between paths and stop tickin
   assert.deepEqual(uniforms.valueRange.value.toArray(), [0, 4]);
   assert.equal(uniforms.lightTheme.value, true);
   layer.dispose();
+});
+
+test('drag ribbons use inlet speed for the range and fragment opacity', () => {
+  const layer = streamLayer(dragView, parseStreamlines(streamBytes()));
+  const { uniforms } = layer.object.material;
+  assert.equal(uniforms.showTemperature.value, false);
+  assert.equal(uniforms.freeStream.value, 40);
+  assert.deepEqual(uniforms.colourMap.value.image.data, lut('speed'));
+  assert.deepEqual(uniforms.valueRange.value.toArray(), [0, 60]);
+  layer.set({ colour: 'speed', range: [0, 46] });
+  assert.deepEqual(uniforms.valueRange.value.toArray(), [0, 46]);
+  layer.set({ colour: 'T', range: [25, 30] });
+  assert.equal(uniforms.showTemperature.value, false);
+  assert.deepEqual(uniforms.valueRange.value.toArray(), [0, 60]);
+  layer.dispose();
+});
+
+test('drag comets keep the free-stream crossing time and relative size at both scales', () => {
+  for (const scale of [1, 20]) {
+    const { lo, hi } = dragView.focus, focus = { lo, hi: hi.map((v, k) => lo[k] + scale * (v - lo[k])) };
+    const layer = streamLayer({ ...dragView, focus, U: dragView.U / scale }, parseStreamlines(streamBytes()));
+    const { uniforms } = layer.object.material;
+    const length = (focus.hi[0] - focus.lo[0]) * 1e-3;
+    near(uniforms.headLength.value / length, 0.4);
+    assert.equal(layer.tick(0.5), true);
+    near(uniforms.clock.value * uniforms.freeStream.value, length);
+    layer.tick(2);
+    near(uniforms.clock.value % uniforms.period.value, 0);
+    layer.dispose();
+  }
 });
 
 test('reduced motion suppresses the comets and the hotspot pulse', (t) => {

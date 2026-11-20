@@ -1,7 +1,8 @@
-// Exercise the CFD store against the job and field responses it receives while a two-run solve is open.
+// Exercise the CFD store's setup, job polling, and field selection for heat and drag.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { placement } from '../src/lib/cfd/placement.js';
 import { initPart, run, setLayers, setSetup, show, usePart } from '../src/state/part.js';
 
 function volume() {
@@ -35,9 +36,9 @@ test('polling shows the finished draft and replaces it with standard when its fi
     { ...job, status: 'done', runs: [draft, standard] }];
   const replies = {
     draft: { Tin: 20, mount: 'floor', box: { lo: [-60, -20, -4.75], hi: [100, 20, 10] },
-      surface: { T: { min: 28, max: 36 } }, volume: { speed: { max: 4 }, p: { min: -3, max: 2 } } },
+      surface: { T: { min: 28, max: 36 } }, volume: { T: { min: 20, max: 84 }, speed: { max: 4 }, p: { min: -3, max: 2 } } },
     standard: { Tin: 21, mount: 'floor', box: { lo: [-60, -20, -4.5], hi: [100, 20, 10] },
-      surface: { T: { min: 29, max: 38 } }, volume: { speed: { max: 5 }, p: { min: -1, max: 2 } } },
+      surface: { T: { min: 29, max: 38 } }, volume: { T: { min: 21, max: 85 }, speed: { max: 5 }, p: { min: -1, max: 2 } } },
   };
   const finer = Promise.withResolvers(), requests = [], shown = [];
   t.after(usePart.subscribe((next, prev) => { if (next.shown !== prev.shown) shown.push(next.shown?.fidelity); }));
@@ -47,7 +48,7 @@ test('polling shows the finished draft and replaces it with standard when its fi
     if (route === '/plan') return Response.json({});
     if (route === '/part-jobs/latest') return Response.json(null);
     if (route === '/part-jobs') {
-      assert.deepEqual(JSON.parse(options.body), { setup });
+      assert.deepEqual(JSON.parse(options.body), { setup: { ...setup, physics: 'heat' } });
       return Response.json(job);
     }
     if (route === '/part-jobs/part-job') {
@@ -99,5 +100,94 @@ test('polling shows the finished draft and replaces it with standard when its fi
 
   show(null);
   assert.equal(state().view, null);
-  assert.deepEqual(state().setup, setup);
+  assert.deepEqual(state().setup, { ...setup, physics: 'heat' });
+});
+
+test('restoring a drag job selects drag, and switching physics drops its result and resets duct margins', async (t) => {
+  const { initPart, openFile, setLayers, setSetup, show, usePart } = await import('../src/state/part.js?drag');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const part = { id: 'body', closed: true, bounds: { lo: [0, 0, 0], hi: [1000, 389, 338] } };
+  const setup = { part: part.id, physics: 'drag', flow: '+x', up: '+z', mount: 'floor', U: 41.5, fidelity: 'standard',
+    margins: { up: 1500 } };
+  const saved = { ...setup, physics: 'heat', U: 3, W: 10, margins: { up: 500 } };
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true,
+    value: { getItem: () => JSON.stringify(saved), setItem() {} } });
+  t.after(() => {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  });
+  const place = placement(part.bounds, setup);
+  const job = { id: 'drag-job', setup, part, status: 'done', plan: { place },
+    runs: ['draft', 'standard'].map((fidelity) => ({ fidelity, status: 'done', view: true })) };
+  const view = { physics: 'drag', Tin: 20, mount: setup.mount, box: place.box,
+    focus: { lo: [-1100, -486.25, -168], hi: [2500, 486.25, 461.75] },
+    surface: { field: 'cp', cp: { min: -2, max: 1 } }, volume: { speed: { max: 50 }, p: { min: -80, max: 20 } } };
+  const draft = Promise.withResolvers(), requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const route = url.replace(/^\/api\/cfd/, '');
+    if (route === '/parts/sample') return Response.json({ id: 'sample' });
+    if (route === '/parts?name=new.stl') return Response.json({ ...part, id: 'new' });
+    if (route === '/part-jobs/latest') return Response.json(job);
+    if (route === '/plan') {
+      const { setup: input } = JSON.parse(options.body);
+      return Response.json({ physics: input.physics, place: placement(part.bounds, input) });
+    }
+    const [, fidelity, file] = /^\/part-jobs\/drag-job\/view\/(draft|standard)\/(.+)$/.exec(route);
+    requests.push(`${fidelity}/${file}`);
+    if (fidelity === 'draft') await draft.promise;
+    return file === 'view.json' ? Response.json(view) : new Response(file === 'volume.bin' ? volume() : new Uint8Array(0));
+  });
+  const state = usePart.getState;
+
+  await initPart();
+  await setImmediate();
+  assert.equal(state().setup.physics, 'drag');
+  assert.equal(state().setup.U, 41.5);
+  assert.deepEqual(state().setup.margins, { up: 1500 });
+  assert.deepEqual(state().shown, { job: job.id, fidelity: 'standard' });
+  assert.deepEqual(state().view.json.focus, view.focus);
+  assert.equal(state().layers.surface, true);
+  assert.equal(state().layers.streamlines, true);
+  assert.equal(state().layers.streamColour, 'speed');
+  assert.equal(state().layers.sectionField, 'speed');
+  assert.equal(state().layers.hotspot, false);
+  assert.deepEqual(state().layers.ranges, state().view.ranges);
+  assert.deepEqual(Object.keys(state().layers.ranges).sort(), ['cp', 'p', 'speed']);
+  assert.deepEqual(state().layers.ranges.cp, [-1, 1]);
+  assert.deepEqual(state().layers.ranges.speed, [0, 50]);
+  assert.deepEqual(state().layers.ranges.p, [-80, 20]);
+  setLayers({ ranges: { cp: [-0.5, 0.5] } });
+  show(null);
+  show('standard');
+  await setImmediate();
+  assert.deepEqual(state().layers.ranges.cp, [-0.5, 0.5]);
+
+  show('draft');
+  assert.equal(state().viewLoading, true);
+  setSetup({ physics: 'heat' });
+  draft.resolve();
+  await setImmediate();
+  assert.equal(state().shown, null);
+  assert.equal(state().view, null);
+  assert.equal(state().viewLoading, false);
+  assert.equal(state().setup.margins, undefined);
+  assert.equal(state().layers.hotspot, true);
+  assert.deepEqual(state().layers.ranges, { T: null, air: null, speed: null, p: null });
+  show('standard');
+  assert.equal(state().viewLoading, false);
+  assert.equal(requests.length, 8);
+  t.mock.timers.tick(300);
+  await setImmediate();
+  assert.deepEqual(state().plan.place.margins, { up: 1000, down: 2000, side: 195, top: 169 });
+
+  setSetup({ margins: { top: 250 } });
+  setSetup({ physics: 'drag' });
+  await openFile(new File(['solid new'], 'new.stl'));
+  assert.equal(state().setup.physics, 'drag');
+  assert.equal(state().setup.part, 'new');
+  t.mock.timers.tick(300);
+  await setImmediate();
+  assert.deepEqual(state().plan.place.margins, { up: 2334, down: 4668, side: 2000, top: 2000 });
+  assert.equal(state().plan.place.box.hi[0] - state().plan.place.box.lo[0], 8002);
 });

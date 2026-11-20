@@ -1,7 +1,8 @@
-// Trace the inlet flow and the wake through the duct's voxel field for the 3D view. Each line is an array of
+// Trace the flow through a duct or a drag view's focus box. Each line is an array of
 // { x, y, z, time, speed, T } points in mm, seconds, m/s and °C. STR1 stores those points in separate arrays.
 
 const step = 0.5;
+const dragWakeSpeed = 0.3;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
 const voxel = (v) => Math.floor(v + 0.5);
 const lerp = (a, b, f) => a + (b - a) * f;
@@ -62,7 +63,7 @@ function field({ dims: [nx, ny, nz], U, T, solid }) {
 }
 
 function partShadow({ dims: [nx, ny, nz], solid }, first, last) {
-  const shadow = new Uint8Array(ny * nz), near = new Uint8Array(ny * nz);
+  const shadow = new Uint8Array(ny * nz);
   let rear = -1, bottom = nz, top = -1, left = ny, right = -1;
   for (let z = first[2]; z <= last[2]; z++) for (let y = first[1]; y <= last[1]; y++) {
     const yz = y + ny * z, row = nx * yz;
@@ -74,21 +75,105 @@ function partShadow({ dims: [nx, ny, nz], solid }, first, last) {
       break;
     }
   }
-  if (rear < 0) return null;
+  return rear < 0 ? null : { shadow, rear, bottom, top, left, right, height: top - bottom + 1 };
+}
 
-  const y0 = Math.max(first[1], left - 2), y1 = Math.min(last[1], right + 2);
-  const z0 = Math.max(first[2], bottom - 2), z1 = Math.min(last[2], top + 2);
-  for (let z = bottom; z <= top; z++) for (let y = left; y <= right; y++) {
-    if (!shadow[y + ny * z]) continue;
-    for (let k = Math.max(z0, z - 2); k <= Math.min(z1, z + 2); k++) {
-      near.fill(1, ny * k + Math.max(y0, y - 2), ny * k + Math.min(y1, y + 2) + 1);
+function heatShadow({ shadow, rear, bottom, top, left, right, height }, first, last, ny) {
+  const near = new Uint8Array(shadow.length), growY = 2, growZ = 2;
+  const y0 = Math.max(first[1], left - growY), y1 = Math.min(last[1], right + growY);
+  const z0 = Math.max(first[2], bottom - growZ), z1 = Math.min(last[2], top + growZ);
+  // Grow the projected silhouette in two passes, visiting each newly covered column once per pass.
+  const across = new Uint8Array(shadow.length);
+  for (let z = bottom; z <= top; z++) {
+    let next = y0;
+    for (let y = left; y <= right; y++) {
+      if (!shadow[y + ny * z]) continue;
+      const end = Math.min(y1, y + growY) + 1;
+      across.fill(1, ny * z + Math.max(next, y - growY), ny * z + end);
+      next = end;
+    }
+  }
+  for (let y = y0; y <= y1; y++) {
+    let next = z0;
+    for (let z = bottom; z <= top; z++) {
+      if (!across[y + ny * z]) continue;
+      const end = Math.min(z1, z + growZ) + 1;
+      for (let k = Math.max(next, z - growZ); k < end; k++) near[y + ny * k] = 1;
+      next = end;
     }
   }
   const columns = [];
   for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
     if (near[y + ny * z]) columns.push(y + ny * z);
   }
-  return { near, columns, y0, y1, z0, z1, rear, height: top - bottom + 1 };
+  return { near, columns, y0, y1, z0, z1, rear, height };
+}
+
+function dragShadow({ shadow, rear, bottom, top, left, right, height }, first, last, ny, mount) {
+  const grow = Math.round(0.15 * height), diagonal = Math.SQRT2;
+  const y0 = Math.max(first[1], left - grow), y1 = Math.min(last[1], right + grow);
+  const z0 = Math.max(first[2], bottom - grow), z1 = Math.min(last[2], top + grow);
+  const distance = new Float32Array(shadow.length).fill(Infinity);
+  for (let z = bottom; z <= top; z++) for (let y = left; y <= right; y++) {
+    const q = y + ny * z;
+    if (shadow[q] && (y === left || y === right || z === bottom || z === top
+      || !shadow[q - 1] || !shadow[q + 1] || !shadow[q - ny] || !shadow[q + ny])) distance[q] = 0;
+  }
+  // Two sweeps approximate distance to the silhouette edge, including the edges of any holes.
+  for (const sign of [1, -1]) {
+    const startY = sign > 0 ? y0 : y1, endY = sign > 0 ? y1 : y0;
+    const startZ = sign > 0 ? z0 : z1, endZ = sign > 0 ? z1 : z0;
+    for (let z = startZ; z !== endZ + sign; z += sign) for (let y = startY; y !== endY + sign; y += sign) {
+      const q = y + ny * z, row = q - sign * ny;
+      let d = distance[q];
+      if (y !== startY) d = Math.min(d, distance[q - sign] + 1);
+      if (z !== startZ) {
+        d = Math.min(d, distance[row] + 1);
+        if (y !== startY) d = Math.min(d, distance[row - sign] + diagonal);
+        if (y !== endY) d = Math.min(d, distance[row + sign] + diagonal);
+      }
+      distance[q] = d;
+    }
+  }
+  const columns = [];
+  for (let y = y0; y <= y1; y++) {
+    let low = z1 + 1;
+    for (let z = z0; z <= z1; z++) {
+      const q = y + ny * z;
+      if (!shadow[q] && distance[q] > grow) continue;
+      low = Math.min(low, z);
+      columns.push(q);
+    }
+    if (mount === 'floor' && low <= z1) for (let z = first[2]; z < low; z++) columns.push(y + ny * z);
+  }
+  return { columns, distance, grow, rear, height };
+}
+
+function bodyDistance({ dims: [nx, ny, nz], solid }, radius) {
+  const slab = nx * ny, distance = new Uint16Array(solid.length), queue = new Int32Array(solid.length);
+  let head = 0, tail = 0;
+  for (let q = 0; q < solid.length; q++) if (solid[q] === 255) {
+    distance[q] = 1;
+    queue[tail++] = q;
+  }
+  // Spread outward through voxel faces only as far as the distance used to screen incident paths.
+  function visit(q, d) {
+    if (distance[q]) return;
+    distance[q] = d;
+    queue[tail++] = q;
+  }
+  while (head < tail) {
+    const q = queue[head++], d = distance[q] + 1;
+    if (d > radius + 1) break;
+    const x = q % nx, y = Math.floor(q / nx) % ny, z = Math.floor(q / slab);
+    if (x > 0) visit(q - 1, d);
+    if (x < nx - 1) visit(q + 1, d);
+    if (y > 0) visit(q - nx, d);
+    if (y < ny - 1) visit(q + nx, d);
+    if (z > 0) visit(q - slab, d);
+    if (z < nz - 1) visit(q + slab, d);
+  }
+  return distance;
 }
 
 function randomSource() {
@@ -136,6 +221,64 @@ function inletSeeds(lo, hi, ny, part, count, random) {
   return seeds.concat(jitterGrid(lo[0], lo[1], hi[1], lo[2], hi[2], count - focus, random));
 }
 
+// Farthest-point sampling keeps seeds apart. A higher weight spends more of the seed budget near the outline.
+function* spreadSeeds(candidates, random) {
+  const nearest = new Float64Array(candidates.length).fill(Infinity);
+  let index = Math.floor(random() * candidates.length);
+  while (index >= 0 && index < candidates.length) {
+    const seed = candidates[index];
+    nearest[index] = 0;
+    yield seed;
+    index = -1;
+    let farthest = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const { x, y, z, weight = 1 } = candidates[i];
+      nearest[i] = Math.min(nearest[i], (x - seed.x) ** 2 + (y - seed.y) ** 2 + (z - seed.z) ** 2);
+      const score = weight * nearest[i];
+      if (score > farthest) { farthest = score; index = i; }
+    }
+  }
+}
+
+function dragInletSeeds(lo, hi, ny, { columns, distance, grow }, count, random) {
+  const cells = Math.min(columns.length, 12 * count), perCell = Math.ceil(12 * count / cells);
+  const candidates = [];
+  for (let i = 0; i < cells; i++) {
+    const q = columns[Math.floor((i + random()) * columns.length / cells)];
+    const y = q % ny, z = Math.floor(q / ny), weight = 1 + 3 * Math.max(0, 1 - distance[q] / (grow + 1));
+    for (const seed of jitterGrid(lo[0], Math.max(lo[1], y - 0.5), Math.min(hi[1], y + 0.5),
+      Math.max(lo[2], z - 0.5), Math.min(hi[2], z + 0.5), perCell, random)) candidates.push({ ...seed, weight });
+  }
+  return spreadSeeds(candidates, random);
+}
+
+function speedSquared(U, q) {
+  const u = U[3 * q], v = U[3 * q + 1], w = U[3 * q + 2];
+  return u * u + v * v + w * w;
+}
+
+function* dragInletPaths(volume, seeds, part, grid, speed, count, trace, random) {
+  const { dims: [nx], U } = volume, { columns, rear, height, grow } = part;
+  const distance = bodyDistance(volume, Math.max(1, grow)), wakeColumns = new Set(columns), paths = [];
+  const close = 1 + Math.max(1, Math.round(0.06 * height)), slow = (dragWakeSpeed * speed) ** 2;
+  // Inlet flow can bend well clear of the part even when the seed projects onto its silhouette.
+  for (const seed of seeds) {
+    const path = trace(seed);
+    if (path.length < 2) continue;
+    let nearest = Infinity, inWake = false;
+    for (const { x, y, z } of path) {
+      const q = grid.cell(x, y, z), i = q % nx;
+      if (distance[q]) nearest = Math.min(nearest, distance[q]);
+      if (i > rear && i <= rear + height && wakeColumns.has(Math.floor(q / nx)) && speedSquared(U, q) < slow) inWake = true;
+    }
+    if (!Number.isFinite(nearest) && !inWake) continue;
+    const weight = seed.weight * (nearest <= close || inWake ? 3 : 1) * (path.at(-1).x >= rear ? 1.5 : 1);
+    paths.push({ ...seed, path, weight });
+    if (paths.length === 2 * count) break;
+  }
+  for (const { path } of spreadSeeds(paths, random)) yield path;
+}
+
 function inletSpeed(grid, solid, lo, hi, first, last) {
   const velocity = [];
   let sum = 0, samples = 0;
@@ -148,10 +291,10 @@ function inletSpeed(grid, solid, lo, hi, first, last) {
   return samples ? sum / samples : 0;
 }
 
-function wakeSeeds({ dims: [nx, ny], U, solid }, part, lo, hi, speed, count, random) {
+function wakeSeeds({ dims: [nx, ny], U, solid }, part, lo, hi, speed, count, random, limit) {
   const { rear, height, columns } = part, seeds = [];
   const last = Math.min(nx - 1, Math.floor(hi[0]), rear + height);
-  const min = (0.002 * speed) ** 2, max = (0.15 * speed) ** 2;
+  const min = (0.002 * speed) ** 2, max = (limit * speed) ** 2;
   let seen = 0;
   // A bounded reservoir spreads candidate seeds through the slow air behind the projected part.
   for (const yz of columns) {
@@ -160,7 +303,7 @@ function wakeSeeds({ dims: [nx, ny], U, solid }, part, lo, hi, speed, count, ran
     for (let x = rear + 1; x <= last; x++) {
       const q = x + nx * yz;
       if (solid[q] === 255) continue;
-      const u = U[3 * q], v = U[3 * q + 1], w = U[3 * q + 2], s2 = u * u + v * v + w * w;
+      const s2 = speedSquared(U, q);
       if (!(s2 >= min && s2 < max)) continue;
       const slot = seen < count ? seen : Math.floor(random() * (seen + 1));
       seen++;
@@ -259,40 +402,58 @@ function resample(path, grid, minSpeed, hasPart) {
   return points;
 }
 
-export function traceStreamlines(volume, { box, count = 300, maxPoints = 600 }) {
+export function traceStreamlines(volume, { box, physics = 'heat', count = physics === 'drag' ? 160 : 300,
+  maxPoints = 600, Tin, U, mount }) {
   const { origin, spacing, dims, solid } = volume;
   const lines = [];
   if (count < 1 || maxPoints < 2) return { lines };
   const lo = box.lo.map((v, i) => (v - origin[i]) / spacing), hi = box.hi.map((v, i) => (v - origin[i]) / spacing);
   const first = lo.map((v, i) => clamp(voxel(v), 0, dims[i] - 1));
   const last = hi.map((v, i) => clamp(Math.ceil(v + 0.5) - 1, first[i], dims[i] - 1));
-  const grid = field(volume), speed = inletSpeed(grid, solid, lo, hi, first, last);
+  const grid = field(volume), drag = physics === 'drag';
+  const speed = drag && U > 0 ? U : inletSpeed(grid, solid, lo, hi, first, last);
   if (!(speed > 0)) return { lines };
-  const part = partShadow(volume, first, last), random = randomSource();
+  const silhouette = partShadow(volume, first, last), ny = dims[1], random = randomSource();
+  if (drag && !silhouette) return { lines };
+  const part = silhouette && (drag ? dragShadow(silhouette, first, last, ny, mount) : heatShadow(silhouette, first, last, ny));
   const minSpeed = 0.002 * speed, metres = spacing * 0.001;
   const timeLimit = 10 * Math.max(hi[0] - lo[0], step * (maxPoints - 1)) * metres / speed;
   const trace = tracer(grid, lo, hi, metres, minSpeed, Boolean(part)), keep = thinner(lo, hi, count), velocity = [];
   const position = (v, i) => clamp(origin[i] + spacing * v, box.lo[i], box.hi[i]);
-  function add(path) {
-    if (path.length < 2 || !keep(path)) return false;
+  function add(path, thin = true) {
+    if (path.length < 2 || (thin && !keep(path))) return false;
     const points = resample(path, grid, minSpeed, Boolean(part));
     lines.push(points.map(({ x, y, z, time }) => {
-      const speed = grid.sample(x, y, z, velocity, true);
-      return { x: position(x, 0), y: position(y, 1), z: position(z, 2), time, speed, T: velocity[3] };
+      const speed = grid.sample(x, y, z, velocity, !drag);
+      return { x: position(x, 0), y: position(y, 1), z: position(z, 2), time, speed, T: drag ? Tin : velocity[3] };
     }));
     return true;
   }
 
-  for (const seed of inletSeeds(lo, hi, dims[1], part, count, random)) add(trace(seed, 1, maxPoints, timeLimit));
+  const downstream = (seed) => trace(seed, 1, maxPoints, timeLimit);
+  if (drag) {
+    const seeds = dragInletSeeds(lo, hi, ny, part, count, random);
+    for (const path of dragInletPaths(volume, seeds, part, grid, speed, count, downstream, random)) {
+      add(path, false);
+      if (lines.length === count) break;
+    }
+  } else {
+    for (const seed of inletSeeds(lo, hi, ny, part, count, random)) add(downstream(seed));
+  }
   if (part) {
-    const extras = Math.min(12, Math.ceil(count * 0.05));
+    const extras = drag ? 26 : Math.min(12, Math.ceil(count * 0.05));
+    const candidates = wakeSeeds(volume, part, lo, hi, speed, 8 * extras, random, drag ? dragWakeSpeed : 0.15);
+    // Prefer reverse flow so slow air at the floor leaves room for seeds in the recirculating wake.
+    if (drag) for (const seed of candidates) seed.weight = volume.U[3 * grid.cell(seed.x, seed.y, seed.z)] < 0 ? 4 : 1;
+    // Keep the wake traces local so their recirculation stays visible among the incident lines.
+    const budget = drag ? Math.min(maxPoints, 8 * part.height + 1) : maxPoints;
     let added = 0;
-    for (const seed of wakeSeeds(volume, part, lo, hi, speed, 8 * extras, random)) {
-      const back = trace(seed, -1, Math.ceil(maxPoints / 2), timeLimit / 2), elapsed = back.at(-1).time;
-      const forward = trace(seed, 1, maxPoints - back.length + 1, timeLimit - elapsed);
+    for (const seed of drag ? spreadSeeds(candidates, random) : candidates) {
+      const back = trace(seed, -1, Math.ceil(budget / 2), timeLimit / 2), elapsed = back.at(-1).time;
+      const forward = trace(seed, 1, budget - back.length + 1, timeLimit - elapsed);
       const path = back.reverse().map((p) => ({ ...p, time: elapsed - p.time }));
       for (let i = 1; i < forward.length; i++) path.push({ ...forward[i], time: elapsed + forward[i].time });
-      if (add(path) && ++added === extras) break;
+      if (add(path, !drag) && ++added === extras) break;
     }
   }
   return { lines };

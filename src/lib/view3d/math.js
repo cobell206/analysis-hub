@@ -66,7 +66,7 @@ export function ductFrame(corners, target, direction, camera, width, height, ins
     }
     return { minX, maxX, minY, maxY };
   }
-  const span = 2 * Math.max(0.05, ...corners.map((corner) => corner.distanceTo(target)));
+  const span = 2 * Math.max(...corners.map((corner) => corner.distanceTo(target))) || 1;
   let lo = Math.max(span * 0.15, Math.max(...points.map(({ z }) => z)) + span * 0.025);
   let hi = Math.max(lo, ...points.map(({ x, y, z }) =>
     z + Math.max(Math.abs(x) / horizontal.fill, Math.abs(y) / upright.fill)));

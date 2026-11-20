@@ -7,7 +7,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
 import { K0 } from './common.js';
-import { generalPartCase, partMonitor, partSettle } from './generalPart.js';
+import { dragWindow, generalPartCase, partDragRows, partMonitor, partSettle } from './generalPart.js';
 import { withCfdLock } from './lock.js';
 import { writePartView } from './partFields.js';
 import { partIterations, partPlan } from './partPlan.js';
@@ -27,7 +27,7 @@ const pct = (a, b) => a && b !== null ? num(100 * (b / a - 1)) : null;
 function meshResults(log, meta) {
   const report = Object.fromEntries(log('MESH_REPORT').trim().split('\n').filter(Boolean)
     .map((line) => { const [key, ...values] = line.trim().split(/\s+/); return [key, values.map(num)]; }));
-  const fluid = log('log.checkMesh.fluid'), solid = log('log.checkMesh.solid');
+  const fluid = log('log.checkMesh.fluid'), solid = meta.solid ? log('log.checkMesh.solid') : '';
   const [requested = meta.layers?.n ?? 0, achieved = null, , covered = null] = report.layers ?? [];
   const [, , volumeErrorPct = null, , , areaErrorPct = null, coveragePct = covered === 0 ? 0 : null] = report.geometry ?? [];
   const cells = (s) => num(/^\s*cells:\s+(\d+)/m.exec(s)?.[1]);
@@ -37,17 +37,40 @@ function meshResults(log, meta) {
     quality: { fluid: quality(fluid), solid: quality(solid) }, snapTolerance: num(log('SNAP_TOLERANCE').trim()) };
 }
 
-function meshFits(result, mesh) {
+function meshFits(result, mesh, meta) {
   const { layers, volumeErrorPct, areaErrorPct, quality } = mesh;
   return Boolean(result.ok) && layers.coveragePct >= 50
-    && volumeErrorPct !== null && Math.abs(volumeErrorPct) <= 5
+    && volumeErrorPct !== null && (!meta.solid || Math.abs(volumeErrorPct) <= 5)
     && areaErrorPct !== null && Math.abs(areaErrorPct) <= 8
     && ![quality.fluid, quality.solid].some((q) => q?.startsWith('Failed'));
+}
+
+const dragReference = ({ rho, U, area }) => 0.5 * rho * U ** 2 * area * 1e-6;
+
+function readDragHistory(dir, meta) {
+  const m = readMonitors(dir), reference = dragReference(meta);
+  const inlet = new Map(partMonitor(m, 'inletP')), outlet = new Map(partMonitor(m, 'outletP'));
+  let dp = null;
+  // Pressure is written less often than forces. Keep the latest paired reading until the next one arrives.
+  return partDragRows(m, meta.scale).map(([iteration, drag]) => {
+    dp = num(meta.rho * (inlet.get(iteration) - outlet.get(iteration))) ?? dp;
+    return [iteration, num(drag / reference), dp];
+  });
 }
 
 function solveResults(dir, log, result, meta) {
   const m = readMonitors(dir), last = (key) => partMonitor(m, key).at(-1)?.[1];
   const iterations = num([...log(`log.${meta.solver}`).matchAll(/^Time = (\d+)\s*$/gm)].at(-1)?.[1]);
+  if (!meta.solid) {
+    const rows = partDragRows(m, meta.scale).slice(-dragWindow), reference = dragReference(meta);
+    const mean = (fn) => num(rows.reduce((sum, row) => sum + fn(row), 0) / rows.length);
+    const drag = mean((r) => r[1]), pressureDrag = mean((r) => r[2]), viscousDrag = mean((r) => r[3]);
+    const dragSD = Math.sqrt(mean((r) => (r[1] - drag) ** 2) ?? NaN);
+    return { cd: drag === null ? null : num(drag / reference), drag, pressureDrag, viscousDrag,
+      cdSD: num(dragSD / reference), area: meta.area, dp: num(meta.rho * (last('inletP') - last('outletP'))),
+      massFlow: num(last('outletFlow') * meta.scale * meta.rho),
+      iterations, settled: result.settled ?? null, minutes: num(result.ms / 60000) };
+  }
   const Tk = K0 + meta.Tin, rise = (key) => num(last(key) - Tk);
   const Tmax = rise('partMax'), massFlow = num(last('outletFlow') * meta.scale);
   const outletT = new Map(partMonitor(m, 'outletT'));
@@ -58,9 +81,10 @@ function solveResults(dir, log, result, meta) {
     massFlow, iterations, settled: result.settled ?? null, minutes: num(result.ms / 60000) };
 }
 
-const historyOf = (rows = []) => {
+const historyOf = (drag, rows = []) => {
   const samples = rows.length > 300 ? Array.from({ length: 300 }, (_, i) => rows[Math.round(i * (rows.length - 1) / 299)]) : rows;
-  return Object.fromEntries(['iteration', 'Tmax', 'Tmean', 'Tout', 'dp'].map((key, i) => [key, samples.map((row) => row[i])]));
+  const keys = drag ? ['iteration', 'cd', 'dp'] : ['iteration', 'Tmax', 'Tmean', 'Tout', 'dp'];
+  return Object.fromEntries(keys.map((key, i) => [key, samples.map((row) => row[i])]));
 };
 
 // Extrapolate the decay of the relative change between the same windows the settle test uses.
@@ -76,7 +100,7 @@ function projectedIterations(rows, { window, tol }) {
   return num(Math.ceil(last + window * Math.log(tol / change) / Math.log(change / previous)));
 }
 
-function failure(details, result, mesh, stage) {
+function failure(details, result, mesh, stage, drag) {
   if (/docker daemon|docker\.sock|spawn docker ENOENT|Docker (?:Desktop|is not running|isn['’]t running)/i.test(details)) return 'Start Docker Desktop and try again.';
   if ((result?.code ?? result?.exitCode) === 137 || /\b(?:exit(?:ed)?(?: with)?(?: code| status)?[ :]+137|out of memory|oom[- ]kill(?:ed)?|\d+\s+Killed\s)/i.test(details)) {
     return 'The run ran out of memory, so choose a coarser fidelity and try again.';
@@ -85,7 +109,8 @@ function failure(details, result, mesh, stage) {
     return 'The mesher could not form a closed fluid region, so check the part and duct placement.';
   }
   if (/floating point exception|\bSIGFPE\b|negative (?:initial )?temperature|temperature[^\n]*(?:out of range|outside)|out of range[^\n]*temperature/i.test(details)) {
-    return 'The solver diverged, so try a finer mesh or check the air speed and heat.';
+    return drag ? 'The solver diverged, so try a finer mesh or a lower air speed.'
+      : 'The solver diverged, so try a finer mesh or check the air speed and heat.';
   }
   if (/zero wall layers added/i.test(details) || (mesh?.layers.requested > 0 && mesh.layers.coveragePct === 0)) {
     return 'The mesher added no wall layers, so try a finer fidelity or increase the clearance.';
@@ -155,7 +180,7 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
     runs: j.runs.map((r) => ({ ...r, view: r.view && Boolean(viewDir(j.id, r.fidelity)) })) });
   const stored = (r) => ({ id: r.id, status: r.status, submitted: r.submitted, finished: r.finished, error: r.error,
     setup: r.request.setup, part: r.result?.part ?? null, plan: r.result?.plan ?? null, progress: null,
-    runs: r.result?.runs ?? [], sensitivity: r.result?.sensitivity ?? null });
+    runs: r.result?.runs ?? [], sensitivity: r.result?.sensitivity ? { cdPct: null, ...r.result.sensitivity } : null });
 
   async function prepare(setup, submit = false) {
     if (!setup || typeof setup.part !== 'string' || typeof setup.fidelity !== 'string' || !Object.hasOwn(levels, setup.fidelity)) {
@@ -170,7 +195,8 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
 
   const progress = (j, fidelity, stage) => {
     const minutes = num(j.plan.levels[fidelity].minutes);
-    return { fidelity, stage, iteration: 0, of: null, etaSeconds: minutes === null ? null : minutes * 60, history: historyOf() };
+    return { fidelity, stage, iteration: 0, of: null, etaSeconds: minutes === null ? null : minutes * 60,
+      history: historyOf(j.plan.physics === 'drag') };
   };
 
   async function runNamed(j, dir, options) {
@@ -193,10 +219,10 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
         const result = await runNamed(j, dir, { solver: c.meta.solver }).catch(() => ({ ok: false }));
         const mesh = meshResults(read(dir), c.meta);
         const { fluidCells, solidCells, layers: { coveragePct }, volumeErrorPct, areaErrorPct } = mesh;
-        const cells = fluidCells === null || solidCells === null ? null : fluidCells + solidCells;
+        const cells = c.meta.solid ? (fluidCells === null || solidCells === null ? null : fluidCells + solidCells) : fluidCells;
         const volumeError = volumeErrorPct === null ? Infinity : Math.abs(volumeErrorPct);
         const surfaceCell = Number(c.meta.size) / 2 ** c.meta.level;
-        fit = !j.cancelled && meshFits(result, mesh);
+        fit = !j.cancelled && meshFits(result, mesh, c.meta);
         tries.push({ surfaceCell, cells, coveragePct, volumeErrorPct, areaErrorPct, fit });
         if (fit || !best || volumeError < best.volumeError) best = { opts, mesh, volumeError, surfaceCell };
         checks = { attempts: tries.length, surfaceCell: best.surfaceCell, unfit: !fit, tries: tries.slice() };
@@ -214,6 +240,7 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
   async function runLevel(j, fidelity, dirs) {
     const dir = folder(j.id, fidelity), log = read(dir);
     const level = j.plan.levels[fidelity], p = j.progress = progress(j, fidelity, 'meshing');
+    const drag = j.plan.physics === 'drag', typicalIterations = level.iterations ?? (drag ? 500 : partIterations[fidelity]);
     const r = { fidelity, status: 'running', mesh: null, numbers: null, view: false, history: p.history };
     j.runs.push(r);
     let meta, result;
@@ -234,7 +261,7 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
       const endTime = num(/^endTime\s+(\d+);/m.exec(c.files['system/controlDict'])?.[1]) ?? Infinity;
       let first, secondsPerIteration, projected;
       const updateEta = () => {
-        p.of = Math.max(p.iteration, Math.min(endTime, projected ?? partIterations[fidelity]));
+        p.of = Math.max(p.iteration, Math.min(endTime, projected ?? typicalIterations));
         const seconds = secondsPerIteration === undefined ? p.etaSeconds : secondsPerIteration * (p.of - p.iteration);
         p.etaSeconds = Math.max(30, Math.ceil(seconds ?? 30));
       };
@@ -251,7 +278,7 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
         if (p.stage === 'solving') {
           try {
             const rows = settle.read(dir);
-            p.history = historyOf(rows);
+            p.history = historyOf(drag, drag ? readDragHistory(dir, meta) : rows);
             projected = projectedIterations(rows, settle);
             updateEta();
           } catch { /* monitors may be changing */ }
@@ -289,7 +316,7 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
       const details = [result?.out, result?.log && !latest.includes(result.log.trim()) && result.log, latest, e.stderr,
         result?.ok === false ? '' : e.message]
         .filter(Boolean).join('\n');
-      r.error = failure(details, result, r.mesh, p.stage);
+      r.error = failure(details, result, r.mesh, p.stage, drag);
       r.log = details.trimEnd().split('\n').slice(-40).join('\n');
       r.status = 'failed';
     } finally {
@@ -311,7 +338,7 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
     const [a, b] = j.runs;
     const status = j.cancelled ? 'cancelled' : a?.status === 'done' ? 'done' : 'failed';
     if (b?.status === 'done') j.sensitivity = { from: a.fidelity, to: b.fidelity,
-      dpPct: pct(a.numbers.dp, b.numbers.dp), RPct: pct(a.numbers.R, b.numbers.R) };
+      cdPct: pct(a.numbers.cd, b.numbers.cd), dpPct: pct(a.numbers.dp, b.numbers.dp), RPct: pct(a.numbers.R, b.numbers.R) };
     for (const dir of dirs) {
       try { slim(dir); } catch (e) { console.error('cleaning up the part case', e.message); }
     }

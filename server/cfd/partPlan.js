@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { placement, validSetup } from '../../src/lib/cfd/placement.js';
 import { DEFAULT_DESIGN } from '../../src/lib/thermal/design.js';
 import { coolant } from './common.js';
+import { generalPartCase } from './generalPart.js';
 
 // The span limit also controls the snapped grid around fin tips, where extrusion is sensitive to coarse cells.
 const FIDELITIES = [
@@ -12,6 +13,14 @@ const FIDELITIES = [
     layers: 5, nearCells: 2, firstCell: 0.09, layerFraction: 0.7 },
   { name: 'fine', gapCells: 6, wallCells: 4, spanCells: 120, budget: 4_000_000,
     layers: 5, nearCells: 1, firstCell: 0.09, layerFraction: 0.8 },
+];
+const DRAG_FIDELITIES = [
+  { name: 'draft', spanCells: 116, laminarCells: 26, level: 3, nearCells: 1.2, layers: 3,
+    wakeLength: 1, wakeGrow: 0.2, budget: 300_000 },
+  { name: 'standard', spanCells: 200, laminarCells: 40, level: 4, nearCells: 8 / 7, layers: 6,
+    wakeLength: 2, wakeGrow: 0.3, budget: 1_500_000 },
+  { name: 'fine', spanCells: 260, laminarCells: 56, level: 4, nearCells: 8 / 7, layers: 6,
+    wakeLength: 2, wakeGrow: 0.3, budget: 3_000_000 },
 ];
 export const partIterations = { draft: 1500, standard: 1000, fine: 1000 };
 const { rho, mu } = coolant(DEFAULT_DESIGN).pr;
@@ -239,12 +248,69 @@ function chooseMesh(place, area, feature, fidelity, previous) {
   return { ...best, reason };
 }
 
+function dragLevel(place, meta, reynolds, fidelity) {
+  const { box, dimensions } = place, [length, width, height] = dimensions;
+  const { level, nearCells, wakeLength, wakeGrow, budget } = fidelity;
+  const laminar = reynolds < 2000, span = Math.min(length, 3 * Math.max(width, height));
+  const spanCells = laminar ? fidelity.laminarCells : fidelity.spanCells;
+  const reScale = laminar ? Math.max(0.55, Math.min(1.5, (100 / reynolds) ** 0.2)) : 1;
+  const n = laminar ? Math.min(5, fidelity.layers) : fidelity.layers, ratio = laminar ? 1.3 : 1.4;
+  // Keep the first cell thick enough for extrusion, with a larger fraction at lower Reynolds numbers.
+  const firstCell = laminar ? 0.2 : Math.max(0.1, Math.min(0.14, 0.1 * (2.6e6 / reynolds) ** 0.1));
+  const wake = { length: wakeLength * length, level: level - 1, grow: wakeGrow * Math.max(width, height) };
+  const duct = box.hi.map((hi, i) => hi - box.lo[i]);
+  const wakeVolume = dimensions.reduce((volume, d, i) => volume
+    * (Math.min(box.hi[i], d / 2 + (i === 0 ? wake.length : wake.grow))
+      - Math.max(box.lo[i], -d / 2 - wake.grow)), 1) - meta.exactSolidVolume * 1e9;
+  const estimate = (size) => {
+    const surfaceCell = size / 2 ** level;
+    const near = Number(((laminar ? 2 : nearCells) * surfaceCell).toPrecision(3));
+    const background = duct.reduce((count, d) => count * Math.max(1, Math.round(d / size)), 1);
+    const faces = meta.exactWettedArea * 1e6 / surfaceCell ** 2;
+    // Count the wake at its own spacing and the extra cells in the surface bands and layers.
+    const wakeCells = wakeVolume / (size / 2 ** wake.level) ** 3;
+    const cells = Math.round(background + wakeCells + faces * (1.4 + near / surfaceCell + 0.9 * n));
+    return { size, surfaceCell, near, cells };
+  };
+  let mesh = estimate(Number((span * reScale * 2 ** level / spanCells).toPrecision(2)));
+  const limited = mesh.cells > budget;
+  while (mesh.cells > budget) {
+    mesh = estimate(mesh.size * Math.max(1.01, Math.cbrt(mesh.cells / budget)));
+  }
+  const { size, surfaceCell, near, cells } = mesh;
+  const layers = { n, first: Number((firstCell * surfaceCell).toPrecision(3)), ratio };
+  // Fit meshing time from the Ahmed runs. The half-body solve spent 7.05 min on 414 iterations;
+  // project 500 on one core with linear cell scaling.
+  const minutes = 0.27 + 0.68 * cells / 1e6 + 7.05 * (500 / 414) * (cells / 707_419);
+  const warnings = limited ? [`Stopped at the ${budget.toLocaleString('en-US')}-cell budget.`] : [];
+  return { surfaceCell, cells, minutes, opts: { size, level, near, wake, layers }, warnings };
+}
+
+async function dragPlan(stlPath, { flow, up, mount, U }, place, feature) {
+  const opts = { flow, up, mount, U, margins: place.margins, sink: place.sink, solid: false, half: false,
+    walls: 'slip', floor: mount === 'floor' ? 'wall' : 'slip' };
+  const [length, width, height] = place.dimensions, Re = U * length * 1e-3 * rho / mu;
+  const tune = { procs: 1, endTime: 3000, rans: Re < 2000 ? null : { length: 0.06 * Math.min(width, height), intensity: 0.01 } };
+  // Use the force monitor's reference area, including the floor cut and gaps in the projected silhouette.
+  const { meta } = await generalPartCase(stlPath, opts, tune), { area } = meta;
+  const { lo, hi } = place.box, blockagePct = 100 * area / ((hi[1] - lo[1]) * (hi[2] - lo[2]));
+  const reference = { area, length, Re, blockagePct };
+  const levels = {};
+  for (const fidelity of DRAG_FIDELITIES) {
+    const level = dragLevel(place, meta, Re, fidelity);
+    levels[fidelity.name] = { ...level, opts: { ...opts, ...level.opts }, tune };
+  }
+  const warnings = blockagePct > 5 ? [`The part blocks ${Number(blockagePct.toPrecision(2))}% of the duct.`] : [];
+  return { physics: 'drag', feature, place, levels, warnings, reference };
+}
+
 export async function partPlan(stlPath, setup) {
   const problem = validSetup(setup);
   if (problem) throw new Error(problem);
-  const { flow, up, mount, U, W, margins } = setup;
-  const stl = await readStl(stlPath), place = placement(stl, { flow, up, mount, margins });
+  const { physics = 'heat', flow, up, mount, U, W, margins } = setup;
+  const stl = await readStl(stlPath), place = placement(stl, { physics, flow, up, mount, U, margins });
   const surface = indexSurface(stl.vertices), { feature, wettedArea } = measure(surface, place);
+  if (physics === 'drag') return dragPlan(stlPath, setup, place, feature);
   const levels = {}, warnings = [];
   let previous = Infinity;
   for (const fidelity of FIDELITIES) {
@@ -267,5 +333,5 @@ export async function partPlan(stlPath, setup) {
   if (blocked > 0.6) warnings.push(`The part blocks ${Math.round(blocked * 100)}% of the duct.`);
   const reynolds = U * place.dimensions[0] * 1e-3 * rho / mu;
   if (reynolds < 500) warnings.push(`Reynolds number ${Number(reynolds.toPrecision(2))} is low for k-omega SST.`);
-  return { feature, place, levels, warnings };
+  return { physics: 'heat', feature, place, levels, warnings };
 }

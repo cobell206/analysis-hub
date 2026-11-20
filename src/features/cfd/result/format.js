@@ -3,7 +3,7 @@ import { fmt, plural } from '../../../lib/format.js';
 import { niceTicks } from '../../../lib/view3d/colormap.js';
 
 export const FIDELITIES = { draft: 'Draft', standard: 'Standard', fine: 'Fine' };
-export const FIELD_DECIMALS = { T: 1, air: 1, speed: 2, p: 2 };
+export const FIELD_DECIMALS = { T: 1, air: 1, speed: 2, p: 2, cp: 2 };
 
 export const runOrder = (fidelity) => ({ draft: ['draft'], standard: ['draft', 'standard'], fine: ['standard', 'fine'] })[fidelity] ?? [];
 export const finishedRuns = (job) => (job?.runs ?? []).filter((run) => run.status === 'done' && run.numbers);
@@ -29,7 +29,14 @@ export function convergenceRuns(job, shown) {
   return traces;
 }
 
-export function legendFields({ surface, section, sectionField, streamlines, streamColour }) {
+export function legendFields({ surface, section, sectionField, streamlines, streamColour }, drag) {
+  if (drag) {
+    const fields = [];
+    if (surface) fields.push('cp');
+    if (streamlines || (section && sectionField !== 'p')) fields.push('speed');
+    if (section && sectionField === 'p') fields.push('p');
+    return fields;
+  }
   const fields = [];
   if (surface) fields.push('T');
   if ((section && sectionField === 'T') || (streamlines && streamColour === 'T')) fields.push('air');
@@ -54,6 +61,19 @@ export function numberText(value, decimals) {
   return fmt(value, Math.min(6, Math.max(0, 3 - exponent), Math.max(decimals, 1 - exponent)));
 }
 
+export function cdText(value) {
+  if (!Number.isFinite(value)) return '–';
+  const text = value !== 0 && Math.abs(value) < 0.001 ? value.toExponential(2) : value.toPrecision(3);
+  return text.replaceAll('-', '−');
+}
+
+export function frontalArea(mm2) {
+  if (!Number.isFinite(mm2)) return ['–', ''];
+  if (mm2 >= 100_000) return [numberText(mm2 / 1e6, 3), 'm²'];
+  const cm2 = mm2 / 100;
+  return [numberText(cm2, cm2 < 100 ? 1 : 0), 'cm²'];
+}
+
 export function rangeEndText(value, span, decimals) {
   const text = numberText(value, decimals);
   if (!(span > 0) || Math.abs(value - Number(text.replaceAll('−', '-'))) <= span / 24) return text;
@@ -66,6 +86,54 @@ export function monitorPoints(history, field) {
     const value = history[field]?.[i];
     return Number.isFinite(iteration) && Number.isFinite(value) ? [[iteration, value]] : [];
   }) ?? [];
+}
+
+// Each run contributes its full range over the latter half of its iterations.
+export function dragBounds(traces) {
+  let lo = Infinity, hi = -Infinity;
+  for (const points of traces) {
+    if (!points.length) continue;
+    const middle = (points[0][0] + points.at(-1)[0]) / 2;
+    for (const [iteration, cd] of points) {
+      if (iteration < middle) continue;
+      lo = Math.min(lo, cd);
+      hi = Math.max(hi, cd);
+    }
+  }
+  if (!Number.isFinite(lo)) return [0, 1];
+  const span = hi - lo, pad = span ? Math.max(span * 0.08, (1e-6 - span) / 2) : 0.0025;
+  return [lo - pad, hi + pad];
+}
+
+// The stored history is sampled, but the reported mean uses the last 200 solver iterations.
+export function dragMeanLine(numbers, points) {
+  const end = points.at(-1)?.[0] ?? numbers?.iterations;
+  if (!Number.isFinite(numbers?.cd) || !Number.isFinite(end)) return null;
+  const start = Math.max(points[0]?.[0] ?? 1, end - 199);
+  return { start, end, cd: numbers.cd };
+}
+
+export function settledRefs(runs) {
+  const settled = runs.filter(({ numbers }) => Number.isFinite(numbers?.settled));
+  return [...new Set(settled.map(({ numbers }) => numbers.settled))].map((x) => {
+    const entries = settled.filter(({ numbers }) => numbers.settled === x);
+    const label = runs.length === 1 || entries.length > 1 ? 'Settled' : `${FIDELITIES[entries[0].fidelity]} settled`;
+    return { x, label: `${label} ${fmt(x, 0)}` };
+  });
+}
+
+// Keep the chart's usual label anchors and place intersecting labels on separate rows.
+export function settledLabels(refs, { L, X }, fontPx) {
+  const rows = [];
+  return refs.map(({ x, label }) => {
+    const at = X(x), anchor = at - L < 90 ? 'start' : 'end';
+    const labelX = at + (anchor === 'start' ? 6 : -6), width = label.length * fontPx * 0.6;
+    const left = anchor === 'start' ? labelX : labelX - width, right = left + width;
+    const free = rows.findIndex((row) => row.every(([lo, hi]) => right + 4 <= lo || left >= hi + 4));
+    const row = free === -1 ? rows.length : free;
+    (rows[row] ??= []).push([left, right]);
+    return { row, labelX, anchor };
+  });
 }
 
 export function editedRange(range, index, input) {
@@ -95,25 +163,49 @@ function failedChecks(quality) {
   return Number(/^Failed (\d+) mesh checks?$/i.exec(quality)?.[1]);
 }
 
+function meshQuality(failed) {
+  return { label: 'Mesh quality', value: Number.isFinite(failed) ? `${fmt(failed, 0)} failed` : '–', state: within(failed, 0, 0) };
+}
+
+// Keep division noise from moving an exact threshold into the next band.
+const share = (value, total) => Number.isFinite(value) && Number.isFinite(total) && total !== 0
+  ? Number((100 * (value / total)).toPrecision(15)) : null;
+
+function dragFacts(job, { mesh, numbers }, wallLayers) {
+  const area = mesh?.areaErrorPct, blockage = job.plan?.reference?.blockagePct;
+  const steadiness = share(numbers.cdSD, Math.abs(numbers.cd ?? NaN)), sensitivity = job.sensitivity?.cdPct;
+  return [
+    wallLayers,
+    { label: 'Surface area error', value: percent(area, true), state: within(magnitude(area), 1, 3) },
+    meshQuality(failedChecks(mesh?.quality?.fluid)),
+    { label: 'Blockage', value: percent(blockage), state: within(blockage, 2, 5) },
+    { label: 'Drag steadiness', value: percent(steadiness), state: within(steadiness, 1, 3) },
+    { label: 'Mesh sensitivity', value: percent(sensitivity, true), state: within(magnitude(sensitivity), 3, 10) },
+    { label: 'Pressure / friction', value: `${percent(share(numbers.pressureDrag, numbers.drag))} / ${percent(share(numbers.viscousDrag, numbers.drag))}` },
+  ];
+}
+
 export function checkFacts(job, run, runs = finishedRuns(job)) {
   const { mesh, numbers } = run;
+  const coverage = mesh?.layers?.coveragePct;
+  const wallLayers = { label: 'Wall layers', value: percent(coverage, false), state: atLeast(coverage, 90, 60) };
+  if (job.setup?.physics === 'drag') return dragFacts(job, run, wallLayers);
   const meshRuns = runs.map((entry) => meshSize(entry.mesh));
   const sensitivity = runs.length === 2 ? job.sensitivity : null;
   const { RPct, dpPct } = sensitivity ?? {};
   const change = Math.max(magnitude(RPct), magnitude(dpPct));
   const { volumeErrorPct, areaErrorPct } = mesh ?? {};
   const geometry = Math.max(magnitude(volumeErrorPct), magnitude(areaErrorPct));
-  const coverage = mesh?.layers?.coveragePct;
   const failed = failedChecks(mesh?.quality?.fluid) + failedChecks(mesh?.quality?.solid);
   const settled = Number.isFinite(numbers.settled);
   return [
     { label: 'Settled', value: fmt(numbers.settled, 0), state: settled ? 'good' : 'warn', statusLabel: settled ? 'Settled' : 'Unsettled' },
     { label: 'Heat balance', value: percent(numbers.heatBalancePct, true), state: within(magnitude(numbers.heatBalancePct), 2, 5) },
     { label: 'Mesh', value: meshRuns.join(' → ') + (sensitivity ? ` · R ${percent(RPct, true)} · Δp ${percent(dpPct, true)}` : ''), state: within(change, 5, 10) },
-    { label: 'Wall layers', value: percent(coverage, false), state: atLeast(coverage, 90, 60) },
+    wallLayers,
     { label: 'Geometry', value: `V ${percent(volumeErrorPct, true)} · A ${percent(areaErrorPct, true)}`,
       state: mesh?.unfit === true ? 'crit' : within(geometry, 1, 3) },
-    { label: 'Mesh quality', value: Number.isFinite(failed) ? `${fmt(failed, 0)} failed` : '–', state: within(failed, 0, 0) },
+    meshQuality(failed),
   ];
 }
 

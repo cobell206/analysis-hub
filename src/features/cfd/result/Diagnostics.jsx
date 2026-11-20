@@ -1,11 +1,15 @@
 // The monitored answers and mesh checks below the viewport show where each run settled.
+import { useRef } from 'react';
 import { Chart } from '../../../components/charts/Chart.jsx';
 import { Section } from '../../../components/layout/Bento.jsx';
 import { Legend, Status } from '../../../components/ui/display.jsx';
+import { useElementWidth } from '../../../hooks/useElementWidth.js';
 import { usePalette } from '../../../hooks/useTheme.js';
+import { layoutChart } from '../../../lib/chartLayout.js';
 import { fmt } from '../../../lib/format.js';
 import { usePart } from '../../../state/part.js';
-import { checkFacts, convergenceRuns, FIDELITIES, finishedRuns, monitorPoints } from './format.js';
+import { DragConvergence } from './DragConvergence.jsx';
+import { checkFacts, convergenceRuns, FIDELITIES, finishedRuns, monitorPoints, settledLabels, settledRefs } from './format.js';
 
 const temperature = [
   { field: 'Tmax', label: 'Hottest', color: 't-peak' },
@@ -34,23 +38,35 @@ function makePlot(fields, runs, palette, sfx, yUnit) {
       if (pts.length === 1) marks.push({ x: pts[0][0], y: pts[0][1], color });
     }
   }
-  const xRefs = [...new Set(runs.map((run) => run.numbers?.settled).filter(Number.isFinite))].map((x) => {
-    const run = runs.find((entry) => entry.numbers?.settled === x);
-    const shared = runs.filter((entry) => entry.numbers?.settled === x).length > 1;
-    const label = runs.length === 1 || shared ? 'Settled' : `${FIDELITIES[run.fidelity]} settled`;
-    return { x, label: `${label} ${iterationText(x)}` };
-  });
-  return { series, marks, xRefs, sfx, yUnit, minSpan: 0.01 };
+  return { series, marks, xRefs: settledRefs(runs), sfx, yUnit, minSpan: 0.01 };
+}
+
+const iterationRange = (...plots) => [0, Math.max(1, ...plots.flatMap((plot) => [
+  ...plot.series.map((series) => series.pts.at(-1)[0]), ...plot.xRefs.map(({ x }) => x),
+]))];
+
+function HeatPlot({ plot, fixedX, label, fontPx }) {
+  const ref = useRef(null);
+  const width = useElementWidth(ref), height = 120;
+  if (width && plot.xRefs.length > 1) {
+    const layout = layoutChart({ plot, fixedX, height, yTitle: true, fontPx }, width);
+    const positions = settledLabels(plot.xRefs, layout, fontPx);
+    plot = { ...plot, xRefs: plot.xRefs.map((entry, i) => ({
+      ...entry, label: positions[i].row ? <tspan dy={-positions[i].row * (fontPx + 3)}>{entry.label}</tspan> : entry.label,
+    })) };
+  }
+  return (
+    <div ref={ref}>
+      <Chart plot={plot} label={label} xLabel="Iteration" fixedX={fixedX} xFmt={iterationText} height={height} />
+    </div>
+  );
 }
 
 function ConvergenceCharts({ runs }) {
   const palette = usePalette();
   const thermal = makePlot(temperature, runs, palette, ' K', 'K');
   const flow = makePlot(pressure, runs, palette, ' Pa', 'Δp (Pa)');
-  const end = Math.max(1, ...[thermal, flow].flatMap((plot) => [
-    ...plot.series.map((series) => series.pts.at(-1)[0]), ...plot.xRefs.map(({ x }) => x),
-  ]));
-  const fixedX = [0, end];
+  const fixedX = iterationRange(thermal, flow);
   const legend = temperature.map(({ label, color }) => ({ kind: 'line', label, color: palette[color] }));
   return (
     <>
@@ -61,8 +77,8 @@ function ConvergenceCharts({ runs }) {
         }))} />}
       </div>
       <div className="cfd-convergence__charts">
-        <Chart plot={thermal} label="Part and outlet temperature rise by iteration" xLabel="Iteration" fixedX={fixedX} xFmt={iterationText} height={120} />
-        <Chart plot={flow} label="Pressure drop by iteration" xLabel="Iteration" fixedX={fixedX} xFmt={iterationText} height={120} />
+        <HeatPlot plot={thermal} label="Part and outlet temperature rise by iteration" fixedX={fixedX} fontPx={palette.fs.caption} />
+        <HeatPlot plot={flow} label="Pressure drop by iteration" fixedX={fixedX} fontPx={palette.fs.caption} />
       </div>
     </>
   );
@@ -75,7 +91,7 @@ export function Convergence() {
   if (!runs.length) return null;
   return (
     <Section title="Convergence">
-      <ConvergenceCharts runs={runs} />
+      {job.setup?.physics === 'drag' ? <DragConvergence runs={runs} /> : <ConvergenceCharts runs={runs} />}
     </Section>
   );
 }
@@ -88,7 +104,7 @@ export function Checks() {
   if (!run) return null;
   return (
     <Section title="Checks">
-      <dl className="cfd-checks">
+      <dl className={job.setup?.physics === 'drag' ? 'cfd-checks cfd-checks--drag' : 'cfd-checks'}>
         {checkFacts(job, run, runs).map(({ label, value, state, statusLabel }) => (
           <div key={label}>
             <dt>{label}</dt>
