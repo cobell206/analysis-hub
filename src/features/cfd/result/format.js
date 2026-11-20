@@ -172,7 +172,7 @@ const share = (value, total) => Number.isFinite(value) && Number.isFinite(total)
   ? Number((100 * (value / total)).toPrecision(15)) : null;
 
 function dragFacts(job, { mesh, numbers }, wallLayers) {
-  const area = mesh?.areaErrorPct, blockage = job.plan?.reference?.blockagePct;
+  const area = mesh?.areaErrorPct, { blockagePct: blockage, smoothAftPct, Re } = job.plan?.reference ?? {};
   const steadiness = share(numbers.cdSD, Math.abs(numbers.cd ?? NaN)), sensitivity = job.sensitivity?.cdPct;
   return [
     wallLayers,
@@ -181,6 +181,8 @@ function dragFacts(job, { mesh, numbers }, wallLayers) {
     { label: 'Blockage', value: percent(blockage), state: within(blockage, 2, 5) },
     { label: 'Drag steadiness', value: percent(steadiness), state: within(steadiness, 1, 3) },
     { label: 'Mesh sensitivity', value: percent(sensitivity, true), state: within(magnitude(sensitivity), 3, 10) },
+    ...(smoothAftPct >= 50 && Re >= 2000 && Re < 1_000_000
+      ? [{ label: 'Separation', value: 'Smooth surface', state: 'warn' }] : []),
     { label: 'Pressure / friction', value: `${percent(share(numbers.pressureDrag, numbers.drag))} / ${percent(share(numbers.viscousDrag, numbers.drag))}` },
   ];
 }

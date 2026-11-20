@@ -44,11 +44,11 @@ async function readStl(file) {
   return { vertices: Float64Array.from(vertices), lo, hi };
 }
 
-function indexSurface(vertices) {
+function indexSurface(vertices, keepAreas) {
   const count = vertices.length / 9, order = new Uint32Array(count);
   // Per-triangle minima, maxima and centroids let the BVH partition without revisiting the vertices.
   const bounds = new Float64Array(vertices.length), normals = new Float64Array(count * 3);
-  const cumulative = new Float64Array(count);
+  const cumulative = new Float64Array(count), triangleAreas = keepAreas ? new Float64Array(count) : null;
   let area = 0, volume = 0;
   for (let t = 0; t < count; t++) {
     const i = t * 9, j = t * 3;
@@ -70,7 +70,9 @@ function indexSurface(vertices) {
     if (norm) {
       normals[j] = nx / norm; normals[j + 1] = ny / norm; normals[j + 2] = nz / norm;
     }
-    area += norm / 2;
+    const triangleArea = norm / 2;
+    if (triangleAreas) triangleAreas[t] = triangleArea;
+    area += triangleArea;
     cumulative[t] = area;
   }
   if (!(Number.isFinite(area) && area > 0 && Number.isFinite(volume) && volume !== 0)) {
@@ -95,7 +97,7 @@ function indexSurface(vertices) {
     select(order, start, end - 1, middle, bounds, axis + 6);
     return { lo, hi, left: build(start, middle), right: build(middle, end) };
   }
-  return { vertices, order, normals, cumulative, area, sign: Math.sign(volume), tree: build(0, count) };
+  return { vertices, order, normals, cumulative, area, triangleAreas, sign: Math.sign(volume), tree: build(0, count) };
 }
 
 // Partition in place around the median centroid, including triangles that share a centroid.
@@ -248,6 +250,87 @@ function chooseMesh(place, area, feature, fidelity, previous) {
   return { ...best, reason };
 }
 
+// The share of the rear-facing surface that joins the front-facing surface without a sharp edge (faces under 20°
+// apart count as one smooth patch). There the boundary layer chooses where the flow separates, and the turbulence
+// model assumes it is turbulent: a sphere at Re 100,000 read Cd 0.28 against a measured 0.47 on two agreeing meshes.
+function smoothAftPercent({ lo, hi }, { vertices, normals, triangleAreas, sign }, flow) {
+  const count = triangleAreas.length, vertexCount = count * 3;
+  const tolerance = Math.hypot(...hi.map((v, k) => v - lo[k])) * 1e-6;
+  const welded = new Map(), edges = new Map();
+  const first = new Int32Array(vertexCount), second = new Int32Array(vertexCount);
+  const parents = new Int32Array(count).fill(-1);
+  const weld = (i) => {
+    const x = Math.round((vertices[i] - lo[0]) / tolerance);
+    const y = Math.round((vertices[i + 1] - lo[1]) / tolerance);
+    const z = Math.round((vertices[i + 2] - lo[2]) / tolerance);
+    const key = `${x},${y},${z}`, id = welded.get(key);
+    if (id !== undefined) return id;
+    const next = welded.size;
+    welded.set(key, next);
+    return next;
+  };
+  const edge = (a, b, t) => {
+    if (a === b) return;
+    const key = Math.min(a, b) * vertexCount + Math.max(a, b), e = edges.get(key);
+    if (e === undefined) {
+      first[edges.size] = t;
+      edges.set(key, edges.size);
+    } else if (first[e] !== t && second[e] !== t + 1) {
+      // An edge shared by more than two faces has no unique surface neighbour.
+      second[e] = second[e] === 0 ? t + 1 : -1;
+    }
+  };
+  const root = (t) => {
+    while (parents[t] >= 0) {
+      const parent = parents[t];
+      if (parents[parent] >= 0) parents[t] = parents[parent];
+      t = parent;
+    }
+    return t;
+  };
+  const join = (a, b) => {
+    let x = root(a), y = root(b);
+    if (x === y) return;
+    if (parents[x] > parents[y]) [x, y] = [y, x];
+    parents[x] += parents[y];
+    parents[y] = x;
+  };
+
+  for (let t = 0; t < count; t++) {
+    if (!triangleAreas[t]) continue;
+    const i = t * 9, a = weld(i), b = weld(i + 3), c = weld(i + 6);
+    edge(a, b, t); edge(b, c, t); edge(c, a, t);
+  }
+  const smooth = Math.cos(20 * Math.PI / 180);
+  for (let e = 0; e < edges.size; e++) {
+    if (second[e] <= 0) continue;
+    const a = first[e], b = second[e] - 1, i = a * 3, j = b * 3;
+    const dot = normals[i] * normals[j] + normals[i + 1] * normals[j + 1] + normals[i + 2] * normals[j + 2];
+    if (dot > smooth) join(a, b);
+  }
+
+  // Use outward normals even when the STL winding is reversed.
+  const axis = flow.findIndex(Boolean), direction = sign * flow[axis];
+  const front = new Float64Array(count), rear = new Float64Array(count);
+  let totalRear = 0;
+  for (let t = 0; t < count; t++) {
+    const c = normals[t * 3 + axis] * direction;
+    if (c < -0.2) front[root(t)] += triangleAreas[t] * -c;
+    if (c > 0.2) {
+      const weight = triangleAreas[t] * c;
+      rear[root(t)] += weight;
+      totalRear += weight;
+    }
+  }
+  if (!totalRear) return 0;
+  const threshold = 0.05 * totalRear;
+  let wrappingRear = 0;
+  for (let t = 0; t < count; t++) {
+    if (front[t] >= threshold && rear[t] >= threshold) wrappingRear += rear[t];
+  }
+  return Math.round(1000 * (wrappingRear / totalRear)) / 10;
+}
+
 function dragLevel(place, meta, reynolds, fidelity) {
   const { box, dimensions } = place, [length, width, height] = dimensions;
   const { level, nearCells, wakeLength, wakeGrow, budget } = fidelity;
@@ -286,7 +369,7 @@ function dragLevel(place, meta, reynolds, fidelity) {
   return { surfaceCell, cells, minutes, opts: { size, level, near, wake, layers }, warnings };
 }
 
-async function dragPlan(stlPath, { flow, up, mount, U }, place, feature) {
+async function dragPlan(stlPath, { flow, up, mount, U }, place, feature, stl, surface) {
   const opts = { flow, up, mount, U, margins: place.margins, sink: place.sink, solid: false, half: false,
     walls: 'slip', floor: mount === 'floor' ? 'wall' : 'slip' };
   const [length, width, height] = place.dimensions, Re = U * length * 1e-3 * rho / mu;
@@ -294,7 +377,7 @@ async function dragPlan(stlPath, { flow, up, mount, U }, place, feature) {
   // Use the force monitor's reference area, including the floor cut and gaps in the projected silhouette.
   const { meta } = await generalPartCase(stlPath, opts, tune), { area } = meta;
   const { lo, hi } = place.box, blockagePct = 100 * area / ((hi[1] - lo[1]) * (hi[2] - lo[2]));
-  const reference = { area, length, Re, blockagePct };
+  const reference = { area, length, Re, blockagePct, smoothAftPct: smoothAftPercent(stl, surface, place.rows[0]) };
   const levels = {};
   for (const fidelity of DRAG_FIDELITIES) {
     const level = dragLevel(place, meta, Re, fidelity);
@@ -309,8 +392,8 @@ export async function partPlan(stlPath, setup) {
   if (problem) throw new Error(problem);
   const { physics = 'heat', flow, up, mount, U, W, margins } = setup;
   const stl = await readStl(stlPath), place = placement(stl, { physics, flow, up, mount, U, margins });
-  const surface = indexSurface(stl.vertices), { feature, wettedArea } = measure(surface, place);
-  if (physics === 'drag') return dragPlan(stlPath, setup, place, feature);
+  const surface = indexSurface(stl.vertices, physics === 'drag'), { feature, wettedArea } = measure(surface, place);
+  if (physics === 'drag') return dragPlan(stlPath, setup, place, feature, stl, surface);
   const levels = {}, warnings = [];
   let previous = Infinity;
   for (const fidelity of FIDELITIES) {
