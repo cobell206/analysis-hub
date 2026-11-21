@@ -14,10 +14,13 @@ export const PAGES = [
 const pageOf = (path) => PAGES.find((p) => p.path !== '/' && path.replace(/\/+$/, '') === p.path)?.value || 'thermal';
 export const currentPage = () => pageOf(globalThis.window?.location.pathname ?? '/');
 
-let pageChanged;
+// One listener (the page store, state/settingsDrawer.js): it is told of a page link and of Back and Forward alike.
+let pageChanged, listening;
 const notifyPageChange = () => pageChanged?.(currentPage());
 export function onPageChange(listener) {
   pageChanged = listener;
+  if (listening === window) return;
+  listening = window;
   window.addEventListener('popstate', notifyPageChange);
 }
 
