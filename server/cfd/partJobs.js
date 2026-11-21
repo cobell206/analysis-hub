@@ -7,7 +7,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
 import { K0 } from './common.js';
-import { dragWindow, generalPartCase, partDragRows, partMonitor, partSettle } from './generalPart.js';
+import { dragAveraged, generalPartCase, partDragRows, partMonitor, partSettle } from './generalPart.js';
 import { withCfdLock } from './lock.js';
 import { writePartView } from './partFields.js';
 import { partIterations, partPlan } from './partPlan.js';
@@ -62,14 +62,14 @@ function solveResults(dir, log, result, meta) {
   const m = readMonitors(dir), last = (key) => partMonitor(m, key).at(-1)?.[1];
   const iterations = num([...log(`log.${meta.solver}`).matchAll(/^Time = (\d+)\s*$/gm)].at(-1)?.[1]);
   if (!meta.solid) {
-    const rows = partDragRows(m, meta.scale).slice(-dragWindow), reference = dragReference(meta);
+    const rows = partDragRows(m, meta.scale).slice(-dragAveraged(result.settled)), reference = dragReference(meta);
     const mean = (fn) => num(rows.reduce((sum, row) => sum + fn(row), 0) / rows.length);
     const drag = mean((r) => r[1]), pressureDrag = mean((r) => r[2]), viscousDrag = mean((r) => r[3]);
     const dragSD = Math.sqrt(mean((r) => (r[1] - drag) ** 2) ?? NaN);
     return { cd: drag === null ? null : num(drag / reference), drag, pressureDrag, viscousDrag,
       cdSD: num(dragSD / reference), area: meta.area, dp: num(meta.rho * (last('inletP') - last('outletP'))),
       massFlow: num(last('outletFlow') * meta.scale * meta.rho),
-      iterations, settled: result.settled ?? null, minutes: num(result.ms / 60000) };
+      iterations, averaged: rows.length || null, settled: result.settled ?? null, minutes: num(result.ms / 60000) };
   }
   const Tk = K0 + meta.Tin, rise = (key) => num(last(key) - Tk);
   const Tmax = rise('partMax'), massFlow = num(last('outletFlow') * meta.scale);

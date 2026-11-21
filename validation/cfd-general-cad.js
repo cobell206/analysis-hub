@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { K0 } from '../server/cfd/common.js';
-import { dragWindow, generalPartCase, partDragRows, partMonitor, partSettle } from '../server/cfd/generalPart.js';
+import { dragAveraged, generalPartCase, partDragRows, partMonitor, partSettle } from '../server/cfd/generalPart.js';
 import { readMonitors, runCase, writeCase } from '../server/cfd/run.js';
 
 const runs = fileURLToPath(new URL('../cfd/runs/', import.meta.url));
@@ -84,7 +84,7 @@ function solveResults(dir, log, run, meta) {
   // Convert the volumetric flux to mass flow in the incompressible case.
   const outletFlow = num(last('outletFlow') * meta.scale * (meta.solid ? 1 : meta.rho));
   if (!meta.solid) {
-    const rows = partDragRows(m, meta.scale).slice(-dragWindow);
+    const rows = partDragRows(m, meta.scale).slice(-dragAveraged(run.settled));
     const mean = (fn) => num(rows.reduce((sum, row) => sum + fn(row), 0) / rows.length);
     const drag = mean((r) => r[1]), pressureDrag = mean((r) => r[2]), viscousDrag = mean((r) => r[3]);
     const dragSD = Math.sqrt(mean((r) => (r[1] - drag) ** 2) ?? NaN);

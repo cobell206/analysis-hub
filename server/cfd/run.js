@@ -57,7 +57,7 @@ export function settledAt(rows, window, tol) {
 // Runs ./Allrun; resolves with { ms, ok, log, settled } (log: the solver log's tail). solver: the application whose log
 // (log.<solver>) gives the iteration. cpus: Docker's hard limit on the cores the run may use (default: the case's
 // process count). settle: { read(dir) → rows, window, tol } stops the solver once its answers have settled
-// (settledAt), by writing the trigger file its abort function object watches (<case>/SETTLED; it then writes and ends);
+// (settledAt, or the case's own test settle.at(rows)), by writing the trigger file its abort function object watches (<case>/SETTLED; it then writes and ends);
 // settled is the iteration it was asked to stop at.
 export function runCase(dir, { onLine, onIteration, tree, solver = 'chtMultiRegionSimpleFoam', cpus = caseCpus(dir), settle, name } = {}) {
   const t0 = Date.now();
@@ -73,7 +73,7 @@ export function runCase(dir, { onLine, onIteration, tree, solver = 'chtMultiRegi
       try { const tail = fs.readFileSync(logFile, 'utf8').slice(-4000), it = [...tail.matchAll(/^Time = (\d+)/gm)].pop(); if (it) onIteration?.(+it[1]); } catch { /* not started */ }
       if (settle && settled === null) {
         try {
-          const at = settledAt(settle.read(dir), settle.window, settle.tol);
+          const rows = settle.read(dir), at = settle.at ? settle.at(rows) : settledAt(rows, settle.window, settle.tol);
           if (at !== null) { settled = at; fs.writeFileSync(path.join(dir, 'SETTLED'), 'action=writeNow\n'); }
         } catch { /* no monitors yet */ }
       }

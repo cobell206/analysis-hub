@@ -261,6 +261,7 @@ test('the reported drag mean uses iteration numbers rather than the count of dis
   assert.deepEqual(dragMeanLine(numbers, monitorPoints(history, 'cd')), { start: 241, end: 440, cd: 0.37 });
   assert.deepEqual(dragMeanLine({ cd: 0.36, iterations: 70 }, [[2, 0.4], [70, 0.35]]), { start: 2, end: 70, cd: 0.36 });
   assert.deepEqual(dragMeanLine({ cd: 0.37, iterations: 410 }, []), { start: 211, end: 410, cd: 0.37 });
+  assert.deepEqual(dragMeanLine({ cd: 0.37, iterations: 150, averaged: 75 }, [[1, 0.5], [150, 0.37]]), { start: 76, end: 150, cd: 0.37 });
   assert.equal(dragMeanLine(undefined, [[1, 0.36]]), null);
 });
 
