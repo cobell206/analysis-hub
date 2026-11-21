@@ -3,8 +3,9 @@
 import { useEffect, useId, useRef } from 'react';
 import { Icon } from './Icon.jsx';
 
-export function InfoTip({ label, children, icon = 'info' }) {
+export function InfoTip({ label, children, icon = 'info', tone }) {
   const id = useId(), panel = useRef(null), button = useRef(null), timer = useRef(null);
+  const warn = tone === 'warn';
 
   // place the panel under the button (or above it if there's no room), inside the window
   const position = () => {
@@ -37,12 +38,12 @@ export function InfoTip({ label, children, icon = 'info' }) {
   }, []);
 
   return (
-    <span className="info" onMouseEnter={show} onMouseLeave={hide}>
+    <span className={warn ? 'info info--warn' : 'info'} onMouseEnter={show} onMouseLeave={hide}>
       <button
         ref={button}
         type="button"
         className="info__button"
-        aria-label={`About ${label}`}
+        aria-label={warn ? label : `About ${label}`}
         popoverTarget={id}
         onClick={(e) => { e.preventDefault(); show(); }}
         onFocus={show}

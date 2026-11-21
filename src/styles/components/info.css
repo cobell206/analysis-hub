@@ -7,6 +7,7 @@
 }
 .info__button svg { display: block; width: 14px; height: 14px; }
 .info__button:hover, .info__button:focus-visible { color: var(--ink); border-color: var(--ink-2); }
+.info--warn .info__button { border-color: transparent; background: var(--warn); color: var(--on-warn); }
 .info__panel {
   position: fixed; inset: auto; margin: 0;
   width: min(340px, calc(100vw - 32px)); max-height: 60vh; overflow: auto;

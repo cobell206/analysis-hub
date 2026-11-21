@@ -54,12 +54,14 @@ function Geometry({ part, dimensions, uploading }) {
 }
 
 function warningTip(label, warnings) {
-  if (!warnings?.length) return null;
-  return <span className="cfd-settings-warning">
-    <InfoTip icon="alert" label={`${label} warnings`}>
-      {warnings.map((warning) => <span key={warning}>{warning}</span>)}
-    </InfoTip>
-  </span>;
+  const unique = [...new Set(warnings)];
+  if (!unique.length) return null;
+  const count = unique.length;
+  return <InfoTip tone="warn" icon="alert" label={`${count} ${label} ${count === 1 ? 'warning' : 'warnings'}`}>
+    <span className="cfd-settings-warnings">
+      {unique.map((warning) => <span key={warning}>{warning}</span>)}
+    </span>
+  </InfoTip>;
 }
 
 function Mesh({ fidelity, plan, planning }) {
@@ -80,8 +82,8 @@ function Mesh({ fidelity, plan, planning }) {
 }
 
 export function CfdSettings() {
-  const part = usePart((s) => s.uploading ? null : s.part), uploading = usePart((s) => s.uploading), setup = usePart((s) => s.setup);
-  const plan = usePart((s) => s.uploading ? null : s.plan), planning = usePart((s) => s.uploading || s.planning);
+  const part = usePart((s) => s.part), uploading = usePart((s) => s.uploading), setup = usePart((s) => s.setup);
+  const plan = usePart((s) => s.plan), planning = usePart((s) => s.uploading || s.planning);
   let place = plan?.place;
   if (part && !place) {
     try { place = placement(part.bounds, { ...setup, margins: undefined }); } catch { /* a degenerate CAD part has no duct */ }
@@ -102,13 +104,13 @@ export function CfdSettings() {
         {MARGINS.map(([key, label]) => <NumberField key={key} row label={label} unit="mm" step={1}
           value={Math.round(setup.margins?.[key] ?? place?.margins[key])} onCommit={(value) => setSetup({ margins: { [key]: value } })} />)}
       </SettingGroup>
-      <SettingGroup title="Flow">
-        <NumberField row label="Air speed" unit="m/s" value={setup.U} step={0.1} onCommit={(U) => setSetup({ U })} />
-      </SettingGroup>
-      {setup.physics === 'heat' && <SettingGroup title="Heat">
-        <NumberField row label="Power" unit="W" value={setup.W} step={1} onCommit={(W) => setSetup({ W })} />
-      </SettingGroup>}
-      <Mesh fidelity={setup.fidelity} plan={plan} planning={planning} />
     </fieldset>
+    <SettingGroup title="Flow">
+      <NumberField row label="Air speed" unit="m/s" value={setup.U} step={0.1} onCommit={(U) => setSetup({ U })} />
+    </SettingGroup>
+    <Mesh fidelity={setup.fidelity} plan={plan} planning={planning} />
+    {setup.physics === 'heat' && <SettingGroup title="Heat">
+      <NumberField row label="Power" unit="W" value={setup.W} step={1} onCommit={(W) => setSetup({ W })} />
+    </SettingGroup>}
   </>;
 }
