@@ -1,65 +1,26 @@
-/* Low-profile CFD overlays over the model, with the solve records underneath. */
-.cfd-run-status, .cfd-readout, .cfd-legend, .cfd-layer-toggles {
+/* The run's progress in the title row, the CFD view's overlays, and the number, check and convergence tiles. */
+.cfd-probe, .cfd-legend, .cfd-layer-toggles {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   border-radius: var(--radius-md);
 }
 
-.cfd-run-status { justify-self: start; max-inline-size: 100%; padding: var(--space-4) var(--space-5); }
-.cfd-overlay--status > .cfd-run-status:not([role]) { pointer-events: none; }
-.cfd-run-status .status-note > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cfd-run-status__line { display: flex; align-items: flex-start; gap: var(--space-4); }
-.cfd-run-status__ring, .cfd-run-status .icon-spin {
-  display: block; flex: none; width: 16px; height: 16px;
-  margin-block-start: 2px; color: var(--accent);
-}
-.cfd-run-status__ring circle { fill: none; stroke: var(--rule); stroke-width: 1.5; }
-.cfd-run-status__ring circle:last-child { stroke: currentColor; stroke-linecap: round; }
-.cfd-run-status__labels { flex: 1; }
-.cfd-run-status__heading, .cfd-run-status__detail {
-  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); white-space: nowrap;
-}
-.cfd-run-status__stage { font-weight: 600; font-size: var(--fs-ui); }
-.cfd-run-status__detail, .cfd-run-status__count { color: var(--ink-2); font-size: var(--fs-caption); }
-.cfd-run-status__spark { display: block; margin-block-start: var(--space-2); color: var(--t-peak); }
-.cfd-run-status__spark--drag { color: var(--accent); }
-.cfd-run-status__spark path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
-.cfd-run-status__spark circle { fill: currentColor; }
+.cfd-run-ring, .solve-line__status .icon-spin { display: block; flex: none; width: 16px; height: 16px; color: var(--accent); }
+.cfd-run-ring circle { fill: none; stroke: var(--rule); stroke-width: 1.5; }
+.cfd-run-ring circle:last-child { stroke: currentColor; stroke-linecap: round; }
+.cfd-run-stage { color: var(--ink); font-weight: 600; }
 .cfd-result-open { justify-self: start; pointer-events: auto; }
 
-.cfd-readout {
-  position: relative; isolation: isolate;
-  text-shadow: 0 0 2px var(--surface), 0 0 8px var(--surface);
-}
-.cfd-overlay__readout > .cfd-readout { pointer-events: none; }
-.cfd-readout::before {
-  position: absolute; z-index: -1;
-  inset: calc(-1 * var(--space-14)) calc(-1 * var(--space-14)) calc(-1 * var(--cfd-inset)) calc(-1 * var(--cfd-inset));
-  background: radial-gradient(ellipse at 26% 76%, var(--glass-tint-strong), transparent 75%);
-  content: "";
-}
-.cfd-readout__numbers { display: grid; grid-template-columns: repeat(2, auto); gap: var(--space-2) var(--space-4); margin: 0; }
-.cfd-readout__number { display: flex; align-items: baseline; gap: var(--space-2); }
-.cfd-readout__number dt { width: 2.2em; font-size: var(--fs-ui); font-weight: 600; }
-.cfd-readout__number dt sub { font-size: .68em; }
-.cfd-readout__number dd { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; }
-.cfd-readout__value { width: 8ch; text-align: right; white-space: nowrap; font: 600 var(--fs-title)/1.1 var(--display); }
-.cfd-readout__approx { font-size: .82em; }
-.cfd-readout__unit, .cfd-readout__probe { color: var(--ink-2); font-size: var(--fs-small); }
-.cfd-readout__unit { min-inline-size: 2.1em; }
-.cfd-readout__checks {
-  display: flex; align-items: center; inline-size: fit-content; margin-block-start: var(--space-2);
-  color: var(--ink); font-size: var(--fs-small); font-weight: 600; pointer-events: auto;
-}
-.cfd-readout__probe { min-block-size: 1.45em; margin-block-start: var(--space-2); }
-.cfd-readout__choice {
-  position: absolute; inset: auto auto calc(100% + var(--space-3)) 0;
-  border-radius: var(--radius-md); pointer-events: auto; text-shadow: none;
-}
+.cfd-probe { margin: 0; padding: var(--space-2) var(--space-5); color: var(--ink-2); font-size: var(--fs-small); }
+/* (named twice: this file loads before thermal.css, which spreads its key numbers over the tile's height) */
+.key-numbers.cfd-numbers { align-content: start; }
+.cfd-numbers > .tile__head { grid-column: 1 / -1; }
+.cfd-checks .kv { grid-template-columns: minmax(0, 1fr); }
+.cfd-checks .kv dd { display: flex; align-items: center; justify-content: flex-end; white-space: normal; text-align: right; }
 .cfd-result-seg { padding: var(--space-1); border-radius: var(--radius-sm); flex-wrap: nowrap; }
 .cfd-result-seg button { height: 23px; padding-inline: var(--space-3); font-size: var(--fs-caption); }
 
-.cfd-overlay .cfd-overlay__layers > .cfd-legend {
+.cfd-overlay--bottom > .cfd-legend {
   display: grid; grid-template-columns: max-content minmax(0, 260px); gap: var(--space-2) var(--space-6);
   inline-size: max-content; padding: var(--space-2) var(--space-5);
   color: var(--ink-2); font-size: var(--fs-caption); line-height: 1.2;
@@ -92,7 +53,6 @@
 .cfd-legend__end[aria-invalid="true"] { border-color: var(--crit); }
 .cfd-legend__end--max { text-align: end; }
 
-.cfd-overlay__layers:has(> .cfd-layer-toggles) { display: flex; flex-direction: row-reverse; align-items: end; }
 .cfd-layer-toggles { display: grid; flex: none; justify-items: end; gap: var(--space-2); padding: var(--space-2); }
 .cfd-layer-toggles__section { display: flex; flex-wrap: wrap; justify-content: end; gap: var(--space-2); }
 .cfd-layer-toggles__buttons { display: flex; gap: var(--space-2); }
@@ -102,21 +62,5 @@
 }
 
 .cfd-convergence__keys { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-8); }
-.cfd-convergence__charts { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--gap); }
-.cfd-convergence__charts > div { min-inline-size: 0; }
-.cfd-checks {
-  display: flex; flex-wrap: wrap; gap: var(--space-5) var(--space-10);
-  padding: var(--space-5) 0; border-block: 1px solid var(--rule); margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-.cfd-checks dt { color: var(--ink-2); font-size: var(--fs-small); }
-.cfd-checks dd { display: flex; align-items: center; margin: var(--space-1) 0 0; font-weight: 600; font-size: var(--fs-ui); }
-.cfd-checks--drag > div { display: flex; align-items: baseline; gap: var(--space-3); }
-.cfd-checks--drag dd { margin: 0; white-space: nowrap; }
-
-@container workspace (max-width: 1160px) {
-  .cfd-overlay__layers:has(> .cfd-layer-toggles) { flex-direction: column-reverse; }
-}
-@container workspace (max-width: 620px) {
-  .cfd-convergence__charts { grid-template-columns: minmax(0, 1fr); }
-}
+/* the pressure drop's plot sits level with the temperature's, which has its key over it */
+.cfd-convergence__side { justify-content: flex-end; }

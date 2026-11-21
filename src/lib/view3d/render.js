@@ -149,10 +149,11 @@ export function createRendering(scene, camera, world) {
       if (clip.constant !== constant) renderer.shadowMap.needsUpdate = true;
       clip.constant = constant;
     },
-    setTheme(theme) {
+    // The ground is the page's own: a tile's sheet at the centre, the paper behind the tiles at the edge.
+    setTheme(theme, sheet, paper) {
       const dark = theme === 'dark';
-      background.material.uniforms.centre.value.setHex(dark ? 0x17191c : 0xe9e7e3);
-      background.material.uniforms.edge.value.setHex(dark ? 0x0e0f11 : 0xd9d6d1);
+      background.material.uniforms.centre.value.set(sheet);
+      background.material.uniforms.edge.value.set(paper);
       surface.color.setHex(dark ? 0xc5c8cc : 0xb9bcc0);
       surface.envMapIntensity = dark ? 1.05 : 0.84;
     },

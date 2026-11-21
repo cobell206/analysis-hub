@@ -360,9 +360,8 @@ export function createViewport(container, { theme = 'dark' } = {}) {
   controls.addEventListener('end', onOrbitEnd);
 
   function setTheme(next) {
-    root.dataset.theme = next;
-    rendering.setTheme(next);
     const style = win.getComputedStyle(root);
+    rendering.setTheme(next, style.getPropertyValue('--sheet').trim(), style.getPropertyValue('--paper').trim());
     duct.setTheme(next, style.getPropertyValue('--ink').trim(), style.getPropertyValue('--accent').trim());
     invalidate();
   }

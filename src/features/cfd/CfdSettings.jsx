@@ -4,8 +4,8 @@ import { Button } from '../../components/ui/Button.jsx';
 import { KeyValues, StatusNote } from '../../components/ui/display.jsx';
 import { Field, NumberField, SelectField } from '../../components/ui/fields.jsx';
 import { Segmented } from '../../components/ui/Segmented.jsx';
-import { AXES, placement, validSetup } from '../../lib/cfd/placement.js';
-import { cancel, openFile, run, setSetup, usePart } from '../../state/part.js';
+import { AXES, placement } from '../../lib/cfd/placement.js';
+import { openFile, setSetup, usePart } from '../../state/part.js';
 import { SettingGroup } from '../settings/SettingGroup.jsx';
 
 const PHYSICS = [{ value: 'heat', label: 'Heat' }, { value: 'drag', label: 'Drag' }];
@@ -73,14 +73,11 @@ function Mesh({ fidelity, plan, planning }) {
 export function CfdSettings() {
   const part = usePart((s) => s.part), uploading = usePart((s) => s.uploading), setup = usePart((s) => s.setup);
   const plan = usePart((s) => s.plan), planning = usePart((s) => s.planning);
-  const active = usePart((s) => s.job?.status === 'queued' || s.job?.status === 'running');
-  const canCancel = usePart((s) => Boolean(s.job?.id));
   let place = plan?.place;
   if (part && !place) {
     try { place = placement(part.bounds, { ...setup, margins: undefined }); } catch { /* a degenerate CAD part has no duct */ }
   }
   const dimensions = place?.dimensions ?? part?.bounds.hi.map((v, i) => v - part.bounds.lo[i]);
-  const reason = uploading ? 'Loading CAD' : !part ? 'No CAD part' : !part.closed ? 'The part is open' : validSetup(setup);
   return <>
     <SettingGroup title="Physics">
       <Segmented label="Physics" value={setup.physics} options={PHYSICS} onChange={(physics) => setSetup({ physics })} />
@@ -102,9 +99,5 @@ export function CfdSettings() {
       <NumberField row label="Power" unit="W" value={setup.W} step={1} onCommit={(W) => setSetup({ W })} />
     </SettingGroup>}
     <Mesh fidelity={setup.fidelity} plan={plan} planning={planning} />
-    <Button className="cfd-run" variant={active ? undefined : 'primary'} icon={active ? 'close' : 'play'}
-      disabled={active ? !canCancel : Boolean(reason)} title={active ? undefined : reason || undefined} onClick={active ? cancel : run}>
-      {active ? 'Cancel' : 'Run'}
-    </Button>
   </>;
 }

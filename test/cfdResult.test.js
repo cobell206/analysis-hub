@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  bestView, cdText, checkFacts, checkSummary, convergenceRuns, dragBounds, dragMeanLine, editedRange, etaText,
+  bestView, cdText, checkFacts, convergenceRuns, dragBounds, dragMeanLine, editedRange, etaText,
   frontalArea, legendFields, legendTicks, monitorPoints, numberText, rangeEndText, runOrder, settledLabels, settledRefs,
 } from '../src/features/cfd/result/format.js';
 
@@ -56,14 +56,6 @@ test('coverage limits, absent results and failed regional mesh checks read disti
   assert.equal(unsettled['Mesh quality'].value, '2 failed');
   assert.equal(unsettled['Mesh quality'].state, 'crit');
   assert.equal(facts()['Mesh quality'].state, 'good');
-});
-
-test('the readout summary uses the same facts and shows the most severe status', () => {
-  const summary = (input) => checkSummary(Object.values(facts(input)));
-  assert.equal(summary(), null);
-  assert.deepEqual(summary({ heat: 3 }), { state: 'warn', label: '1 warning' });
-  assert.deepEqual(summary({ heat: 6, settled: null, mesh: { unfit: true } }), { state: 'crit', label: '2 checks failed' });
-  assert.deepEqual(summary({ mesh: { unfit: true } }), { state: 'crit', label: '1 check failed' });
 });
 
 test('readout figures keep small values and show missing numbers distinctly', () => {
@@ -175,7 +167,6 @@ test('drag checks use fluid mesh quality, the area error and Cd change, with unm
     ['Blockage', '2.0%', 'good'], ['Drag steadiness', '1.0%', 'good'], ['Mesh sensitivity', '−3.0%', 'good'],
     ['Pressure / friction', '85.0% / 15.0%', undefined],
   ]);
-  assert.equal(checkSummary(rows), null);
   for (const [state, coverage, area, blockage, cdSD, change] of [
     ['warn', 60, 3, 5, 0.0111, 10], ['crit', 59.9, -3.01, 5.01, 0.0112, -10.01],
   ]) {

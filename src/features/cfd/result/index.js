@@ -1,7 +1,7 @@
-// The CFD viewport overlays and the convergence and check sections beneath it.
+// The CFD page's run line, the view's overlays, and the number, check and convergence tiles.
 import '../../../styles/pages/cfd-result.css';
 
-export { RunStatus } from './RunStatus.jsx';
-export { Readout } from './Readout.jsx';
+export { ResultOpen, RunStatus } from './RunStatus.jsx';
+export { KeyNumbers, Probe } from './KeyNumbers.jsx';
 export { LayerToggles, LegendBar } from './Layers.jsx';
 export { Checks, Convergence } from './Diagnostics.jsx';
