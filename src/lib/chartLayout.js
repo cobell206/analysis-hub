@@ -1,5 +1,4 @@
-// Layout for one line chart: plot box, scales, ticks and mark label placement. Empty plots keep the box and use
-// caller-supplied ranges or unlabelled neutral scales.
+// Layout for one line chart: plot box, scales, ticks and mark label placement.
 // A plot: { minSpan, zero, series:[{name, color, pts, dash?, base?}] (dash: drawn dashed, or a dasharray string; base: a baseline to compare
 //   against, dashed and left out of the hover readout; a NaN y is a gap in the line; sfx, dec: this series' own unit and
 //   decimals in the readout, for measures in different units that share one scale), marks:[{x,y,color,label,below?,pill?}], refs:[{y,color,label,end?}] (horizontal lines; end: label at the right),
@@ -21,8 +20,7 @@ const TICK_GAP = 6, TITLE_W = 14, TITLE_GAP = 4, EDGE = 2;
 // a decimal point 0.3 em.
 export const tickWidth = (text, px = 11) => [...text].reduce((w, ch) => w + (ch === '.' ? 3 : 6) * px / 10, 0);
 
-// cfg: { plot, height (natural plot height), fixedX: [x0, x1], fixedY: [y0, y1],
-//   fillH (stretch to this total height, never below natural),
+// cfg: { plot, height (natural plot height), fixedX: [x0, x1], fillH (stretch to this total height, never below natural),
 //   yTitle, yTitleR (leave room for the left and right y axis titles), fontPx (the labels' size, default 11),
 //   gutter (the least left margin: charts stacked on one x axis share the widest's, so their plots line up),
 //   xAxis (false: no x labels or title, for all but the bottom of a stack) }
@@ -30,19 +28,17 @@ export const tickWidth = (text, px = 11) => [...text].reduce((w, ch) => w + (ch 
 export function layoutChart(cfg, W) {
   const pn = cfg.plot ?? {};
   const series = pn.series ?? [];
-  const empty = !series.some((se) => se.pts?.some(([x, y]) => Number.isFinite(x) && Number.isFinite(y)));
+  const empty = !series.some((se) => se.pts?.length);
   const minPh = cfg.height || 140, foot = cfg.xAxis === false ? FOOT_BARE : FOOT;
   const ph = cfg.fillH ? Math.max(minPh, Math.floor(cfg.fillH) - HEAD - foot) : minPh;
   const H = HEAD + ph + foot, minH = HEAD + minPh + foot;
 
-  let [x0, x1] = cfg.fixedX ?? [Infinity, -Infinity];
-  if (!cfg.fixedX && !empty) series.forEach((se) => se.pts?.forEach((p) => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); }));
-  const validX = Number.isFinite(x1 - x0) && x1 - x0 >= 1e-9;
-  if (!validX) { x0 = 0; x1 = 1; }
-  const fixedY = cfg.fixedY;
-  const validY = fixedY && Number.isFinite(fixedY[1] - fixedY[0]) && fixedY[1] > fixedY[0];
-  const options = { pn, series, empty, fixedX: cfg.fixedX, showXTicks: !empty || (validX && !!cfg.fixedX),
-    fixedY: validY ? fixedY : null, fontPx: cfg.fontPx };
+  let x0 = Infinity, x1 = -Infinity;
+  if (cfg.fixedX) [x0, x1] = cfg.fixedX;
+  else if (!empty) series.forEach((se) => se.pts?.forEach((p) => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); }));
+  const invalidX = !isFinite(x0) || x1 - x0 < 1e-9 || (empty && !Number.isFinite(x1 - x0));
+  if (invalidX) { x0 = 0; x1 = 1; }
+  const options = { pn, series, empty, fixedX: cfg.fixedX, showXTicks: !empty || !invalidX, fontPx: cfg.fontPx };
   // the left margin fits the y tick labels, which come from the y range, which may follow the x ticks, which follow
   // the plot width: lay out once with a guess, then again with the margin the y labels need
   // (and the right margin the right axis's labels need)
@@ -82,16 +78,16 @@ function rightScale(pn, ys, vt, Y) {
   };
 }
 
-function place({ pn, series, empty, fixedX, showXTicks, fixedY, fontPx }, W, x0, x1, ph, L, Rm) {
+function place({ pn, series, empty, fixedX, showXTicks, fontPx }, W, x0, x1, ph, L, Rm) {
   const pw = W - L - Rm;
   const xt = showXTicks ? niceTicks(x0, x1, pw > 420 ? 6 : pw > 200 ? 4 : 3) : { ticks: [], step: 1 };
-  if (!fixedX && xt.ticks.length) { x0 = Math.min(x0, xt.ticks[0]); x1 = Math.max(x1, xt.ticks[xt.ticks.length - 1]); }
+  if (!fixedX && showXTicks) { x0 = Math.min(x0, xt.ticks[0]); x1 = Math.max(x1, xt.ticks[xt.ticks.length - 1]); }
 
   const T = HEAD, B = T + ph;
   const X = (v) => L + (v - x0) / (x1 - x0) * pw;
   const marks = empty ? [] : pn.marks || [];
   const ys = [], ysR = [];
-  let [y0, y1] = fixedY ?? [0, 1];
+  let y0 = 0, y1 = 1;
   if (!empty) {
     series.forEach((se) => se.pts?.forEach((p) => { if (p[0] >= x0 - 1e-9 && p[0] <= x1 + 1e-9 && isFinite(p[1])) (se.right && pn.right ? ysR : ys).push(p[1]); }));
     marks.forEach((m) => isFinite(m.y) && ys.push(m.y));
@@ -99,8 +95,6 @@ function place({ pn, series, empty, fixedX, showXTicks, fixedY, fontPx }, W, x0,
     (pn.bands || []).forEach((b) => [b.y0, b.y1].forEach((y) => isFinite(y) && ys.push(y)));
     (pn.limits || []).forEach((l) => isFinite(l.y) && ys.push(l.y));
     if (pn.zero) ys.push(0);
-  }
-  if (!empty && !fixedY) {
     if (ys.length) {
       y0 = Infinity; y1 = -Infinity;
       ys.forEach((y) => { y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
@@ -109,7 +103,7 @@ function place({ pn, series, empty, fixedX, showXTicks, fixedY, fontPx }, W, x0,
     if (y1 - y0 < minSpan) { const m = (y0 + y1) / 2; y0 = m - minSpan / 2; y1 = m + minSpan / 2; }
     const yp = (y1 - y0) * 0.1; y0 -= yp; y1 += yp;
   }
-  const yt = !empty || fixedY ? niceTicks(y0, y1, ph >= 150 ? 4 : 3) : { ticks: [], step: 1 };
+  const yt = empty ? { ticks: [], step: 1 } : niceTicks(y0, y1, ph >= 150 ? 4 : 3);
   const Y = (v) => T + (1 - (v - y0) / (y1 - y0)) * ph;
   let ytr = null;
   if (pn.right) ytr = empty ? { ticks: [], Y: (v) => B - v * ph } : rightScale(pn, ysR, yt.ticks.filter((v) => v >= y0 && v <= y1), Y);
