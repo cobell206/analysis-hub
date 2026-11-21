@@ -1,4 +1,5 @@
 // The one line chart (SVG): a single plot of a few series over a shared x, with reference lines, bands and marks.
+// With no samples the same box holds just the axes and titles.
 // Small multiples are several of these in tiles; pass them the same hoverX / onHoverX to link their crosshairs.
 // Hover (or focus and the arrow keys) reads every series at the crosshair as a chip in the strip above the plot and the
 // x value as a chip on the axis, so nothing covers the data. Optional drag-to-scrub and a playback cursor.
@@ -17,11 +18,12 @@ import { fmt, tickFmt } from '../../lib/format.js';
 import { interp } from '../../lib/interp.js';
 
 const has = (x) => x !== null && x !== undefined;
+const EMPTY_PLOT = Object.freeze({});
 // the y axis title: the plot's own, else its units as the readout shows them ('°' reads as deg)
 const unitWord = (u) => (u || '').trim().replace(/^°$/, 'deg');
-const own = (plot, right) => plot.series.filter((se) => !se.base && !!(se.right && plot.right) === right);
+const own = (plot, right) => (plot.series ?? []).filter((se) => !se.base && !!(se.right && plot.right) === right);
 const unitsOf = (plot, right) => [...new Set(own(plot, right).map((se) => unitWord(se.sfx ?? plot.sfx)))].filter(Boolean).join(', ');
-const yTitleOf = (plot) => plot.yUnit ?? unitsOf(plot, false);
+const yTitleOf = (plot) => plot.yUnit ?? (plot.series?.length ? unitsOf(plot, false) : unitWord(plot.sfx));
 const yTitleROf = (plot) => (plot.right ? plot.right.yUnit ?? unitsOf(plot, true) : '');
 // on a chart with two y axes, an axis title in the color of its one line (else the ink of any title)
 const titleColor = (plot, right) => {
@@ -30,7 +32,8 @@ const titleColor = (plot, right) => {
   return colors.length === 1 ? colors[0] : undefined;
 };
 
-export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, fill, xFmt, onScrub, cursorX, hoverX, onHoverX, gutter, onGutter, xAxis = true }) {
+export function Chart({ plot: source, label, xLabel, xUnit = '', xZero, fixedX, height, fill, xFmt, onScrub, cursorX, hoverX, onHoverX, gutter, onGutter, xAxis = true }) {
+  const plot = source ?? EMPTY_PLOT;
   const wrapRef = useRef(null);
   const svgRef = useRef(null);
   const valRef = useRef(null);
@@ -49,6 +52,8 @@ export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, 
   const yTitle = useMemo(() => yTitleOf(plot), [plot]);
   const yTitleR = useMemo(() => yTitleROf(plot), [plot]);
   const layout = useMemo(() => (W > 0 ? layoutChart({ plot, height, fixedX, fillH, yTitle: !!yTitle, yTitleR: !!yTitleR, fontPx: C.fs.caption, gutter, xAxis }, W) : null), [plot, W, height, fixedX, fillH, yTitle, yTitleR, C.fs.caption, gutter, xAxis]);
+  // A plot that returns after an empty state should start without the old local readout.
+  if (own !== null && (layout?.empty ?? !plot.series?.some((se) => se.pts?.length))) setOwn(null);
   const need = layout?.need;
   useEffect(() => { if (onGutter && need) onGutter(need); }, [onGutter, need]);
 
@@ -78,8 +83,17 @@ export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, 
     setHover(Math.max(layout.x0, Math.min(layout.x1, (has(hx) ? hx : home()) + step)));
   };
 
-  const on = has(hx) && layout && hx >= layout.x0 && hx <= layout.x1;
-  const read = on ? plot.series.filter((se) => !se.base) : [];
+  const interactive = layout && !layout.empty;
+  const inputProps = interactive ? {
+    'aria-keyshortcuts': 'ArrowLeft ArrowRight',
+    tabIndex: 0,
+    onPointerMove: onMove,
+    onPointerDown: onDown,
+    onFocus: (e) => { if (e.currentTarget.matches(':focus-visible')) setHover(home()); },
+    onKeyDown: onKey,
+  } : {};
+  const on = interactive && has(hx) && hx >= layout.x0 && hx <= layout.x1;
+  const read = on ? plot.series.filter((se) => !se.base && se.pts) : [];
   // a unit symbol stays on each number (−2.4°); a unit word is said once after the last (174 125 lb);
   // series in different units on one scale carry their own (se.sfx, se.dec: 18.4 N·m 8.17 hp)
   const sfx = plot.sfx || '', each = sfx.startsWith(' ') ? '' : sfx;
@@ -100,17 +114,12 @@ export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, 
           ref={svgRef}
           role="img"
           aria-label={label}
-          aria-keyshortcuts="ArrowLeft ArrowRight"
-          tabIndex={0}
           viewBox={`0 0 ${layout.W} ${layout.H}`}
           style={{ height: layout.H }}
-          className={onScrub ? 'chart__svg chart__svg--scrub' : 'chart__svg'}
-          onPointerMove={onMove}
-          onPointerDown={onDown}
+          className={interactive && onScrub ? 'chart__svg chart__svg--scrub' : 'chart__svg'}
+          {...inputProps}
           onPointerLeave={() => { setHover(null); drag.current = false; }}
-          onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) setHover(home()); }}
           onBlur={() => setHover(null)}
-          onKeyDown={onKey}
         >
           <Plot layout={layout} C={C} xZero={xZero} xAxis={xAxis} xTitle={xLabel && xUnit ? `${xLabel} (${xUnit})` : xLabel || xUnit} yTitle={yTitle} yTitleR={yTitleR} />
           {on && (
@@ -119,7 +128,7 @@ export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, 
               {read.map((se) => { const v = interp(se.pts, hx); return v !== null && isFinite(v) ? <circle key={se.name} cx={layout.X(hx)} cy={layout.Yof(se)(v)} r="4" fill={se.color} stroke={C.surface} strokeWidth="2" /> : null; })}
             </g>
           )}
-          {has(cursorX) && cursorX >= layout.x0 && cursorX <= layout.x1 && <line x1={layout.X(cursorX)} x2={layout.X(cursorX)} y1={layout.T} y2={layout.B} stroke={C.accent} strokeWidth="2" />}
+          {interactive && has(cursorX) && cursorX >= layout.x0 && cursorX <= layout.x1 && <line x1={layout.X(cursorX)} x2={layout.X(cursorX)} y1={layout.T} y2={layout.B} stroke={C.accent} strokeWidth="2" />}
         </svg>
       )}
       {on && (
@@ -142,7 +151,8 @@ export function Chart({ plot, label, xLabel, xUnit = '', xZero, fixedX, height, 
 
 // Everything that does not follow the pointer or the playback cursor: grid, axes, reference lines, bands, series, marks.
 const Plot = memo(function Plot({ layout, C, xZero, xAxis, xTitle, yTitle, yTitleR }) {
-  const { pn, L, R, T, B, pw, r, X, Y, Yof, y0, y1, yt, ytr, labels, xt, x0, x1, yTitleX, yTitleXR } = layout;
+  const { pn, empty, L, R, T, B, pw, r, X, Y, Yof, y0, y1, yt, ytr, labels, xt, x0, x1, yTitleX, yTitleXR } = layout;
+  const layers = empty ? {} : pn;
   const lastTick = xt.ticks[xt.ticks.length - 1];
   return (
     <g>
@@ -162,35 +172,37 @@ const Plot = memo(function Plot({ layout, C, xZero, xAxis, xTitle, yTitle, yTitl
         const isLast = v === lastTick, anc = isLast && X(v) > L + pw - 30 ? 'end' : 'middle';
         return (
           <g key={`x${v}`}>
-            {Math.abs(v) < 1e-9 && xZero && <line x1={X(v)} x2={X(v)} y1={T} y2={B} stroke={C.axis} strokeWidth="1" />}
+            {!empty && Math.abs(v) < 1e-9 && xZero && <line x1={X(v)} x2={X(v)} y1={T} y2={B} stroke={C.axis} strokeWidth="1" />}
             {xAxis && <text x={anc === 'end' ? Math.min(X(v) + 8, L + pw + r - 2) : X(v)} y={B + 16} textAnchor={anc} className="chart__label">
               {tickFmt(v, xt.step)}
             </text>}
           </g>
         );
       })}
-      {(pn.bands || []).filter((b) => isFinite(b.y0) && isFinite(b.y1)).map((b, i) => (
+      {(layers.bands || []).filter((b) => isFinite(b.y0) && isFinite(b.y1)).map((b, i) => (
         <rect key={`b${i}`} x={L} width={pw} y={Y(Math.max(b.y0, b.y1))} height={Math.abs(Y(b.y0) - Y(b.y1))} fill={b.color} fillOpacity="0.12" />
       ))}
-      {(pn.limits || []).filter((l) => isFinite(l.y)).map((l, i) => <Limit key={`lim${i}`} l={l} layout={layout} C={C} />)}
+      {(layers.limits || []).filter((l) => isFinite(l.y)).map((l, i) => <Limit key={`lim${i}`} l={l} layout={layout} C={C} />)}
+      {empty && <line x1={L} x2={L} y1={T} y2={B} stroke={C.axis} strokeWidth="1" />}
+      {empty && ytr && <line x1={R} x2={R} y1={T} y2={B} stroke={C.axis} strokeWidth="1" />}
       <line x1={L} x2={L + pw} y1={B} y2={B} stroke={C.axis} strokeWidth="1" />
-      {(pn.xRefs || []).filter((rf) => Number.isFinite(rf.x) && rf.x >= x0 && rf.x <= x1).map((rf, i) => (
+      {(layers.xRefs || []).filter((rf) => Number.isFinite(rf.x) && rf.x >= x0 && rf.x <= x1).map((rf, i) => (
         <g key={`xr${i}`}>
           <line x1={X(rf.x)} x2={X(rf.x)} y1={T} y2={B} stroke={rf.color || C['ink-2']} strokeWidth="1.25" strokeDasharray="6 3" />
           {/* its label left of the line, or right of it near the plot's left edge */}
           {rf.label && <text x={X(rf.x) - L < 90 ? X(rf.x) + 6 : X(rf.x) - 6} y={T + 12} textAnchor={X(rf.x) - L < 90 ? 'start' : 'end'} className="chart__label">{rf.label}</text>}
         </g>
       ))}
-      {(pn.refs || []).filter((rf) => isFinite(rf.y)).map((rf, i) => (
+      {(layers.refs || []).filter((rf) => isFinite(rf.y)).map((rf, i) => (
         <g key={`r${i}`}>
           <line x1={L} x2={L + pw} y1={Y(rf.y)} y2={Y(rf.y)} stroke={rf.color} strokeOpacity="0.7" strokeWidth="1.25" strokeDasharray="6 3" />
           {rf.label && <text x={rf.end ? L + pw - 4 : L + 4} y={Y(rf.y) - 4} textAnchor={rf.end ? 'end' : 'start'} className="chart__label">{rf.label}</text>}
         </g>
       ))}
-      {pn.series.map((se) => {
+      {(layers.series || []).map((se) => {
         // a missing value (NaN) is a gap in the line
         let pen = false, n = 0, d = '';
-        se.pts.forEach((p) => {
+        se.pts?.forEach((p) => {
           if (!Number.isFinite(p[1])) { pen = false; return; }
           d += (pen ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Yof(se)(p[1]).toFixed(1);
           pen = true; n++;
@@ -202,7 +214,7 @@ const Plot = memo(function Plot({ layout, C, xZero, xAxis, xTitle, yTitle, yTitl
         const width = se.light ? 1.25 : se.base ? 2.25 : dash ? 1.5 : 2, opacity = se.light ? 0.6 : se.base ? 0.95 : dash ? 0.8 : 1;
         return <path key={se.name} d={d} fill="none" stroke={se.color} strokeWidth={width} strokeDasharray={typeof se.dash === 'string' ? se.dash : dash ? '5 4' : undefined} strokeOpacity={opacity} strokeLinejoin="round" strokeLinecap="round" />;
       })}
-      {(pn.marks || []).filter((m) => isFinite(m.y)).map((m, i) => <circle key={`m${i}`} cx={X(m.x)} cy={Y(m.y)} r="5" fill={m.color} stroke={C.surface} strokeWidth="2.5" />)}
+      {(layers.marks || []).filter((m) => isFinite(m.y)).map((m, i) => <circle key={`m${i}`} cx={X(m.x)} cy={Y(m.y)} r="5" fill={m.color} stroke={C.surface} strokeWidth="2.5" />)}
       {labels.map((lb, i) => {
         if (!lb.pill) return <text key={`l${i}`} x={lb.x} y={lb.y} textAnchor={lb.anchor} className="chart__label">{lb.text}</text>;
         // a pill: the label on the chart's surface, kept inside the plot
