@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   bestView, cdText, checkFacts, convergenceRuns, dragBounds, dragMeanLine, editedRange, etaText,
-  frontalArea, legendFields, legendTicks, monitorPoints, numberText, rangeEndText, runOrder, settledLabels, settledRefs,
+  frontalArea, legendFields, legendTicks, monitorPoints, numberText, rangeEndText, runLine, runOrder, settledLabels, settledRefs,
 } from '../src/features/cfd/result/format.js';
 
 function facts({ heat = -2, R = 2.8, dp = 4.1, coverage = 90, volume = -1, area = 0.7,
@@ -78,7 +78,8 @@ test('a typed scale endpoint preserves its opposite and rejects invalid ranges',
 
 test('the legend follows the visible layers and gives air temperature its own scale', () => {
   assert.deepEqual(legendFields({ surface: true }), ['T']);
-  assert.deepEqual(legendFields({ section: true, sectionField: 'T', streamlines: true, streamColour: 'T' }), ['air']);
+  assert.deepEqual(legendFields({ section: true, sectionField: 'T', streamlines: true, streamColour: 'T' }), ['T', 'air']);
+  assert.deepEqual(legendFields({ streamlines: true, streamColour: 'T' }), ['air']);
   assert.deepEqual(legendFields({ surface: true, section: true, sectionField: 'speed', streamlines: true, streamColour: 'T' }),
     ['T', 'air', 'speed']);
   assert.deepEqual(legendFields({ section: true, sectionField: 'p' }), ['p']);
@@ -98,6 +99,12 @@ test('the legend has three to five interior ticks across the whole scale and pre
   assert.deepEqual(legendTicks(4, 4), []);
   assert.equal(rangeEndText(73.432, 6, 1), '73.4');
   assert.equal(rangeEndText(67.11, 0.01, 1), '67.11');
+});
+
+test('a run is named by its part, physics, air speed and, for heat, its power', () => {
+  assert.equal(runLine({ name: 'ahmed25.stl' }, { physics: 'drag', U: 40, W: 10 }), 'ahmed25.stl, drag, 40 m/s');
+  assert.equal(runLine({ name: 'sink.step' }, { physics: 'heat', U: 3, W: 10 }), 'sink.step, heat, 3 m/s, 10 W');
+  assert.equal(runLine({ name: 'sink.step' }, { U: 3, W: 10 }), 'sink.step, heat, 3 m/s, 10 W');
 });
 
 test('the progress order and sample coordinates follow the job contract', () => {

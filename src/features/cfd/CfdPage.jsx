@@ -10,7 +10,7 @@ import { cancel, initPart, openRun, run, usePart } from '../../state/part.js';
 import { useProjects } from '../../state/projects.js';
 import { DropZone } from './DropZone.jsx';
 import { Checks, Convergence, KeyNumbers, LayerPanel, ResultOpen, RunStatus } from './result/index.js';
-import { cdText, FIDELITIES, finishedRuns, numberText, resultRun } from './result/format.js';
+import { cdText, FIDELITIES, finishedRuns, numberText, resultRun, runLine } from './result/format.js';
 
 const SECTIONS = [['cfd-results', 'Results'], ['cfd-convergence', 'Convergence'], ['cfd-runs', 'Runs']];
 const hasRuns = (s) => !!s.open.cfd && s.cfdRuns.length > 0;
@@ -26,7 +26,7 @@ export function CfdNav() {
 // The line beside the title: the part, the physics and the air speed (and a heat run's power), then the run's progress.
 function SolveLine() {
   const part = usePart((s) => s.part), setup = usePart((s) => s.setup);
-  const what = part && [part.name, setup.physics, `${setup.U} m/s`, ...(setup.physics === 'heat' ? [`${setup.W} W`] : [])].join(', ');
+  const what = part && runLine(part, setup);
   return <div className="solve-line">
     <span className="solve-line__what">{what}</span>
     <span className="solve-line__status" aria-live="polite"><RunStatus /></span>

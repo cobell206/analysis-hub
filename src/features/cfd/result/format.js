@@ -8,6 +8,10 @@ export const FIELD_DECIMALS = { T: 1, air: 1, speed: 2, p: 2, cp: 2 };
 export const runOrder = (fidelity) => ({ draft: ['draft'], standard: ['draft', 'standard'], fine: ['standard', 'fine'] })[fidelity] ?? [];
 export const finishedRuns = (job) => (job?.runs ?? []).filter((run) => run.status === 'done' && run.numbers);
 
+// What a run solves, in a line: the part, the physics and the air speed (and a heat run's power).
+export const runLine = (part, setup) => [part.name, setup.physics ?? 'heat', `${setup.U} m/s`,
+  ...(setup.physics === 'drag' ? [] : [`${setup.W} W`])].join(', ');
+
 // The run a result panel reports: the one in the view, or the finest finished while the set-up is on screen.
 export function resultRun(job, shown, runs = finishedRuns(job)) {
   return (shown?.job === job?.id && runs.find((run) => run.fidelity === shown?.fidelity)) || runs.at(-1);
@@ -42,8 +46,9 @@ export function legendFields({ surface, section, sectionField, streamlines, stre
     if (section && sectionField === 'p') fields.push('p');
     return fields;
   }
+  // (a temperature section cuts through the part too, on the part's scale)
   const fields = [];
-  if (surface) fields.push('T');
+  if (surface || (section && sectionField === 'T')) fields.push('T');
   if ((section && sectionField === 'T') || (streamlines && streamColour === 'T')) fields.push('air');
   if (section && (sectionField === 'speed' || sectionField === 'p')) fields.push(sectionField);
   return fields;
