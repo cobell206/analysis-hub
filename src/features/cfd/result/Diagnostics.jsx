@@ -1,5 +1,6 @@
 // Where each run settled, in tiles under the results, and the run's checks in a tile beside the view.
 import { useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { Chart } from '../../../components/charts/Chart.jsx';
 import { Bento, Section, Tile } from '../../../components/layout/Bento.jsx';
 import { KeyValues, Legend, Ph, Status } from '../../../components/ui/display.jsx';
@@ -9,7 +10,7 @@ import { layoutChart } from '../../../lib/chartLayout.js';
 import { fmt } from '../../../lib/format.js';
 import { usePart } from '../../../state/part.js';
 import { DragConvergence } from './DragConvergence.jsx';
-import { checkFacts, convergenceRuns, FIDELITIES, monitorPoints, settledLabels, settledRefs } from './format.js';
+import { checkFacts, convergenceFrame, FIDELITIES, monitorPoints, settledLabels, settledRefs } from './format.js';
 
 const temperature = [
   { field: 'Tmax', label: 'Hottest', color: 't-peak' },
@@ -41,9 +42,12 @@ function makePlot(fields, runs, palette, sfx, yUnit) {
   return { series, marks, xRefs: settledRefs(runs), sfx, yUnit, minSpan: 0.01 };
 }
 
-const iterationRange = (...plots) => [0, Math.max(1, ...plots.flatMap((plot) => [
-  ...plot.series.map((series) => series.pts.at(-1)[0]), ...plot.xRefs.map(({ x }) => x),
-]))];
+function iterationRange(...plots) {
+  if (!plots.some(({ series }) => series.length)) return undefined;
+  return [0, Math.max(1, ...plots.flatMap((plot) => [
+    ...plot.series.map((series) => series.pts.at(-1)[0]), ...plot.xRefs.map(({ x }) => x),
+  ]))];
+}
 
 function HeatPlot({ plot, fixedX, label, fontPx }) {
   const ref = useRef(null);
@@ -63,7 +67,7 @@ function HeatPlot({ plot, fixedX, label, fontPx }) {
 }
 
 // Heat: the temperature rises on two thirds and the pressure drop on the third beside them, on one iteration axis.
-function ConvergenceCharts({ runs }) {
+function ConvergenceCharts({ runs, state }) {
   const palette = usePalette();
   const thermal = makePlot(temperature, runs, palette, ' K', 'K');
   const flow = makePlot(pressure, runs, palette, ' Pa', 'Δp (Pa)');
@@ -71,7 +75,7 @@ function ConvergenceCharts({ runs }) {
   const legend = temperature.map(({ label, color }) => ({ kind: 'line', label, color: palette[color] }));
   return (
     <>
-      <Tile span={8}>
+      <Tile span={8} state={state}>
         <div className="cfd-convergence__keys">
           <Legend small items={legend} label="Temperature rise" />
           {runs.length > 1 && <Legend small label="Runs" items={runs.map(({ fidelity, dimmed }) => ({
@@ -80,7 +84,7 @@ function ConvergenceCharts({ runs }) {
         </div>
         <HeatPlot plot={thermal} label="Part and outlet temperature rise by iteration" fixedX={fixedX} fontPx={palette.fs.caption} />
       </Tile>
-      <Tile span={4} className="cfd-convergence__side">
+      <Tile span={4} state={state} className="cfd-convergence__side">
         <HeatPlot plot={flow} label="Pressure drop by iteration" fixedX={fixedX} fontPx={palette.fs.caption} />
       </Tile>
     </>
@@ -88,14 +92,12 @@ function ConvergenceCharts({ runs }) {
 }
 
 export function Convergence() {
-  const job = usePart((s) => s.job);
-  const shown = usePart((s) => s.shown);
-  const runs = convergenceRuns(job, shown);
-  if (!runs.length) return null;
+  const [job, shown, setup, savedRun] = usePart(useShallow((s) => [s.job, s.shown, s.setup, s.savedRun]));
+  const { physics, runs, state } = convergenceFrame({ job, shown, setup, savedRun });
   return (
     <Section id="cfd-convergence" title="Convergence">
       <Bento>
-        {job.setup?.physics === 'drag' ? <DragConvergence runs={runs} /> : <ConvergenceCharts runs={runs} />}
+        {physics === 'drag' ? <DragConvergence runs={runs} state={state} /> : <ConvergenceCharts runs={runs} state={state} />}
       </Bento>
     </Section>
   );

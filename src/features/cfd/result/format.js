@@ -1,5 +1,6 @@
 // The CFD figures, field ranges and checks use the same rules in every panel.
-import { fmt } from '../../../lib/format.js';
+import { tickWidth } from '../../../lib/chartLayout.js';
+import { fmt, niceTicks as chartTicks } from '../../../lib/format.js';
 import { niceTicks } from '../../../lib/view3d/colormap.js';
 
 export const FIDELITIES = { draft: 'Draft', standard: 'Standard', fine: 'Fine' };
@@ -7,6 +8,10 @@ export const FIELD_DECIMALS = { T: 1, air: 1, speed: 2, p: 2, cp: 2 };
 
 export const runOrder = (fidelity) => ({ draft: ['draft'], standard: ['draft', 'standard'], fine: ['standard', 'fine'] })[fidelity] ?? [];
 export const finishedRuns = (job) => (job?.runs ?? []).filter((run) => run.status === 'done' && run.numbers);
+export const physicsOf = (setup) => setup?.physics ?? 'heat';
+export const matchesPartAndPhysics = (job, setup) => !!job && (job.part?.id ?? job.setup?.part) === setup.part
+  && physicsOf(job.setup) === setup.physics;
+export const canShowResult = ({ job, setup, savedRun = false }) => !!job && (savedRun || matchesPartAndPhysics(job, setup));
 
 // What a run solves, in a line: the part, the physics and the air speed (and a heat run's power).
 export const runLine = (part, setup) => [part.name, setup.physics ?? 'heat', `${setup.U} m/s`,
@@ -57,6 +62,15 @@ export function convergenceRuns(job, shown) {
   const traces = runs.map((run) => ({ ...run, dimmed: run.fidelity !== selected }));
   if (hasLive) traces.push({ fidelity: live.fidelity, history: live.history, dimmed: false });
   return traces;
+}
+
+export function convergenceFrame({ job, shown, setup, savedRun }) {
+  if (!canShowResult({ job, setup, savedRun })) return { physics: setup.physics, runs: [], state: 'empty' };
+
+  const runs = convergenceRuns(job, shown);
+  const active = job.status === 'queued' || job.status === 'running';
+  const state = runs.length ? undefined : active ? 'loading' : 'empty';
+  return { physics: physicsOf(job.setup), runs, state };
 }
 
 export function legendFields({ surface, section, sectionField, streamlines, streamColour }, drag) {
@@ -136,6 +150,26 @@ export function dragBounds(traces) {
   if (!Number.isFinite(lo)) return [0, 1];
   const span = hi - lo, pad = span ? Math.max(span * 0.08, (1e-6 - span) / 2) : 0.0025;
   return [lo - pad, hi + pad];
+}
+
+export function dragLayout(series, refs, width, fontPx) {
+  const x1 = Math.max(1, ...series.map(({ pts }) => pts.at(-1)[0]), ...refs.map(({ x }) => x));
+  const [lo, hi] = dragBounds(series.flatMap(({ pts, mean }) => mean ? [pts, [[mean.end, mean.cd]]] : [pts]));
+  let yTicks = [];
+  if (series.length) {
+    const { ticks, step } = chartTicks(lo, hi, 3);
+    const digits = Math.max(0, -Math.floor(Math.log10(step)));
+    yTicks = ticks.map((y) => ({ y, text: fmt(y, digits) }));
+  }
+  const L = Math.ceil(26 + Math.max(0, ...yTicks.map(({ text }) => tickWidth(text, fontPx)))), R = width - 12;
+  const span = Math.max(1, R - L);
+  const xt = series.length ? chartTicks(0, x1, span > 420 ? 6 : span > 200 ? 4 : 3) : { ticks: [], step: 1 };
+  const X = (x) => L + span * x / x1;
+  const labels = settledLabels(refs, { L, X }, fontPx);
+  // Keep space for both settled markers when a job compares two meshes.
+  const rowHeight = fontPx + 3, top = 26 + 2 * rowHeight;
+  const bottom = top + 120, Y = (y) => bottom - 120 * (y - lo) / (hi - lo);
+  return { L, R, X, Y, x0: 0, x1, xt, yTicks, labels, rowHeight, top, bottom, height: bottom + 40 };
 }
 
 // The stored history is sampled, but the reported mean uses the run's last solver iterations: 200 unless it says fewer.

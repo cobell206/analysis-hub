@@ -22,7 +22,7 @@ register(new URL(`data:text/javascript,${encodeURIComponent(`
 
 const { Tile } = await import('../src/components/layout/Bento.jsx');
 const { Ph, Stat, KeyValues } = await import('../src/components/ui/display.jsx');
-const { CfdPage } = await import('../src/features/cfd/CfdPage.jsx');
+const { CfdStage } = await import('../src/features/cfd/CfdPage.jsx');
 const { KeyNumbers } = await import('../src/features/cfd/result/KeyNumbers.jsx');
 const { ResultOpen } = await import('../src/features/cfd/result/RunStatus.jsx');
 
@@ -67,7 +67,7 @@ test('the CFD stage shows the CAD error as an alert', (t) => {
   t.after(() => Object.assign(initial, before));
   Object.assign(initial, { partError: 'Unsupported CAD file.', uploading: false });
 
-  const html = renderToStaticMarkup(createElement(CfdPage));
+  const html = renderToStaticMarkup(createElement(CfdStage));
   assert.match(html, /class="cfd-message glass glass--strong" role="alert">Unsupported CAD file\.<\/div>/);
 });
 

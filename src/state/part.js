@@ -5,12 +5,13 @@ import { validSetup } from '../lib/cfd/placement.js';
 import { attachPartJob, cancelPartJob, getPart, getPartJob, getPartView, latestPartJob, planPart, samplePart, startPartJob, uploadPart } from '../lib/cfd/api.js';
 import { fieldRanges } from '../lib/view3d/colormap.js';
 import { parseVolume } from '../lib/view3d/layers/parse.js';
-import { bestView, finishedRuns, resultRun } from '../features/cfd/result/format.js';
+import { bestView, canShowResult, finishedRuns, matchesPartAndPhysics, physicsOf, resultRun } from '../features/cfd/result/format.js';
 import { refreshCfdRuns, useProjects } from './projects.js';
 
-export const DEFAULT_SETUP = { part: 'sample', physics: 'heat', flow: '+x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'draft' };
+export { canShowResult };
+
+export const DEFAULT_SETUP = { part: 'sample', physics: physicsOf(), flow: '+x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'draft' };
 const STORED = 'analysis-cfd-setup';
-const physicsOf = (setup) => setup?.physics ?? DEFAULT_SETUP.physics;
 const withDefaults = (setup) => ({ ...DEFAULT_SETUP, ...setup, physics: physicsOf(setup) });
 // Before the CFD page has opened in this window, the set-up is the one it last held (Projects compares it with a save).
 const lastSetup = () => { const saved = loadJSON(STORED, null); return saved ? withDefaults(saved) : DEFAULT_SETUP; };
@@ -61,9 +62,6 @@ function estimate() {
 
 const views = new Map();
 let following = true, viewRequest;
-const matchesPartAndPhysics = (job, setup) => !!job && (job.part?.id ?? job.setup?.part) === setup.part
-  && physicsOf(job.setup) === setup.physics;
-export const canShowResult = ({ job, setup, savedRun = false }) => !!job && (savedRun || matchesPartAndPhysics(job, setup));
 
 export function resultForTiles(state) {
   const { job, shown, setup, lastResult } = state;

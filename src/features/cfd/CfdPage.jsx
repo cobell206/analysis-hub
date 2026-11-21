@@ -14,11 +14,11 @@ import { Checks, Convergence, KeyNumbers, LayerPanel, ResultOpen, RunStatus } fr
 import { cdText, FIDELITIES, numberText, resultRun, runLine } from './result/format.js';
 
 const SECTIONS = [['cfd-results', 'Results'], ['cfd-convergence', 'Convergence'], ['cfd-runs', 'Runs']];
-const hasRuns = (s) => !!s.open.cfd && s.cfdRuns.length > 0;
+const hasOpenCalculation = (s) => !!s.open.cfd;
 const CfdViewport = lazy(() => import('./CfdViewport.jsx').then(({ CfdViewport }) => ({ default: CfdViewport })));
 
 export function CfdNav() {
-  const showRuns = useProjects(hasRuns);
+  const showRuns = useProjects(hasOpenCalculation);
   return <nav className="navbar__links cfd-nav" aria-label="Sections">
     {SECTIONS.map(([id, label]) => (showRuns || id !== 'cfd-runs') && <a key={id} href={`#${id}`}>{label}</a>)}
   </nav>;
@@ -45,13 +45,13 @@ const submittedAt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', ti
 const RUN_STATUS = { queued: 'Queued', running: 'Running', failed: 'Failed', cancelled: 'Cancelled' };
 
 function RunHistory() {
-  const visible = useProjects(hasRuns), runs = useProjects((s) => s.cfdRuns);
+  const visible = useProjects(hasOpenCalculation), runs = useProjects((s) => s.cfdRuns);
   const job = usePart((s) => s.job);
   if (!visible) return null;
   return (
     <Section id="cfd-runs" title="Runs">
       <Tile flush>
-        <Table className="ranking__table">
+        <Table className="ranking__table" reservedRows={3}>
           <thead><tr><th scope="col">Submitted</th><th scope="col">Physics</th><th scope="col" className="num">Air speed</th>
             <th scope="col">Mesh</th><th scope="col" className="num">Result</th><th scope="col">Status</th></tr></thead>
           <tbody>{runs.map(({ id, submitted, request, result, status }) => {
@@ -75,7 +75,8 @@ function StageMessage({ children, error }) {
   return <div className="cfd-message glass glass--strong" role={error ? 'alert' : 'status'}>{children}</div>;
 }
 
-function CfdStage() {
+// (exported for its markup test)
+export function CfdStage() {
   const error = usePart((s) => s.error);
   const [part, partError, uploading, loadingResult] = usePart(useShallow((s) =>
     [s.part, s.partError, s.uploading, s.viewLoading && !s.view]));
