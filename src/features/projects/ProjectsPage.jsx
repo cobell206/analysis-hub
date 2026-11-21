@@ -15,8 +15,8 @@ import {
 } from '../../state/projects.js';
 
 const NAME_MAX = 48;
-const ROWS = { '--rows': 3 };
-const placeholderRows = Array.from({ length: ROWS['--rows'] }, (_, i) => i);
+const ROW_COUNT = 3, ROWS = { '--rows': ROW_COUNT };
+const placeholderRows = Array.from({ length: ROW_COUNT }, (_, i) => i);
 const when = (iso) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 // A name being changed: the field, then keep it or leave it.
@@ -46,6 +46,8 @@ function NewProject({ disabled }) {
 // One calculation. Opening it replaces what its page holds: if that is work no save has kept, it asks first.
 function Calculation({ c, isOpen, inactive }) {
   const [editing, setMode] = useState(null), mode = inactive ? null : editing, k = c && KINDS[c.kind];
+  // (an edit under way ends when the row goes inactive, so it cannot come back later with a stale draft)
+  if (inactive && editing) setMode(null);
   const open = () => {
     if (unsaved(c.kind)) setMode('replace');
     else if (isOpen && c.kind !== 'cfd') navigate(k.path);
@@ -84,6 +86,7 @@ function Calculation({ c, isOpen, inactive }) {
 // The picked project: its name (renamed and deleted here) over its calculations.
 function Project({ project, open, loading, stale, inactive }) {
   const [editing, setMode] = useState(null), mode = inactive ? null : editing;
+  if (inactive && editing) setMode(null);
   const ids = new Set(Object.values(open).map((o) => o.id)), n = project?.calculations.length ?? 0;
   const state = stale ? 'stale' : loading ? 'loading' : n ? undefined : 'empty';
   const title = mode === 'rename'
@@ -160,6 +163,7 @@ function Deleted({ deleted }) {
 export function ProjectsPage() {
   const state = useProjects();
   // Cached rows are already being refreshed when the user sees them again.
+  // (before the first paint, so rows kept from an earlier visit are already marked as being refreshed when seen)
   useLayoutEffect(() => { loadProjects(); }, []);
   return <ProjectsFrame {...state} />;
 }

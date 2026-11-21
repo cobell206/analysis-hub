@@ -91,7 +91,9 @@ const refreshProjects = async () => {
     await showProject(selected, { orgs, org, projects, previousProjects: null, projectsLoading: false, deleted });
     if (read === projectsRead && removed.status === 'rejected') throw removed.reason;
   } finally {
-    if (read === projectsRead && get().projectsLoading) set({ projectsLoading: false });
+    // A read that failed has nothing to put in place of the previous rows: they go, with the project they belong to,
+    // so one organisation's rows are never left on screen under another's name.
+    if (read === projectsRead && get().projectsLoading) set({ projectsLoading: false, ...(get().projects ? {} : { previousProjects: null, project: null }) });
   }
 };
 export const loadProjects = () => guard(refreshProjects);
