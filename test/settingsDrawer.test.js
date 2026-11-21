@@ -70,6 +70,20 @@ test('a closed drawer stays closed on return, and another calculator can still o
   assert.deepEqual([state().page, state().open], ['thermal', true]);
 });
 
+test('a page entered with the drawer already open counts as visited: closing it there is kept', async (t) => {
+  const window = stubWindow(t, '/', 1440);
+  const { useSettingsDrawer } = await import('../src/state/settingsDrawer.js?entered-open');
+  const state = useSettingsDrawer.getState;
+  state().setOpen(true);
+  navigate('/beam');
+  assert.deepEqual([state().page, state().open], ['beam', true]);
+  state().setOpen(false);
+  navigate('/projects');
+  window.location.pathname = '/beam';
+  window.dispatchEvent(new Event('popstate'));
+  assert.deepEqual([state().page, state().open], ['beam', false]);
+});
+
 test('a first visit at a narrow width uses the page’s automatic opening', async (t) => {
   const window = stubWindow(t, '/projects', 1099);
   const { useSettingsDrawer } = await import('../src/state/settingsDrawer.js?narrow');

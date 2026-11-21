@@ -1,7 +1,7 @@
 /* The CFD page: Run beside Save, the duct view beside the result tiles, and the controls over the view. */
 .cfd-page { --cfd-inset: var(--space-4); font-variant-numeric: tabular-nums; }
-/* Leave room beside the solve summary for both Run and the saved calculation's controls. */
-.cfd-page .title-row { --title-row-side-min: 16rem; --title-row-actions-min: 14.5rem; }
+/* CFD needs room for Run and the save buttons alongside the status. */
+.cfd-page .title-row { --title-row-side-min: 16rem; --title-row-status-side-min: 25.5rem; }
 .btn.cfd-run-button { flex: none; width: 5.25rem; padding-inline: var(--space-3); }
 #cfd-runs tbody tr { cursor: pointer; }
 /* the view is as tall as the window leaves under the title row and the section title, and no taller than it is wide;
