@@ -48,6 +48,7 @@ export function SaveBar({ kind }) {
   return (
     <div className="save-bar">
       <a className="save-bar__project" href="/projects" title={open.project.name} onClick={(e) => go(e, '/projects')}>{open.project.name}</a>
+      <span className="save-bar__separator" aria-hidden="true">›</span>
       <span className="save-bar__name" title={open.name}>{open.name}</span>
       {asking
         ? <>
@@ -58,7 +59,7 @@ export function SaveBar({ kind }) {
             <Button size="sm" variant={dirty ? 'primary' : undefined} icon="check" disabled={!dirty || busy} onClick={save}>{dirty ? 'Save' : 'Saved'}</Button>
             <IconButton size="sm" icon="plus" label="New calculation" onClick={() => (dirty ? setAsking(true) : startNew(kind))} />
           </>}
-      {error && dirty && <span className="save-bar__error" role="alert" title={error}>{error}</span>}
+      {error && dirty && <p className="save-bar__error glass glass--strong" role="alert">{error}</p>}
     </div>
   );
 }
