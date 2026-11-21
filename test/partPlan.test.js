@@ -11,11 +11,21 @@ import { AXES, placement, toDuct, validSetup } from '../src/lib/cfd/placement.js
 const setup = { part: 'test', flow: 'x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'standard' };
 const blockBounds = { lo: [4, -2, 10], hi: [22, 9, 15] };
 
-// Emit only exposed voxel faces. This gives the comb one shared base with no internal or overlapping triangles.
-async function voxelStl(t, name, edges, filled) {
+async function triangleStl(t, name, triangles) {
   const directory = await mkdtemp(join(tmpdir(), 'part-plan-')), file = join(directory, name + '.stl');
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const dims = edges.map((edge) => edge.length - 1), lines = ['solid part'];
+  const lines = ['solid part'];
+  for (const triangle of triangles) {
+    lines.push('facet normal 0 0 0', 'outer loop', ...triangle.map((vertex) => 'vertex ' + vertex.join(' ')),
+      'endloop', 'endfacet');
+  }
+  await writeFile(file, [...lines, 'endsolid part', ''].join('\n'));
+  return file;
+}
+
+// Emit only exposed voxel faces. This gives the comb one shared base with no internal or overlapping triangles.
+function voxelStl(t, name, edges, filled) {
+  const dims = edges.map((edge) => edge.length - 1), triangles = [];
   for (let x = 0; x < dims[0]; x++) for (let y = 0; y < dims[1]; y++) for (let z = 0; z < dims[2]; z++) {
     const voxel = [x, y, z];
     if (!filled(voxel)) continue;
@@ -31,19 +41,50 @@ async function voxelStl(t, name, edges, filled) {
         return corner.map((index, i) => edges[i][index]);
       });
       if (sign < 0) face.reverse();
-      for (const tri of [[0, 1, 2], [0, 2, 3]]) {
-        lines.push('facet normal 0 0 0', 'outer loop', ...tri.map((i) => 'vertex ' + face[i].join(' ')),
-          'endloop', 'endfacet');
-      }
+      const [p, q, r, s] = face;
+      triangles.push([p, q, r], [p, r, s]);
     }
   }
-  await writeFile(file, [...lines, 'endsolid part', ''].join('\n'));
-  return file;
+  return triangleStl(t, name, triangles);
 }
 
 const block = (t) => voxelStl(t, 'block', blockBounds.lo.map((lo, i) => [lo, blockBounds.hi[i]]), () => true);
 const comb = (t, length = 20) => voxelStl(t, 'comb', [[0, length], [0, 1, 4, 5, 8, 9, 12, 13], [0, 2, 12]],
   ([, y, z]) => z === 0 || y % 2 === 0);
+
+function sphere(t) {
+  const latitudes = 24, longitudes = 48, radius = 10, triangles = [];
+  const rings = Array.from({ length: latitudes + 1 }, (_, i) => {
+    const polar = Math.PI * i / latitudes;
+    return Array.from({ length: longitudes }, (_, j) => {
+      if (i === 0 || i === latitudes) return [0, 0, i === 0 ? radius : -radius];
+      const azimuth = 2 * Math.PI * j / longitudes, r = radius * Math.sin(polar);
+      return [r * Math.cos(azimuth), r * Math.sin(azimuth), radius * Math.cos(polar)];
+    });
+  });
+  for (let i = 0; i < latitudes; i++) for (let j = 0; j < longitudes; j++) {
+    const next = (j + 1) % longitudes;
+    const a = rings[i][j], b = rings[i + 1][j], c = rings[i + 1][next], d = rings[i][next];
+    if (i < latitudes - 1) triangles.push([a, b, c]);
+    if (i > 0) triangles.push([a, c, d]);
+  }
+  return triangleStl(t, 'sphere', triangles);
+}
+
+function extrudedStl(t, name, outline) {
+  const bottom = outline.map(([x, y]) => [x, y, -10]), top = outline.map(([x, y]) => [x, y, 10]);
+  const triangles = [];
+  for (let i = 0; i < outline.length; i++) {
+    const next = (i + 1) % outline.length;
+    triangles.push([bottom[i], bottom[next], top[next]], [bottom[i], top[next], top[i]]);
+  }
+  for (let i = 1; i < outline.length - 1; i++) {
+    triangles.push([bottom[0], bottom[i + 1], bottom[i]], [top[0], top[i], top[i + 1]]);
+  }
+  return triangleStl(t, name, triangles);
+}
+
+const circlePoint = (angle) => [10 * Math.cos(angle), 10 * Math.sin(angle)];
 
 test('placement and the case use the same geometry for every signed flow and up axis', async (t) => {
   const file = await block(t), expectedDimensions = { x: 18, y: 11, z: 5 };
@@ -232,6 +273,7 @@ test('drag levels build the whole body and share the force monitor reference are
   assert.equal(physics, 'drag');
   assert.equal(place.sink, 1);
   assert.equal(reference.length, 11);
+  assert.equal(reference.smoothAftPct, 0);
   assert.ok(Math.abs(reference.area - 5 * 17) < 0.1);
   assert.ok(reference.Re > 2000);
   assert.deepEqual(warnings, []);
@@ -253,6 +295,30 @@ test('drag levels build the whole body and share the force monitor reference are
   assert.ok(levels.draft.opts.wake.length < levels.standard.opts.wake.length);
   assert.ok(levels.draft.opts.size / 2 ** levels.draft.opts.wake.level
     > levels.standard.opts.size / 2 ** levels.standard.opts.wake.level);
+});
+
+test('drag finds a smooth path from the front to the rear of a sphere on either signed axis', async (t) => {
+  const file = await sphere(t);
+  for (const flow of ['+x', '-y']) {
+    const { reference } = await partPlan(file, { ...setup, physics: 'drag', mount: 'float', flow });
+    assert.ok(reference.smoothAftPct > 95, flow);
+  }
+});
+
+test('drag finds smooth separation across a cylinder and sharp separation along its axis', async (t) => {
+  const outline = Array.from({ length: 48 }, (_, i) => circlePoint(2 * Math.PI * i / 48));
+  const file = await extrudedStl(t, 'cylinder', outline), options = { ...setup, physics: 'drag', mount: 'float' };
+  const across = await partPlan(file, options);
+  const along = await partPlan(file, { ...options, flow: '-z', up: '+x' });
+  assert.ok(across.reference.smoothAftPct > 95);
+  assert.equal(along.reference.smoothAftPct, 0);
+});
+
+test('drag finds little smooth separation when the nose is rounded and the rear is sharp', async (t) => {
+  const nose = Array.from({ length: 25 }, (_, i) => circlePoint(Math.PI / 2 + Math.PI * i / 24));
+  const file = await extrudedStl(t, 'rounded-nose', [...nose, [15, -10], [15, 10]]);
+  const { reference } = await partPlan(file, { ...setup, physics: 'drag', mount: 'float' });
+  assert.ok(reference.smoothAftPct < 5);
 });
 
 test('low-Re drag uses the laminar schemes and slip below a floating part', async (t) => {

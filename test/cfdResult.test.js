@@ -193,6 +193,30 @@ test('drag checks use fluid mesh quality, the area error and Cd change, with unm
   }
 });
 
+test('drag checks warn about smooth separation after mesh sensitivity within the Reynolds range', () => {
+  const cases = [
+    [{ smoothAftPct: 100, Re: 1e5 }, true],
+    [{ smoothAftPct: 50, Re: 2000 }, true],
+    [{ smoothAftPct: 100, Re: 1500 }, false],
+    [{ smoothAftPct: 100, Re: 1e6 }, false],
+    [{ smoothAftPct: 100, Re: 2e6 }, false],
+    [{ smoothAftPct: 10, Re: 1e5 }, false],
+    [{ Re: 1e5 }, false],
+  ];
+  for (const [reference, warns] of cases) {
+    const job = dragJob();
+    Object.assign(job.plan.reference, reference);
+    const rows = checkFacts(job, job.runs[1]), index = rows.findIndex(({ label }) => label === 'Separation');
+    const description = JSON.stringify(reference);
+    if (warns) {
+      assert.equal(rows[index - 1]?.label, 'Mesh sensitivity', description);
+      assert.deepEqual(rows[index], { label: 'Separation', value: 'Smooth surface', state: 'warn' }, description);
+    } else {
+      assert.equal(index, -1, description);
+    }
+  }
+});
+
 test('drag checks leave unavailable ratios and mesh sensitivity unmarked', () => {
   const job = dragJob(), run = job.runs[0];
   job.runs = [run];
