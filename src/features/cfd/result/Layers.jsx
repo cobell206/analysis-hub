@@ -9,6 +9,7 @@ import { editedRange, FIELD_DECIMALS, legendFields, legendTicks, rangeEndText } 
 const sectionFields = [['T', 'T', 'Air temperature'], ['speed', FIELDS.speed.label, FIELDS.speed.label], ['p', 'p', FIELDS.p.label]].map(([value, label, name]) => ({
   value, label, ariaLabel: name, title: name,
 }));
+const dragSectionFields = ['speed', 'p'].map((value) => ({ value, label: FIELDS[value].label }));
 const sectionAxes = [...'xyz'].map((value) => ({ value, label: value }));
 const layerButtons = [
   ['surface', 'Surface', <Icon name="viewIso" />],
@@ -22,25 +23,28 @@ const layerButtons = [
       <path d="M2 4.2h5c2.1 0 2.9-1.7 5-1.7h2M2 8h12M2 11.8h5c2.1 0 2.9 1.7 5 1.7h2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   )],
-  ['hotspot', 'Hottest point', <Icon name="probe" />],
 ];
+const heatLayerButtons = [...layerButtons, ['hotspot', 'Hottest point', <Icon name="probe" />]];
+const dragView = (s) => s.job?.setup?.physics === 'drag';
 
 export function LayerToggles() {
   const available = usePart((s) => !!s.view?.json);
   const layers = usePart((s) => s.layers);
+  const drag = usePart(dragView);
   if (!available) return null;
   return (
     <div className="cfd-layer-toggles glass glass--strong">
       {layers.section && (
         <div className="cfd-layer-toggles__section">
-          <Segmented className="cfd-result-seg" label="Section field" options={sectionFields} value={layers.sectionField}
+          <Segmented className="cfd-result-seg" label="Section field" options={drag ? dragSectionFields : sectionFields}
+            value={drag && layers.sectionField !== 'p' ? 'speed' : layers.sectionField}
             onChange={(sectionField) => setLayers({ sectionField })} />
           <Segmented className="cfd-result-seg" label="Section axis" options={sectionAxes} value={layers.sectionAxis}
             onChange={(sectionAxis) => setLayers({ sectionAxis })} />
         </div>
       )}
       <div className="cfd-layer-toggles__buttons" role="group" aria-label="Layers">
-        {layerButtons.map(([key, label, icon]) => (
+        {(drag ? layerButtons : heatLayerButtons).map(([key, label, icon]) => (
           <button key={key} type="button" className="btn btn--sm btn--icon" aria-label={label} title={label}
             aria-pressed={!!layers[key]} onClick={() => setLayers({ [key]: !layers[key] })}>
             {icon}
@@ -54,7 +58,7 @@ export function LayerToggles() {
 function RangeEnd({ field, index, range, clamped, onEdit, onReset }) {
   const [draft, setDraft] = useState(null);
   const { label, unit } = FIELDS[field];
-  const editorLabel = `${label} ${index === 0 ? 'minimum' : 'maximum'} (${unit})`;
+  const editorLabel = `${label} ${index === 0 ? 'minimum' : 'maximum'}${unit ? ` (${unit})` : ''}`;
   const next = draft === null ? null : editedRange(range, index, draft);
   return (
     <input className={`cfd-legend__end cfd-legend__end--${index === 0 ? 'min' : 'max'}`}
@@ -82,13 +86,13 @@ function FieldScale({ field, data, range = data }) {
   const edit = (next) => setLayers({ ranges: { [field]: next } });
   return (
     <div className="cfd-legend__scale" role="group" aria-label={label}>
-      <span className="cfd-legend__name">{label} {unit}</span>
+      <span className="cfd-legend__name">{label}{unit && ` ${unit}`}</span>
       <div className="cfd-legend__ramp">
         <div className="cfd-legend__ends">
           <RangeEnd field={field} index={0} range={range} clamped={minClamped} onEdit={edit} onReset={() => edit(null)} />
           <RangeEnd field={field} index={1} range={range} clamped={maxClamped} onEdit={edit} onReset={() => edit(null)} />
         </div>
-        <div className="cfd-legend__bar" style={{ background: css(map) }}>
+        <div className="cfd-legend__bar" style={{ background: css(map, range) }}>
           {minClamped && <span className="cfd-legend__clamp cfd-legend__clamp--min" aria-hidden="true" />}
           {maxClamped && <span className="cfd-legend__clamp cfd-legend__clamp--max" aria-hidden="true" />}
           {legendTicks(lo, hi).map((tick) => (
@@ -105,7 +109,8 @@ function FieldScale({ field, data, range = data }) {
 export function LegendBar() {
   const defaults = usePart((s) => s.view?.ranges);
   const layers = usePart((s) => s.layers);
-  const scales = defaults ? legendFields(layers).filter((field) => defaults[field]?.every(Number.isFinite)) : [];
+  const drag = usePart(dragView);
+  const scales = defaults ? legendFields(layers, drag).filter((field) => defaults[field]?.every(Number.isFinite)) : [];
   if (!scales.length) return null;
   return (
     <div className="cfd-legend glass glass--strong">

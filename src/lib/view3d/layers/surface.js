@@ -1,25 +1,30 @@
-// Draw the solved part with per-vertex temperature and pick the same interpolated values.
+// Draw the solved part by its per-vertex scalar and pick the same interpolated values.
 import {
   BufferAttribute, BufferGeometry, EdgesGeometry, GLSL3, Group, LineBasicMaterial, LineSegments, Mesh, ShaderMaterial,
 } from 'three';
+import { FIELDS } from '../colormap.js';
 import { scalarGLSL, scalarUniforms } from './scalar.js';
 
-export function surfaceLayer(viewJson, surface, { range, map = 'heat' } = {}) {
-  const scalar = scalarUniforms(map, range ?? viewJson.surface.T);
+export function surfaceLayer(viewJson, surface, { range, map } = {}) {
+  const field = viewJson.physics === 'drag' || viewJson.surface?.field === 'cp' ? 'cp' : 'T';
+  const bounds = field === 'cp' ? [-1, 1] : viewJson.surface?.T ?? [0, 1];
+  const { temperature: values } = surface;
+  map ??= FIELDS[field].map;
+  const scalar = scalarUniforms(map, range ?? bounds);
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(surface.positions, 3));
-  geometry.setAttribute('temperature', new BufferAttribute(surface.temperature, 1));
+  geometry.setAttribute('vertexValue', new BufferAttribute(values, 1));
   geometry.setIndex(new BufferAttribute(surface.indices, 1));
   const material = new ShaderMaterial({
-    glslVersion: GLSL3, toneMapped: false, uniforms: scalar.uniforms,
+    glslVersion: GLSL3, toneMapped: false, depthTest: true, depthWrite: true, uniforms: scalar.uniforms,
     polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     vertexShader: `
-      in float temperature;
+      in float vertexValue;
       out float value;
       out vec3 viewPosition;
 
       void main() {
-        value = temperature;
+        value = vertexValue;
         vec4 p = modelViewMatrix * vec4(position, 1.0);
         viewPosition = p.xyz;
         gl_Position = projectionMatrix * p;
@@ -50,14 +55,14 @@ export function surfaceLayer(viewJson, surface, { range, map = 'heat' } = {}) {
     set(options = {}) {
       if (Object.hasOwn(options, 'range')) range = options.range;
       map = options.map ?? map;
-      scalar.set(map, range ?? viewJson.surface.T);
+      scalar.set(map, range ?? bounds);
     },
     probe(raycaster) {
       mesh.updateWorldMatrix(true, false);
       const [hit] = raycaster.intersectObject(mesh, false);
       if (!hit) return null;
-      const { face: { a, b, c }, barycoord: { x, y, z } } = hit, T = surface.temperature;
-      return { value: T[a] * x + T[b] * y + T[c] * z, at: mesh.worldToLocal(hit.point).toArray(), field: 'T' };
+      const { face: { a, b, c }, barycoord: { x, y, z } } = hit;
+      return { value: values[a] * x + values[b] * y + values[c] * z, at: mesh.worldToLocal(hit.point).toArray(), field };
     },
     dispose() {
       geometry.dispose();

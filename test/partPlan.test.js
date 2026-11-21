@@ -99,9 +99,26 @@ test('default margins round up in duct axes and explicit margins keep their prec
   assert.deepEqual(place.margins, { up: 6, down: 11, side: 3.25, top: 6 });
 });
 
+test('drag placement uses the full duct with a fixed floor cut or clearance below', () => {
+  const bounds = { lo: [0, 0, 0], hi: [10.1, 5.2, 6.3] };
+  const options = { ...setup, physics: 'drag', flow: 'y', up: '-x', half: true, sink: 0.25, U: 40, margins: { side: 3.25 } };
+  const floor = placement(bounds, options), float = placement(bounds, { ...options, mount: 'float' });
+  assert.deepEqual(floor.margins, { up: 61, down: 122, side: 3.25, top: 41 });
+  // slow air round a small part (Re under 2,000) gets the long duct
+  assert.deepEqual(placement(bounds, { ...options, U: 0.3 }).margins, { up: 101, down: 152, side: 3.25, top: 101 });
+  assert.equal(floor.sink, 1);
+  assert.equal(float.sink, 0);
+  assert.equal(floor.box.lo[1], -floor.box.hi[1]);
+  assert.equal(floor.box.lo[2], -10.1 / 2 + 1);
+  assert.equal(float.box.lo[2], -float.box.hi[2]);
+  assert.equal(validSetup({ ...options, W: undefined }), null);
+  assert.equal(validSetup({ ...options, W: -1 }), null);
+});
+
 test('area-sampled rays find the comb gaps and walls and no air gap in a block', async (t) => {
   const finPlan = await partPlan(await comb(t), setup);
   const blockPlan = await partPlan(await block(t), setup);
+  assert.equal(finPlan.physics, 'heat');
   assert.equal(finPlan.feature.gap, 3);
   assert.equal(finPlan.feature.thickness, 1);
   assert.equal(blockPlan.feature.gap, null);
@@ -206,5 +223,64 @@ test('the sample starts with the measured meshes and estimates their cells and o
     assert.deepEqual(opts.layers, { n, first: cell * firstCell, ratio: 1.3 });
     assert.ok(Math.abs(cells / measuredCells - 1) < 0.3);
     if (measuredMinutes !== null) assert.ok(Math.abs(minutes / measuredMinutes - 1) < 0.3);
+  }
+});
+
+test('drag levels build the whole body and share the force monitor reference area', async (t) => {
+  const file = await block(t), options = { ...setup, physics: 'drag', flow: '-y', up: '-x', U: 40, W: -1 };
+  const { physics, place, reference, levels, warnings } = await partPlan(file, options);
+  assert.equal(physics, 'drag');
+  assert.equal(place.sink, 1);
+  assert.equal(reference.length, 11);
+  assert.ok(Math.abs(reference.area - 5 * 17) < 0.1);
+  assert.ok(reference.Re > 2000);
+  assert.deepEqual(warnings, []);
+  for (const { opts, tune, surfaceCell } of Object.values(levels)) {
+    const { meta, files } = await generalPartCase(file, opts, tune);
+    assert.equal(meta.solver, 'simpleFoam');
+    assert.equal(meta.scale, 1);
+    assert.equal(meta.heatIn, 0);
+    assert.equal(meta.area, reference.area);
+    assert.deepEqual(meta.box, place.box);
+    assert.equal(opts.walls, 'slip');
+    assert.equal(opts.floor, 'wall');
+    assert.equal(opts.size / 2 ** opts.level, surfaceCell);
+    assert.ok(opts.layers.first >= 0.09 * surfaceCell);
+    assert.match(files['system/snappyHexMeshDict'], /wake \{ type searchableBox/);
+    assert.match(files['constant/turbulenceProperties'], /RASModel kOmegaSST/);
+    assert.match(files['system/controlDict'], /endTime 3000;/);
+  }
+  assert.ok(levels.draft.opts.wake.length < levels.standard.opts.wake.length);
+  assert.ok(levels.draft.opts.size / 2 ** levels.draft.opts.wake.level
+    > levels.standard.opts.size / 2 ** levels.standard.opts.wake.level);
+});
+
+test('low-Re drag uses the laminar schemes and slip below a floating part', async (t) => {
+  const file = await block(t);
+  const { place, reference, levels } = await partPlan(file,
+    { ...setup, physics: 'drag', mount: 'float', U: 0.15, W: undefined });
+  const { opts, tune } = levels.standard, { meta, files } = await generalPartCase(file, opts, tune);
+  assert.ok(reference.Re < 2000);
+  assert.equal(tune.rans, null);
+  assert.equal(meta.sink, 0);
+  assert.equal(opts.floor, 'slip');
+  assert.deepEqual(meta.box, place.box);
+  assert.match(files['system/blockMeshDict'], /floor \{ type symmetry;/);
+  assert.match(files['constant/turbulenceProperties'], /simulationType laminar;/);
+  assert.match(files['system/fvSchemes'], /div\(phi,U\) bounded Gauss linearUpwindV grad\(U\);/);
+  assert.doesNotMatch(files['system/fvSchemes'], /div\(phi,(k|omega)\)/);
+});
+
+test('drag warns about blockage and coarsens meshes that would exceed their budgets', async (t) => {
+  const file = await block(t), options = { ...setup, physics: 'drag', U: 40 };
+  const tight = await partPlan(file, { ...options, margins: { side: 0.1, top: 0.1 } });
+  assert.ok(tight.reference.blockagePct > 5);
+  assert.match(tight.warnings[0], /The part blocks .+% of the duct/);
+  const roomy = await partPlan(file, { ...options, margins: { up: 1000, down: 1000, side: 1000, top: 1000 } });
+  assert.deepEqual(roomy.warnings, []);
+  for (const [name, budget] of [['draft', 300_000], ['standard', 1_500_000], ['fine', 3_000_000]]) {
+    assert.ok(roomy.levels[name].cells <= budget);
+    assert.ok(roomy.levels[name].surfaceCell > tight.levels[name].surfaceCell);
+    assert.match(roomy.levels[name].warnings[0], /Stopped at the .+-cell budget/);
   }
 });

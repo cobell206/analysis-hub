@@ -102,9 +102,12 @@ export function createDuct(world) {
   world.add(object);
 
   const size = new Vector3(), floorUniforms = floor.material.uniforms, flowUniforms = inlet.material.uniforms;
-  let theme = 'dark', mount, mode = 'setup';
-  function styleFloor() {
+  let theme = 'dark', mount, mode = 'setup', focused = false;
+  function styleDuct() {
     const dark = theme === 'dark';
+    const outlineOnly = mode === 'result' && focused;
+    walls.visible = floor.visible = !outlineOnly;
+    outline.material.opacity = outlineOnly ? (dark ? 0.16 : 0.2) : 0.35;
     floorUniforms.opacity.value = mount === 'floor' ? (dark ? 0.15 : 0.12) : 0.06;
     shadow.material.opacity = dark ? 0.46 : 0.36;
     shadow.visible = mode === 'setup';
@@ -123,15 +126,15 @@ export function createDuct(world) {
       shadow.position.copy(floor.position);
       shadow.scale.copy(floor.scale);
       floorUniforms.span.value.set(size.x, size.y);
-      floorUniforms.extent.value = Math.max(1, 1.05 * size.length(), 2.5 * size.y);
-      const step = Math.max(0.01, size.y / 10), decade = 10 ** Math.floor(Math.log10(step));
+      floorUniforms.extent.value = Math.max(1.05 * size.length(), 2.5 * size.y);
+      const step = size.y / 10, decade = 10 ** Math.floor(Math.log10(step));
       const multiple = step / decade;
       floorUniforms.spacing.value = decade * (multiple < 1.5 ? 1 : multiple < 3.5 ? 2 : multiple < 7.5 ? 5 : 10);
       const arrow = Math.min(0.085 * size.y, 0.145 * size.z, 0.49 * upstream);
       inlet.position.set(lo.x, shell.position.y, lo.z);
       flowUniforms.section.value.set(size.y, size.z);
       flowUniforms.size.value = arrow;
-      styleFloor();
+      styleDuct();
     },
     setTheme(next, ink, accent) {
       theme = next;
@@ -140,9 +143,9 @@ export function createDuct(world) {
       outline.material.color.setStyle(ink || (dark ? '#e9edf2' : '#19232c'));
       floorUniforms.tint.value.setHex(dark ? 0x696b6c : 0x827c72);
       flowUniforms.tint.value.setStyle(accent || (dark ? '#a991f9' : '#6741ca'));
-      styleFloor();
+      styleDuct();
     },
-    setMode(next) { mode = next; styleFloor(); },
+    setMode(next, hasFocus = false) { mode = next; focused = hasFocus; styleDuct(); },
     tick(time) { flowUniforms.time.value = time; },
     dispose() {
       object.removeFromParent();

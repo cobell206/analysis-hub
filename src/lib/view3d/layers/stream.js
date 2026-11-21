@@ -1,6 +1,6 @@
 // Batch the flow paths into screen-width ribbons, with pulses phase-locked to the stored travel times.
 import { BufferAttribute, BufferGeometry, DoubleSide, GLSL3, Matrix4, Mesh, ShaderMaterial, Vector2, Vector4 } from 'three';
-import { FIELDS } from '../colormap.js';
+import { FIELDS, speedRange } from '../colormap.js';
 import { reducedMotion, scalarGLSL, scalarUniforms } from './scalar.js';
 
 function ribbonGeometry({ lines, points, offsets, positions, time, speed, temperature }) {
@@ -26,7 +26,7 @@ function ribbonGeometry({ lines, points, offsets, positions, time, speed, temper
         }
         samples[s] = time[j];
         samples[s + 1] = speed[j];
-        samples[s + 2] = temperature[j];
+        samples[s + 2] = temperature?.[j] ?? 0;
         samples[s + 3] = seed;
         progress[v] = length;
       }
@@ -97,6 +97,8 @@ const fragmentShader = `
   uniform bool moving;
   uniform float clock;
   uniform float period;
+  uniform float headLength;
+  uniform float freeStream;
   uniform bool lightTheme;
   in vec3 fields;
   in float across;
@@ -108,7 +110,9 @@ const fragmentShader = `
     float pulse = 0.0;
     if (moving) {
       float phase = fract((fields.x - clock) / period + seed);
-      pulse = smoothstep(0.0, 0.065, phase) * (1.0 - smoothstep(0.065, 0.08, phase));
+      float width = 0.08;
+      if (headLength > 0.0 && fields.y > 0.0) width = min(width, headLength / (fields.y * period));
+      pulse = smoothstep(0.0, 0.8125 * width, phase) * (1.0 - smoothstep(0.8125 * width, width, phase));
     }
     vec3 colour = scalarColour(showTemperature ? fields.z : fields.y);
     if (lightTheme) {
@@ -118,6 +122,10 @@ const fragmentShader = `
     } else colour = mix(colour, vec3(1.0), 0.34 * pulse);
     float fade = smoothstep(0.0, 0.05, min(along, 1.0 - along));
     float alpha = mix(lightTheme ? 0.22 : 0.35, 0.9, pulse) * (1.0 - smoothstep(0.5, 1.0, abs(across))) * fade;
+    if (freeStream > 0.0) {
+      float deviation = abs(fields.y / freeStream - 1.0);
+      alpha *= mix(0.15, 1.0, smoothstep(0.05, 0.30, deviation));
+    }
     fragment = linearToOutputTexel(vec4(colour, alpha));
     fragment.rgb *= fragment.a;
   }
@@ -125,16 +133,27 @@ const fragmentShader = `
 
 const mapFor = (colour) => FIELDS[colour === 'T' ? 'air' : 'speed'].map;
 
-export function streamLayer(viewJson, lines, { colour = 'T', range, animate = true,
+export function streamLayer(viewJson, lines, { colour, range, animate = true,
   theme = 'dark' } = {}) {
-  const geometry = ribbonGeometry(lines), motion = reducedMotion(), period = viewJson.streamlines.time.max;
+  const geometry = ribbonGeometry(lines), motion = reducedMotion();
+  const { physics, U, focus = viewJson.box, streamlines } = viewJson, drag = physics === 'drag';
+  const freeStream = drag && Number.isFinite(U) && U > 0 ? U : 0;
+  const Tin = drag ? undefined : viewJson.Tin;
+  const canColourByTemperature = Number.isFinite(Tin) && Boolean(lines.temperature);
+  const available = (name) => name === 'T' && canColourByTemperature ? 'T' : 'speed';
+  colour ??= available('T');
+  if (available(colour) !== colour) { colour = 'speed'; range = undefined; }
+  // Keep the sample's 2.5 s pulse cycle and roughly 0.5 s frame crossing at the free-stream speed.
+  const flowLength = freeStream && focus ? (focus.hi[0] - focus.lo[0]) * 1e-3 : 0;
+  const playbackRate = flowLength > 0 ? flowLength / freeStream / 0.5 : streamlines.time.max / 2.5;
+  const period = flowLength > 0 ? playbackRate * 2.5 : streamlines.time.max;
+  const headLength = 0.4 * flowLength;
   let sampledAirRange;
   function rangeFor() {
     if (range) return range;
-    if (colour !== 'T') return [0, viewJson.streamlines.speed.max];
+    if (colour !== 'T') return speedRange(viewJson, streamlines.speed.max);
     // The page supplies the voxel-based air range. Standalone paths can use their own temperatures.
     if (!sampledAirRange) {
-      const { Tin } = viewJson;
       let hottest = Tin;
       for (const value of lines.temperature) hottest = Math.max(hottest, value);
       sampledAirRange = [Tin, hottest];
@@ -144,11 +163,13 @@ export function streamLayer(viewJson, lines, { colour = 'T', range, animate = tr
   const scalar = scalarUniforms(mapFor(colour), rangeFor());
   const uniforms = {
     ...scalar.uniforms, viewportSize: { value: new Vector2(1, 1) }, showTemperature: { value: true },
-    moving: { value: false }, clock: { value: 0 }, period: { value: period }, lightTheme: { value: false }, mvp: { value: new Matrix4() },
+    moving: { value: false }, clock: { value: 0 }, period: { value: period }, headLength: { value: headLength },
+    freeStream: { value: freeStream }, lightTheme: { value: false }, mvp: { value: new Matrix4() },
   };
+  // Test against opaque surfaces without letting one ribbon mask another.
   const material = new ShaderMaterial({
     glslVersion: GLSL3, side: DoubleSide, forceSinglePass: true, toneMapped: false, transparent: true,
-    premultipliedAlpha: true, depthWrite: false, uniforms, vertexShader, fragmentShader,
+    premultipliedAlpha: true, depthTest: true, depthWrite: false, uniforms, vertexShader, fragmentShader,
   });
   const object = new Mesh(geometry, material), viewport = new Vector4();
   object.frustumCulled = false;
@@ -160,13 +181,14 @@ export function streamLayer(viewJson, lines, { colour = 'T', range, animate = tr
   };
 
   function moving() {
-    uniforms.moving.value = Boolean(animate && !motion?.matches && period > 0 && geometry.index.count);
+    uniforms.moving.value = Boolean(animate && !motion?.matches && streamlines.time.max > 0 && geometry.index.count);
     return uniforms.moving.value;
   }
 
   function set(options = {}) {
-    const next = options.colour ?? colour;
-    if (Object.hasOwn(options, 'range') || next !== colour) range = options.range;
+    const requested = options.colour ?? colour, next = available(requested);
+    if (requested !== next) range = undefined;
+    else if (Object.hasOwn(options, 'range') || next !== colour) range = options.range;
     colour = next;
     animate = options.animate ?? animate;
     theme = options.theme ?? theme;
@@ -181,7 +203,7 @@ export function streamLayer(viewJson, lines, { colour = 'T', range, animate = tr
     object, set,
     tick(dt) {
       if (!moving()) return false;
-      uniforms.clock.value = (uniforms.clock.value + dt * period / 2.5) % period;
+      uniforms.clock.value = (uniforms.clock.value + dt * playbackRate) % period;
       return true;
     },
     dispose() {

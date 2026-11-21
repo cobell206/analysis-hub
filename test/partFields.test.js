@@ -1,4 +1,4 @@
-// Checks the part view's mesh resampling and little-endian files using synthetic OpenFOAM data without Docker.
+// Checks heat and drag resampling and the little-endian view files using synthetic OpenFOAM cases.
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { readBoundaryMesh } from '../server/cfd/foamMesh.js';
-import { buildSurface, floatToHalf, patchMean, splatVolume, volumeGrid, writePartView } from '../server/cfd/partFields.js';
+import { buildDragStreamlines, buildSurface, floatToHalf, patchMean, splatVolume, volumeGrid, writePartView } from '../server/cfd/partFields.js';
 
 test('float32 to half rounds to even at ties and handles subnormals and overflow', () => {
   const pairs = [
@@ -86,7 +86,7 @@ function writeFile(dir, file, data) {
   fs.writeFileSync(name, data);
 }
 
-function writeMesh(dir, points, patches, faces = []) {
+function writeMesh(dir, points, patches, faces = [], owners = new Int32Array(faces.length)) {
   const offsets = [0], labels = [];
   for (const face of faces) { labels.push(...face); offsets.push(labels.length); }
   const n = points.length / 3;
@@ -95,7 +95,7 @@ function writeMesh(dir, points, patches, faces = []) {
     + patches.map(([name, start, count]) => `${name} { startFace ${start}; nFaces ${count}; }\n`).join('') + ')\n');
   if (faces.length) {
     writeFile(dir, 'faces', Buffer.concat([Buffer.from(header('faceCompactList')), binary(offsets, 4), binary(labels, 4)]));
-    writeFile(dir, 'owner', Buffer.concat([Buffer.from(header('labelList')), binary(new Int32Array(faces.length), 4)]));
+    writeFile(dir, 'owner', Buffer.concat([Buffer.from(header('labelList')), binary(owners, 4)]));
   }
 }
 
@@ -152,6 +152,7 @@ test('a finished synthetic case writes the four view files in contract order and
   assert.deepEqual(stages, ['sampling', 'volume', 'surface', 'streamlines']);
   const read = (name) => fs.readFileSync(path.join(dir, 'view', name));
   assert.deepEqual(JSON.parse(read('view.json')), view);
+  assert.equal(view.physics, 'heat');
   assert.deepEqual(view.box, { lo: [0, 0, 0], hi: [5, 3, 3] });
   assert.deepEqual([view.version, view.Tin, view.U, view.W, view.mount], [1, 25, 3, 5, 'float']);
   assert.deepEqual(view.surface.hottest, { at: [3, 0, 1], T: 70 });
@@ -206,4 +207,100 @@ test('a finished synthetic case writes the four view files in contract order and
   close(maxSpeed, Math.hypot(3, -0.5, 0.25));
   assert.equal(view.streamlines.time.max, maxTime);
   assert.equal(view.streamlines.speed.max, maxSpeed);
+});
+
+function dragMesh(dir) {
+  const axes = [[-8, -1, 1, 8], [-4, -1, 1, 4], [-4, -1, 1, 4]];
+  const points = axes[2].flatMap((z) => axes[1].flatMap((y) => axes[0].flatMap((x) => [x, y, z])));
+  const id = (x, y, z) => x + 3 * (y + 3 * z);
+  const cells = new Map();
+  for (let x = 2; x >= 0; x--) for (let z = 0; z < 3; z++) for (let y = 0; y < 3; y++) {
+    if (id(x, y, z) !== 13) cells.set(id(x, y, z), [x, y, z, cells.size]);
+  }
+  const internal = [], boundary = { inlet: [], outlet: [], side: [], part: [] };
+  for (const [x, y, z, owner] of cells.values()) {
+    for (let a = 0; a < 3; a++) for (const step of [-1, 1]) {
+      const adjacent = [x, y, z];
+      adjacent[a] += step;
+      const outside = adjacent[a] < 0 || adjacent[a] > 2;
+      const other = outside ? undefined : cells.get(id(...adjacent))?.[3];
+      if (other < owner) continue;
+      const face = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => {
+        const point = [x, y, z];
+        if (step > 0) point[a]++;
+        point[(a + 1) % 3] += u; point[(a + 2) % 3] += v;
+        return point[0] + 4 * (point[1] + 4 * point[2]);
+      });
+      if (step < 0) face.reverse();
+      if (other !== undefined) internal.push({ face, owner, other });
+      else {
+        const patch = outside ? a === 0 ? step < 0 ? 'inlet' : 'outlet' : 'side' : 'part';
+        boundary[patch].push({ face, owner, pressure: a ? 8 : 8 + 2 * step });
+      }
+    }
+  }
+  const all = [...internal], patches = Object.entries(boundary).map(([name, faces]) => {
+    const start = all.length;
+    all.push(...faces);
+    return [name, start, faces.length];
+  });
+  writeMesh(dir, points, patches, all.map((f) => f.face), all.map((f) => f.owner));
+  writeFile(dir, 'neighbour', Buffer.concat([Buffer.from(header('labelList')), binary(internal.map((f) => f.other), 4)]));
+  return { cells: [...cells.values()], part: boundary.part };
+}
+
+test('drag uses the mesh cells within focus and exports outlet-relative pressure and outward Cp triangles', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'part-drag-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { cells, part } = dragMesh(path.join(dir, 'constant/polyMesh'));
+  writeFile(dir, '2/p', 'internalField uniform 99;\n');
+  writeFile(dir, '3/U', `internalField nonuniform List<vector> ${cells.length} (${cells.map(([x]) => `(${2 + x} 0 0)`).join(' ')});\n`);
+  writeFile(dir, '3/p', `internalField nonuniform List<scalar> ${cells.length} (${cells.map(([x]) => 9 + x).join(' ')});\n`
+    + `boundaryField { outlet { value uniform 8; } part { value nonuniform List<scalar> 6 (${part.map((f) => f.pressure).join(' ')}); } }\n`);
+  const box = { lo: [-8, -4, -4], hi: [8, 4, 4] }, Tin = 24.5;
+  const view = await writePartView(dir, { solid: false, box, Tin, U: 2, rho: 1.25, dimensions: [2, 2, 2],
+    mount: 'float', size: 0.75, level: 0 });
+  const read = (name) => fs.readFileSync(path.join(dir, 'view', name));
+  assert.deepEqual(JSON.parse(read('view.json')), view);
+  assert.deepEqual([view.physics, view.rho, view.q, view.box], ['drag', 1.25, 2.5, box]);
+  assert.deepEqual(view.focus, { lo: [-2.2, -2.5, -2.5], hi: [5, 2.5, 2.5] });
+  assert.equal('W' in view, false);
+  const { vertices, triangles, field, cp, stagnation } = view.surface;
+  assert.deepEqual([vertices, triangles, field, cp], [8, 12, 'cp', { min: -1, max: 1 }]);
+  assert.equal(stagnation.cp, 1);
+  assert.equal(stagnation.at[0], -1);
+  assert.equal('T' in view.volume, false);
+
+  const surface = read('surface.bin'), volume = read('volume.bin');
+  assert.equal(surface.toString('ascii', 0, 4), 'SRF1');
+  assert.equal(volume.toString('ascii', 0, 4), 'VOL1');
+  const indices = 12 + 12 * vertices, scalars = indices + 12 * triangles;
+  let pDotNx = 0;
+  for (let f = 0; f < triangles; f++) {
+    const ids = [0, 1, 2].map((a) => surface.readUInt32LE(indices + 12 * f + 4 * a));
+    const [[, y, z], [, by, bz], [, cy, cz]] = ids.map((i) => [0, 1, 2].map((a) => surface.readFloatLE(12 + 12 * i + 4 * a)));
+    const nx = ((by - y) * (cz - z) - (bz - z) * (cy - y)) / 2;
+    const mean = ids.reduce((sum, i) => sum + surface.readFloatLE(scalars + 4 * i), 0) / 3;
+    pDotNx += nx * mean * view.q;
+  }
+  close(pDotNx, -20);
+
+  const { dims, origin, spacing } = view.volume, [nx, ny, nz] = dims, n = nx * ny * nz;
+  assert.deepEqual(view.volume.dims, [10, 7, 7]);
+  assert.equal(spacing, 0.75);
+  const U = new Float32Array(3 * n), solid = volume.subarray(16 + 10 * n, 16 + 11 * n);
+  for (let k = 0, i = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let h = 0; h < nx; h++, i++) {
+    const [x, y, z] = [h, j, k].map((v, a) => origin[a] + v * spacing);
+    const body = Math.abs(x) < 1 && Math.abs(y) < 1 && Math.abs(z) < 1;
+    const cell = x < -1 ? 0 : x < 1 ? 1 : 2;
+    assert.equal(solid[i], body ? 255 : 0);
+    assert.equal(half(volume.readUInt16LE(16 + 8 * n + 2 * i)), body ? 0 : 1.25 * (1 + cell));
+    for (let a = 0; a < 3; a++) U[3 * i + a] = half(volume.readUInt16LE(16 + 8 * i + 2 * a));
+    assert.equal(U[3 * i], body ? 0 : 2 + cell);
+    assert.equal(volume.readUInt16LE(22 + 8 * i), 0);
+  }
+  assert.ok(view.streamlines.lines > 0);
+  const rebuilt = buildDragStreamlines({ dims, origin, spacing, U, solid }, view);
+  assert.deepEqual(rebuilt.stats, view.streamlines);
+  assert.deepEqual(rebuilt.data, read('streamlines.bin'));
 });

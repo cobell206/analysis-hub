@@ -49,12 +49,15 @@ function fixture(t, overrides = {}) {
       opts: { ...setup, size: 3 - i, level: 2, near: 3 - i, layers: { n: 5 } }, tune: { endTime: 2000 },
       surfaceCell: (3 - i) / 4, cells: 1000 * (i + 1), minutes: 6 * (i + 1),
     }])) };
+  const dragPlan = { ...plan, physics: 'drag', levels: Object.fromEntries(Object.entries(plan.levels).map(([fidelity, level]) =>
+    [fidelity, { ...level, ...(fidelity === 'draft' ? { iterations: 650 } : {}),
+      opts: { ...level.opts, solid: false, walls: 'slip', floor: 'slip' } }])) };
   const deps = {
     parts: { get: (id) => id === part.id ? part : null, stlPath: () => stlPath },
     plan: async (file, request) => {
       assert.equal(file, stlPath);
       assert.equal(request.part, part.id);
-      return plan;
+      return request.physics === 'drag' ? dragPlan : plan;
     },
     view: async (dir, meta, { onStage }) => {
       assert.equal(meta.Tin, 25);
@@ -73,15 +76,16 @@ function meshOutput(dir, { name, cpus, solver, settle, onIteration },
   assert.equal(cpus, 1);
   assert.equal(fs.readFileSync(path.join(dir, 'input.stl'), 'utf8'), stl);
   const meshOnly = name.endsWith('-mesh'), draft = name.replace(/-mesh$/, '').endsWith('-draft');
+  const solid = solver === 'chtMultiRegionSimpleFoam';
   const allrun = fs.readFileSync(path.join(dir, 'Allrun'), 'utf8');
   assert.equal(allrun.includes(`> log.${solver} 2>&1`), !meshOnly);
   assert.equal(Boolean(settle), !meshOnly);
   assert.equal(Boolean(onIteration), !meshOnly);
   put(dir, 'MESH_SECONDS', '7\n'); put(dir, 'SNAP_TOLERANCE', '2\n');
-  put(dir, 'MESH_REPORT', `layers 5 4.2 500 410 0.002\nregions 2\ngeometry 1 1 ${volume} 1 1 ${area} ${coverage}\n`);
-  put(dir, 'log.checkMesh.fluid', `Mesh stats\n    cells: ${draft ? 1000 : 4000}\nMesh OK.\n`);
-  put(dir, 'log.checkMesh.solid', `Mesh stats\n    cells: 120\n${quality}\n`);
-  put(dir, 'constant/fluid/polyMesh/points', 'mesh'); put(dir, 'DONE', 'done');
+  put(dir, 'MESH_REPORT', `layers 5 4.2 500 410 0.002\nregions ${solid ? 2 : 1}\ngeometry 1 1 ${volume} 1 1 ${area} ${coverage}\n`);
+  put(dir, 'log.checkMesh.fluid', `Mesh stats\n    cells: ${draft ? 1000 : 4000}\n${solid ? 'Mesh OK.' : quality}\n`);
+  if (solid) put(dir, 'log.checkMesh.solid', `Mesh stats\n    cells: 120\n${quality}\n`);
+  put(dir, `constant/${solid ? 'fluid/' : ''}polyMesh/points`, 'mesh'); put(dir, 'DONE', 'done');
   return meshOnly;
 }
 
@@ -100,12 +104,130 @@ function output(dir, options, mesh) {
   onIteration(700);
 }
 
+function dragOutput(dir, { name, solver, onIteration }, iterations) {
+  const draft = name.endsWith('-draft'), forces = [], inlet = [], outlet = [], flow = [];
+  for (let i = 1; i <= iterations; i++) {
+    const force = (i === 1 ? 1e6 : i === 2 ? -1e5 : i <= 210 ? 10 : i <= 410 ? 11 : i % 2 ? 11.2 : 11.4)
+      * (draft ? 1 : 1.25);
+    forces.push(`${i}\t${force} 20 30\t${force * 0.75} 8 9\t${force * 0.25} 12 21`);
+    if (i % 10 === 0) {
+      inlet.push(`${i}\t${i === 10 ? 3 : draft ? 6 : 7}`);
+      outlet.push(`${i}\t2`);
+      flow.push(`${i}\t0.025`);
+    }
+  }
+  put(dir, `log.${solver}`, `Time = ${iterations}\n`);
+  put(dir, 'postProcessing/partForces/0/force.dat', '# Time total pressure viscous\n' + forces.join('\n') + '\n');
+  for (const [key, rows] of Object.entries({ inletP: inlet, outletP: outlet, outletFlow: flow })) {
+    put(dir, `postProcessing/${key}/0/surfaceFieldValue.dat`, '# Time value\n' + rows.join('\n') + '\n');
+  }
+  onIteration(iterations);
+}
+
+test('runs and reloads drag with fluid mesh checks, startup history, force statistics and sensitivity', async (t) => {
+  let forecast, finishDraft, finishStandard, draftHistory;
+  const sampleForecast = new Promise((resolve) => { forecast = resolve; });
+  const pauseDraft = new Promise((resolve) => { finishDraft = resolve; });
+  const pauseStandard = new Promise((resolve) => { finishStandard = resolve; });
+  const reports = [{ volume: 'unknown' }, { quality: 'Failed 1 mesh checks.' }, { coverage: 50, area: -8, volume: -6 }];
+  const metas = [];
+  let checks = 0;
+  const { jobs, root, store, rows, deps } = fixture(t, {
+    async run(dir, options) {
+      const { name, solver, settle } = options;
+      assert.equal(solver, 'simpleFoam');
+      const draft = name.replace(/-mesh$/, '').endsWith('-draft');
+      if (meshOutput(dir, options, draft ? reports[settle ? 2 : checks++] : undefined)) return complete;
+      assert.match(fs.readFileSync(path.join(dir, 'system/controlDict'), 'utf8'), /^endTime 2000;/m);
+      dragOutput(dir, options, 20);
+      assert.deepEqual(settle.read(dir), []);
+      if (draft) {
+        await sampleForecast;
+        dragOutput(dir, options, 610);
+        assert.deepEqual(settle.read(dir).at(-1), [610, 11.4]);
+        await pauseDraft;
+      } else {
+        await pauseStandard;
+        dragOutput(dir, options, 610);
+      }
+      return { ...complete, settled: draft ? 609 : null };
+    },
+    async view(dir, meta, { onStage }) {
+      assert.equal(meta.solid, false);
+      assert.equal(meta.scale, 1);
+      assert.equal(meta.U, 3);
+      assert.ok(meta.area > 49.9 && meta.area < 50.1);
+      metas.push(meta);
+      onStage('sampling');
+      for (const [name, bytes] of Object.entries(viewFiles)) put(dir, `view/${name}`, bytes);
+    },
+  });
+  const request = { ...setup, physics: 'drag' };
+  const j = await jobs.submit(request);
+  try {
+    assert.deepEqual(j.progress.history, { iteration: [], cd: [], dp: [] });
+    const startup = await until(() => jobs.get(j.id), (v) => v.progress?.history.iteration.length === 20);
+    const { history } = startup.progress;
+    assert.equal(startup.progress.of, 650);
+    assert.equal(history.iteration[0], 1);
+    assert.ok(history.cd[0] > 1e8 && history.cd[1] < -1e7);
+    assert.deepEqual(history.dp.slice(0, 9), Array(9).fill(null));
+    assert.ok(history.dp[9] > 0);
+    assert.equal(history.dp[10], history.dp[9]);
+    assert.equal(history.dp[19], history.dp[9] * 4);
+    assert.deepEqual(startup.runs[0].mesh, { fluidCells: 1000, solidCells: null, seconds: 7,
+      layers: { requested: 5, achieved: 4.2, coveragePct: 50 }, volumeErrorPct: -6, areaErrorPct: -8,
+      quality: { fluid: 'ok', solid: null }, snapTolerance: 2, attempts: 3, surfaceCell: 3 * 0.7 * 0.7 / 4, unfit: false,
+      tries: [
+        { surfaceCell: 0.75, cells: 1000, coveragePct: 82, volumeErrorPct: null, areaErrorPct: 2.1, fit: false },
+        { surfaceCell: 3 * 0.7 / 4, cells: 1000, coveragePct: 82, volumeErrorPct: -1.5, areaErrorPct: 2.1, fit: false },
+        { surfaceCell: 3 * 0.7 * 0.7 / 4, cells: 1000, coveragePct: 50, volumeErrorPct: -6, areaErrorPct: -8, fit: true },
+      ] });
+    forecast();
+    const live = await until(() => jobs.get(j.id), (v) => v.progress?.of === 882);
+    draftHistory = live.progress.history;
+    assert.equal(draftHistory.iteration.length, 300);
+    assert.equal(draftHistory.iteration.at(-1), 610);
+    assert.equal(draftHistory.cd[0], history.cd[0]);
+    finishDraft();
+    const standard = await until(() => jobs.get(j.id), (v) => v.progress?.fidelity === 'standard' && v.progress.iteration === 20);
+    assert.equal(standard.progress.of, 500);
+  } finally { forecast(); finishDraft(); finishStandard(); }
+  const done = await until(() => jobs.get(j.id), end);
+  assert.equal(done.status, 'done');
+  assert.equal(done.progress, null);
+  assert.equal(checks, 3);
+  assert.deepEqual(done.runs.map(({ fidelity, status, view }) => [fidelity, status, view]),
+    [['draft', 'done', true], ['standard', 'done', true]]);
+  assert.deepEqual(done.runs[0].history, draftHistory);
+  assert.deepEqual(Object.keys(draftHistory), ['iteration', 'cd', 'dp']);
+  const rounded = (value) => Number(value.toPrecision(12));
+  for (const [i, { numbers, history }] of done.runs.entries()) {
+    const { rho, U, area } = metas[i], ref = 0.5 * rho * U ** 2 * area * 1e-6;
+    const factor = i === 0 ? 1 : 1.25, drag = 11.3 * factor;
+    assert.deepEqual(Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key, value === null ? value : rounded(value)])),
+      { cd: rounded(drag / ref), drag, pressureDrag: rounded(drag * 0.75), viscousDrag: rounded(drag * 0.25),
+        cdSD: rounded(0.1 * factor / ref), area: rounded(area), dp: rounded(rho * (4 + i)),
+        massFlow: rounded(0.025 * rho), iterations: 610, settled: i === 0 ? 609 : null, minutes: 2 });
+    assert.equal(history.cd.at(-1), 11.4 * factor / ref);
+    assert.equal(history.dp.at(-1), numbers.dp);
+  }
+  assert.deepEqual({ ...done.sensitivity, cdPct: rounded(done.sensitivity.cdPct), dpPct: rounded(done.sensitivity.dpPct) },
+    { from: 'draft', to: 'standard', cdPct: 25, dpPct: 25, RPct: null });
+  const saved = rows.get(j.id);
+  assert.deepEqual(saved.request, { setup: request });
+  assert.deepEqual(saved.result, { runs: done.runs, sensitivity: done.sensitivity, plan: done.plan, part: done.part });
+  const reboot = createPartJobs(root, store, deps);
+  assert.deepEqual(await reboot.get(j.id), done);
+  assert.deepEqual(await reboot.latest(), done);
+});
+
 test('runs draft then standard and reports the live mesh, convergence and sensitivity', async (t) => {
   const calls = [];
   let tick, resume, resumeMesh, history;
   const pause = new Promise((resolve) => { resume = resolve; });
   const pauseMesh = new Promise((resolve) => { resumeMesh = resolve; });
-  const { jobs, rows } = fixture(t, { async run(dir, options) {
+  const { jobs, root, store, rows, deps } = fixture(t, { async run(dir, options) {
     calls.push(options.name.split('-').slice(2).join('-'));
     output(dir, options);
     if (calls.length === 1) await pauseMesh;
@@ -146,10 +268,13 @@ test('runs draft then standard and reports the live mesh, convergence and sensit
   const { numbers } = done.runs[0];
   assert.deepEqual({ ...numbers, heatBalancePct: Math.round(numbers.heatBalancePct) }, { dp: 4, Tmax: 20, Tmean: 10,
     Tout: 2, R: 2, heatBalancePct: 1, massFlow: 0.005, iterations: 800, settled: 800, minutes: 2 });
-  assert.deepEqual({ ...done.sensitivity, RPct: Math.round(done.sensitivity.RPct) }, { from: 'draft', to: 'standard', dpPct: 25, RPct: -10 });
+  assert.deepEqual({ ...done.sensitivity, RPct: Math.round(done.sensitivity.RPct) },
+    { from: 'draft', to: 'standard', cdPct: null, dpPct: 25, RPct: -10 });
   assert.equal(rows.get(j.id).kind, 'part');
   assert.deepEqual(rows.get(j.id).request, { setup });
   assert.deepEqual(rows.get(j.id).result.runs.map((r) => r.history), done.runs.map((r) => r.history));
+  delete rows.get(j.id).result.sensitivity.cdPct;
+  assert.deepEqual(await createPartJobs(root, store, deps).get(j.id), done);
 });
 
 test('retries a bad mesh and solves with the first settings that pass', async (t) => {
@@ -252,9 +377,21 @@ test('a failed fine run keeps the standard result and the last 40 lines of diagn
   assert.equal(done.runs[0].view, true);
   assert.equal(done.runs[1].view, false);
   assert.equal(done.runs[1].history.iteration.at(-1), 800);
-  assert.match(done.runs[1].error, /diverged/);
+  assert.equal(done.runs[1].error, 'The solver diverged, so try a finer mesh or check the air speed and heat.');
   assert.match(done.runs[1].log, /Floating point exception$/);
   assert.equal(done.runs[1].log.split('\n').length, 40);
+});
+
+test('reports the lower air speed advice for a diverged drag solve', async (t) => {
+  const { jobs } = fixture(t, { async run(dir, options) {
+    if (meshOutput(dir, options)) return complete;
+    put(dir, `log.${options.solver}`, 'Time = 1\nFloating point exception\n');
+    return { ok: false };
+  } });
+  const j = await jobs.submit({ ...setup, physics: 'drag', fidelity: 'draft' });
+  const failed = await until(() => jobs.get(j.id), end);
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.error, 'The solver diverged, so try a finer mesh or a lower air speed.');
 });
 
 test('maps Docker, meshing, temperature and memory failures to plain messages', async (t) => {

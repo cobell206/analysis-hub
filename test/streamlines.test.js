@@ -134,6 +134,51 @@ test('slow reverse flow behind a block gets extra lines traced both ways in trav
   }
 });
 
+test('drag inlet seeds cover the grown silhouette with higher density at its edge', () => {
+  const radius = ({ y, z }) => Math.hypot(y - 33, z - 30);
+  const mask = (x, y, z) => x >= 12 && x <= 20 && radius({ y, z }) <= 18;
+  const { volume, box } = voxels([34, 67, 61], () => [3, 0, 0], mask);
+  const Tin = 24.5, { lines } = traceStreamlines(volume, { box, physics: 'drag', Tin, U: 3 });
+  const decoded = decodeStreamlines(encodeStreamlines(lines));
+  airPoints(decoded, volume, box);
+  assert.equal(decoded.length, 160);
+  assert.ok(decoded.every((line) => line[0].x === box.lo[0] && line.every((p) => p.T === Tin)));
+  const radii = decoded.map(([p]) => radius(p));
+  assert.ok(radii.every((r) => r < 25));
+  assert.ok(radii.some((r) => r > 20));
+  const core = radii.filter((r) => r < 10).length, edge = radii.filter((r) => r >= 16 && r < 20).length;
+  assert.ok(core > 0 && edge / (20 ** 2 - 16 ** 2) > core / 10 ** 2);
+  const seeds = decoded.map(([p]) => p);
+  assert.ok(seeds.every((p, i) => seeds.slice(i + 1).every((q) => Math.hypot(p.y - q.y, p.z - q.z) > 0.75)));
+});
+
+test('floor drag covers the passage under the body where that passage feeds the wake', () => {
+  const mask = (x, y, z) => x >= 12 && x <= 24 && ((y >= 23 && y <= 47 && z >= 16 && z <= 32)
+    || (y >= 45 && y <= 47 && z < 16));
+  const slow = (x, y, z) => x > 24 && x <= 35 && Math.abs(y - 35) <= 5 && z < 4;
+  const { volume, box } = voxels([60, 71, 54], (x, y, z) => [slow(x, y, z) ? 0.6 : 3, 0, 0], mask);
+  const run = (mount) => traceStreamlines(volume, { box, physics: 'drag', Tin: 25, U: 3, mount }).lines;
+  const under = ([p]) => p.x === box.lo[0] && Math.abs(p.y - 35) < 4 && p.z < 1;
+  assert.ok(run('floor').some(under));
+  assert.ok(!run('float').some(under));
+});
+
+test('drag adds bidirectional wake paths from slow voxels within one body height of the rear', () => {
+  const shadow = (y, z) => Math.abs(y - 33) <= 9 && Math.abs(z - 27) <= 9;
+  const mask = (x, y, z) => x >= 12 && x <= 24 && shadow(y, z);
+  const reverse = (x, y, z) => shadow(y, z) && ((x >= 27 && x <= 34) || x > 46);
+  const { volume, box } = voxels([60, 67, 55], (x, y, z) => [reverse(x, y, z) ? -0.85 : 2, 0, 0], mask);
+  // The reversed speed is below 30% of the prescribed speed and above 30% of the sampled inlet speed.
+  const { lines } = traceStreamlines(volume, { box, physics: 'drag', Tin: 25, U: 4 });
+  airPoints(lines, volume, box);
+  const wake = lines.filter(([p]) => p.x > box.lo[0]);
+  assert.equal(wake.length, 26);
+  for (const line of wake) {
+    assert.ok(line[0].x > 34 && line[0].x < 35 && line.at(-1).x < 27);
+    assert.ok(line.every((p, i) => !i || p.x < line[i - 1].x));
+  }
+});
+
 test('circulating lines in the closed box keep turning until they use their point budget', () => {
   const { volume, box } = voxels([9, 33, 33], (x, y, z) => [0, -(z - 16) / 8, (y - 16) / 8]);
   const maxPoints = 220, { lines } = traceStreamlines(volume, { box, count: 60, maxPoints });

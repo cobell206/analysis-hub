@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  bestView, checkFacts, checkSummary, convergenceRuns, editedRange, etaText, legendFields, legendTicks,
-  monitorPoints, numberText, rangeEndText, runOrder,
+  bestView, cdText, checkFacts, checkSummary, convergenceRuns, dragBounds, dragMeanLine, editedRange, etaText,
+  frontalArea, legendFields, legendTicks, monitorPoints, numberText, rangeEndText, runOrder, settledLabels, settledRefs,
 } from '../src/features/cfd/result/format.js';
 
 function facts({ heat = -2, R = 2.8, dp = 4.1, coverage = 90, volume = -1, area = 0.7,
@@ -136,4 +136,121 @@ test('convergence uses persisted and live samples and dims the unselected finish
     [{ ...draft, dimmed: true }, { ...live, dimmed: false }]);
   assert.deepEqual(convergenceRuns({ id: 'job', status: 'done', runs: [draft, standard], progress: live }, null),
     [{ ...draft, dimmed: true }, { ...standard, dimmed: false }]);
+});
+
+function dragJob() {
+  const numbers = { cd: 0.37, cdSD: 0.0037, drag: 80, pressureDrag: 68, viscousDrag: 12,
+    area: 112_345, dp: 6.2, massFlow: 12, iterations: 440, settled: 438, minutes: 7 };
+  const mesh = { fluidCells: 715_000, solidCells: null, seconds: 45, layers: { requested: 6, achieved: 6, coveragePct: 92 },
+    volumeErrorPct: 5.2, areaErrorPct: -1, quality: { fluid: 'ok', solid: null }, snapTolerance: 2 };
+  const iteration = [1, 5, 10, 30, 200, 300, 400, 440];
+  const dp = [null, null, 9.4, 6.4, 6.2, 6.2, 6.1, 6.2];
+  const draft = { fidelity: 'draft', status: 'done', mesh: { ...mesh, fluidCells: 400_000 },
+    numbers: { ...numbers, cd: 0.36 }, history: { iteration, cd: [500, -8, 2, 0.42, 0.360, 0.362, 0.361, 0.360], dp }, view: true };
+  const standard = { fidelity: 'standard', status: 'done', mesh, numbers,
+    history: { iteration, cd: [900, -4, 3, 0.45, 0.370, 0.373, 0.371, 0.372], dp }, view: true };
+  return { id: 'drag', status: 'done', setup: { physics: 'drag', fidelity: 'standard' },
+    plan: { physics: 'drag', reference: { area: numbers.area, length: 1090, Re: 3e6, blockagePct: 2 } },
+    progress: null, runs: [draft, standard], sensitivity: { from: 'draft', to: 'standard', cdPct: -3, dpPct: 12, RPct: null } };
+}
+
+test('drag figures use three significant digits and switch frontal area units at 0.1 m²', () => {
+  const { numbers } = dragJob().runs[1];
+  assert.equal(cdText(numbers.cd), '0.370');
+  assert.equal(cdText(1.2345), '1.23');
+  assert.equal(cdText(0.000012345), '1.23e−5');
+  assert.equal(cdText(null), '–');
+  assert.deepEqual(frontalArea(numbers.area), ['0.112', 'm²']);
+  assert.deepEqual(frontalArea(100_000), ['0.100', 'm²']);
+  assert.deepEqual(frontalArea(99_990), ['1000', 'cm²']);
+  assert.deepEqual(frontalArea(1134), ['11.3', 'cm²']);
+  assert.deepEqual(frontalArea(null), ['–', '']);
+});
+
+test('drag checks use fluid mesh quality, the area error and Cd change, with unmarked force shares', () => {
+  const job = dragJob();
+  const rows = checkFacts(job, job.runs[1]);
+  assert.deepEqual(rows.map(({ label, value, state }) => [label, value, state]), [
+    ['Wall layers', '92.0%', 'good'], ['Surface area error', '−1.0%', 'good'], ['Mesh quality', '0 failed', 'good'],
+    ['Blockage', '2.0%', 'good'], ['Drag steadiness', '1.0%', 'good'], ['Mesh sensitivity', '−3.0%', 'good'],
+    ['Pressure / friction', '85.0% / 15.0%', undefined],
+  ]);
+  assert.equal(checkSummary(rows), null);
+  for (const [state, coverage, area, blockage, cdSD, change] of [
+    ['warn', 60, 3, 5, 0.0111, 10], ['crit', 59.9, -3.01, 5.01, 0.0112, -10.01],
+  ]) {
+    const run = job.runs[1];
+    Object.assign(run.mesh, { areaErrorPct: area, layers: { coveragePct: coverage }, quality: { fluid: 'Failed 2 mesh checks', solid: null } });
+    run.numbers.cdSD = cdSD;
+    job.plan.reference.blockagePct = blockage;
+    job.sensitivity.cdPct = change;
+    const selected = checkFacts(job, run);
+    assert.equal(selected.find(({ label }) => label === 'Mesh quality').value, '2 failed');
+    assert.equal(selected.find(({ label }) => label === 'Mesh quality').state, 'crit');
+    for (const name of ['Wall layers', 'Surface area error', 'Blockage', 'Drag steadiness', 'Mesh sensitivity']) {
+      assert.equal(selected.find(({ label }) => label === name).state, state, name);
+    }
+  }
+});
+
+test('drag checks leave unavailable ratios and mesh sensitivity unmarked', () => {
+  const job = dragJob(), run = job.runs[0];
+  job.runs = [run];
+  job.sensitivity = null;
+  Object.assign(run.numbers, { drag: 0, cd: 0 });
+  const selected = checkFacts(job, run);
+  assert.deepEqual(selected.slice(-3).map(({ value, state }) => [value, state]), [
+    ['–', undefined], ['–', undefined], ['– / –', undefined],
+  ]);
+});
+
+test('drag legends show Cp, pressure and a shared speed scale for both section and streamlines', () => {
+  assert.deepEqual(legendFields({ surface: true }, true), ['cp']);
+  assert.deepEqual(legendFields({ streamlines: true }, true), ['speed']);
+  assert.deepEqual(legendFields({ section: true, sectionField: 'speed', streamlines: true }, true), ['speed']);
+  assert.deepEqual(legendFields({ surface: true, section: true, sectionField: 'p', streamlines: true }, true), ['cp', 'speed', 'p']);
+  assert.deepEqual(editedRange([-1, 1], 0, '−1.2'), [-1.2, 1]);
+});
+
+test('drag convergence pads the full latter-half range of each shown run', () => {
+  const job = dragJob(), [draft, standard] = job.runs;
+  job.status = 'running';
+  job.runs = [draft];
+  job.progress = { fidelity: 'standard', stage: 'solving', iteration: 440, of: 3000, etaSeconds: 120, history: standard.history };
+  const traces = convergenceRuns(job, null).map(({ history }) => monitorPoints(history, 'cd'));
+  assert.equal(traces.length, 2);
+  assert.deepEqual(traces[1][0], [1, 900]);
+  assert.deepEqual(monitorPoints(job.progress.history, 'Tmax'), []);
+  const [lo, hi] = dragBounds(traces);
+  const pad = 0.08 * (0.373 - 0.360);
+  assert.ok(Math.abs(lo - (0.360 - pad)) < 1e-12);
+  assert.ok(Math.abs(hi - (0.373 + pad)) < 1e-12);
+
+  const flat = Array.from({ length: 100 }, (_, i) => [i + 1, 0.351]);
+  const oscillating = flat.map(([i]) => [i, i === 1 ? 900 : i === 70 ? 0.350 : i === 73 ? 0.372 : 0.360]);
+  assert.deepEqual(dragBounds([flat, oscillating]), [0.350 - 0.08 * 0.022, 0.372 + 0.08 * 0.022]);
+  assert.ok(dragBounds([flat]).every((value) => Math.abs(value - 0.351) < 0.003));
+});
+
+test('the reported drag mean uses iteration numbers rather than the count of displayed samples', () => {
+  const { history, numbers } = dragJob().runs[1];
+  assert.deepEqual(dragMeanLine(numbers, monitorPoints(history, 'cd')), { start: 241, end: 440, cd: 0.37 });
+  assert.deepEqual(dragMeanLine({ cd: 0.36, iterations: 70 }, [[2, 0.4], [70, 0.35]]), { start: 2, end: 70, cd: 0.36 });
+  assert.deepEqual(dragMeanLine({ cd: 0.37, iterations: 410 }, []), { start: 211, end: 410, cd: 0.37 });
+  assert.equal(dragMeanLine(undefined, [[1, 0.36]]), null);
+});
+
+test('settled markers share coincident labels and stack overlapping labels at each plot width', () => {
+  const { runs } = dragJob();
+  assert.deepEqual(settledRefs(runs), [{ x: 438, label: 'Settled 438' }]);
+  runs[0].numbers.settled = 409;
+  runs[1].numbers.settled = 408;
+  const refs = settledRefs(runs);
+  assert.deepEqual(refs, [{ x: 409, label: 'Draft settled 409' }, { x: 408, label: 'Standard settled 408' }]);
+  const rows = (refs, scale) => settledLabels(refs, { L: 40, X: (x) => 40 + x * scale }, 11).map(({ row }) => row);
+  assert.deepEqual(rows(refs, 0.5), [0, 1]);
+  assert.deepEqual(rows(refs, 3), [0, 1]);
+  const separated = [refs[0], { ...refs[1], x: 320 }];
+  assert.deepEqual(rows(separated, 0.5), [0, 1]);
+  assert.deepEqual(rows(separated, 3), [0, 0]);
 });

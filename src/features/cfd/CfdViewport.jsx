@@ -9,7 +9,9 @@ import { hotspotLayer, parseStreamlines, parseSurface, sectionLayer, streamLayer
 import { setLayers, setProbe, setSetup, usePart } from '../../state/part.js';
 
 const theme = () => getComputedStyle(document.documentElement).colorScheme === 'dark' ? 'dark' : 'light';
-const geometryChanged = (a, b) => a.flow !== b?.flow || a.up !== b?.up || a.mount !== b?.mount || a.margins !== b?.margins;
+const geometryChanged = (a, b) => !b || a.physics !== b.physics || a.flow !== b.flow || a.up !== b.up
+  || a.mount !== b.mount || a.margins !== b.margins;
+const sameFocus = (a, b) => a === b || (a && b && ['lo', 'hi'].every((edge) => a[edge].every((v, i) => v === b[edge][i])));
 
 function preview(part, setup) {
   if (!part) return null;
@@ -32,19 +34,19 @@ function observeInsets(viewport, stage) {
 function connectViewport(viewport, currentTheme, onError) {
   const store = usePart.getState, canvas = viewport.renderer.domElement;
   const drawn = {};
-  let partRequest, meshError, resultError, drag, hovering = false;
+  let partRequest, meshError, resultError, sectionDrag, hovering = false;
   const report = () => onError(resultError || meshError || null);
 
   const offMargins = viewport.on('margins', (margins) => setSetup({ margins }));
   const offHover = viewport.on('hover', (ray) => {
-    setProbe(hovering && ray && !drag ? drawn.surface?.probe(ray) ?? drawn.section?.probe(ray) ?? null : null);
+    setProbe(hovering && ray && !sectionDrag ? drawn.surface?.probe(ray) ?? drawn.section?.probe(ray) ?? null : null);
   });
   const clearProbe = () => setProbe(null);
 
   function down(event) {
     const pointer = drawn.section?.pointer;
-    if (event.button !== 0 || drag || !pointer?.down(viewport.raycaster(event))) return;
-    drag = { pointer, id: event.pointerId, orbit: viewport.controls.enabled };
+    if (event.button !== 0 || sectionDrag || !pointer?.down(viewport.raycaster(event))) return;
+    sectionDrag = { pointer, id: event.pointerId, orbit: viewport.controls.enabled };
     viewport.controls.enabled = false;
     canvas.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -54,16 +56,16 @@ function connectViewport(viewport, currentTheme, onError) {
 
   function move(event) {
     hovering = true;
-    if (event.pointerId !== drag?.id) return;
-    drag.pointer.move(viewport.raycaster(event));
+    if (event.pointerId !== sectionDrag?.id) return;
+    sectionDrag.pointer.move(viewport.raycaster(event));
     event.stopImmediatePropagation();
     viewport.invalidate();
   }
 
   function end(event) {
-    if (!drag || (event && event.pointerId !== drag.id)) return;
-    const { pointer, id, orbit } = drag;
-    drag = null;
+    if (!sectionDrag || (event && event.pointerId !== sectionDrag.id)) return;
+    const { pointer, id, orbit } = sectionDrag;
+    sectionDrag = null;
     pointer.up();
     viewport.controls.enabled = orbit;
     if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
@@ -93,10 +95,12 @@ function connectViewport(viewport, currentTheme, onError) {
   }
 
   const sectionMoved = (at) => setLayers({ sectionAt: at });
-  function draw(view, layers) {
+  function draw(view, layers, physics) {
     const { json } = view;
+    const drag = physics === 'drag';
     const range = (field) => layers.ranges[field] ?? view.ranges[field];
-    const surface = { range: range('T'), map: FIELDS.T.map, theme: currentTheme };
+    const field = drag ? 'cp' : 'T';
+    const surface = { range: range(field), map: FIELDS[field].map, theme: currentTheme };
     const section = { axis: layers.sectionAxis, at: layers.sectionAt, field: layers.sectionField,
       range: range(layers.sectionField === 'T' ? 'air' : layers.sectionField), solidRange: range('T'),
       cells: layers.cells, onMove: sectionMoved, theme: currentTheme };
@@ -106,20 +110,21 @@ function connectViewport(viewport, currentTheme, onError) {
     layer('surface', layers.surface, () => surfaceLayer(json, parseSurface(view.surface), surface), surface);
     layer('section', layers.section, () => sectionLayer(json, view.volume, section), section);
     layer('streamlines', layers.streamlines, () => streamLayer(json, parseStreamlines(view.streamlines), stream), stream);
-    layer('hotspot', layers.hotspot, () => hotspotLayer(json, hotspot), hotspot);
+    layer('hotspot', !drag && layers.hotspot, () => hotspotLayer(json, hotspot), hotspot);
     viewport.invalidate();
   }
 
-  function redraw({ view, layers }) {
+  function redraw({ view, layers, setup }) {
     resultError = null;
     if (!view) return;
-    try { draw(view, layers); } catch { resultError = 'Result layers unavailable.'; }
+    try { draw(view, layers, setup.physics); } catch { resultError = 'Result layers unavailable.'; }
   }
 
   function sync(state, previous) {
-    const { part, setup, view, job, layers } = state;
+    const { part, setup, view, job, layers, plan } = state;
     const newPart = part?.id !== previous?.part?.id;
     const newView = view !== previous?.view;
+    const focus = view?.json.focus, focusChanged = newView && !sameFocus(focus, previous?.view?.json.focus);
     if (newPart) {
       partRequest?.abort();
       viewport.setPart(null);
@@ -138,19 +143,20 @@ function connectViewport(viewport, currentTheme, onError) {
         });
       }
     }
-    if (newView || (!view && (newPart || geometryChanged(setup, previous?.setup)))) {
+    if (focusChanged) viewport.setFocus(focus ?? null);
+    if (newView || (!view && (newPart || geometryChanged(setup, previous?.setup) || plan?.place !== previous?.plan?.place))) {
       if (view) {
         const place = job.plan?.place ?? placement(job.part.bounds, job.setup);
         viewport.setPlacement({ ...place, box: view.json.box }, { mount: view.json.mount, editable: false });
       } else {
-        viewport.setPlacement(preview(part, setup), { mount: setup.mount, editable: true });
+        viewport.setPlacement(plan?.place ?? preview(part, setup), { mount: setup.mount, editable: true });
       }
       viewport.setMode(view ? 'result' : 'setup');
     }
     if (newView) for (const key of Object.keys(drawn)) remove(key);
     const layerChange = view && layers !== previous?.layers;
     if (newView || layerChange) redraw(state);
-    if (newView && view && !previous?.view) viewport.fit();
+    if (newView && view && (!previous?.view || focusChanged)) viewport.fit(focus);
     if (newPart || newView || layerChange) report();
   }
 

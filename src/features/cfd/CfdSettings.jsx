@@ -1,4 +1,4 @@
-// The CFD set-up in the Settings drawer: CAD, duct orientation and dimensions, flow, heat and mesh.
+// The CFD set-up in the Settings drawer: physics, CAD, duct orientation and dimensions, flow and mesh.
 import { useId, useRef } from 'react';
 import { Button } from '../../components/ui/Button.jsx';
 import { KeyValues, StatusNote } from '../../components/ui/display.jsx';
@@ -8,7 +8,8 @@ import { AXES, placement, validSetup } from '../../lib/cfd/placement.js';
 import { cancel, openFile, run, setSetup, usePart } from '../../state/part.js';
 import { SettingGroup } from '../settings/SettingGroup.jsx';
 
-const MOUNTS = [['floor', 'Floor'], ['float', 'Floating']];
+const PHYSICS = [{ value: 'heat', label: 'Heat' }, { value: 'drag', label: 'Drag' }];
+const MOUNTS = { heat: [['floor', 'Floor'], ['float', 'Floating']], drag: [['floor', 'Ground'], ['float', 'Free air']] };
 const MARGINS = [['up', 'Upstream'], ['down', 'Downstream'], ['side', 'Side'], ['top', 'Top']];
 const LEVELS = [['draft', 'Draft'], ['standard', 'Standard'], ['fine', 'Fine']];
 const integer = new Intl.NumberFormat();
@@ -38,7 +39,7 @@ function Geometry({ part, dimensions, uploading }) {
       <div className="cfd-file" title={part.name}>{part.name}</div>
       <KeyValues items={[
         ['Triangles', integer.format(part.triangles)],
-        ['L × W × H', `${dimensions.map((v) => number.format(v)).join(' × ')} mm`],
+        ['L × W × H', `${dimensions.map((v) => v >= 100 ? integer.format(Math.round(v)) : number.format(v)).join(' × ')} mm`],
       ]} />
       {part.problems.map((problem) => <StatusNote key={problem} as="div" state="warn">{problem}</StatusNote>)}
     </>}
@@ -74,18 +75,21 @@ export function CfdSettings() {
   const plan = usePart((s) => s.plan), planning = usePart((s) => s.planning);
   const active = usePart((s) => s.job?.status === 'queued' || s.job?.status === 'running');
   const canCancel = usePart((s) => Boolean(s.job?.id));
-  let place;
-  if (part) {
+  let place = plan?.place;
+  if (part && !place) {
     try { place = placement(part.bounds, { ...setup, margins: undefined }); } catch { /* a degenerate CAD part has no duct */ }
   }
   const dimensions = place?.dimensions ?? part?.bounds.hi.map((v, i) => v - part.bounds.lo[i]);
   const reason = uploading ? 'Loading CAD' : !part ? 'No CAD part' : !part.closed ? 'The part is open' : validSetup(setup);
   return <>
+    <SettingGroup title="Physics">
+      <Segmented label="Physics" value={setup.physics} options={PHYSICS} onChange={(physics) => setSetup({ physics })} />
+    </SettingGroup>
     <Geometry part={part} dimensions={dimensions} uploading={uploading} />
     <SettingGroup title="Orientation">
       <AxisField label="Flow axis" value={setup.flow} other={setup.up} onChange={(flow) => setSetup({ flow })} />
       <AxisField label="Up axis" value={setup.up} other={setup.flow} onChange={(up) => setSetup({ up })} />
-      <SelectField row label="Mount" value={setup.mount} options={MOUNTS} onChange={(mount) => setSetup({ mount })} />
+      <SelectField row label="Mount" value={setup.mount} options={MOUNTS[setup.physics]} onChange={(mount) => setSetup({ mount })} />
     </SettingGroup>
     <SettingGroup title="Duct">
       {MARGINS.map(([key, label]) => <NumberField key={key} row label={label} unit="mm" step={1}
@@ -94,9 +98,9 @@ export function CfdSettings() {
     <SettingGroup title="Flow">
       <NumberField row label="Air speed" unit="m/s" value={setup.U} step={0.1} onCommit={(U) => setSetup({ U })} />
     </SettingGroup>
-    <SettingGroup title="Heat">
+    {setup.physics === 'heat' && <SettingGroup title="Heat">
       <NumberField row label="Power" unit="W" value={setup.W} step={1} onCommit={(W) => setSetup({ W })} />
-    </SettingGroup>
+    </SettingGroup>}
     <Mesh fidelity={setup.fidelity} plan={plan} planning={planning} />
     <Button className="cfd-run" variant={active ? undefined : 'primary'} icon={active ? 'close' : 'play'}
       disabled={active ? !canCancel : Boolean(reason)} title={active ? undefined : reason || undefined} onClick={active ? cancel : run}>

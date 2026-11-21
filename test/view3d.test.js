@@ -103,6 +103,25 @@ test('duct framing detects a size change over 15% in any dimension', () => {
   assert.equal(ductSizeChanged(framed, new Vector3(100, 40, 23.1)), true);
 });
 
+test('an offset focus frames with the same screen coverage at part and car scales', () => {
+  const camera = new PerspectiveCamera(38, 4 / 3);
+  const direction = new Vector3(-1.05, 0.95, 1.5).normalize();
+  const box = { lo: [-35, -35, -5], hi: [180, 35, 36] };
+  const frameAtScale = (scale) => {
+    const target = new Vector3().fromArray(box.lo).add(new Vector3().fromArray(box.hi))
+      .multiplyScalar(scale / 2).applyMatrix4(ductToWorld);
+    const corners = [];
+    for (const x of [box.lo[0], box.hi[0]]) for (const y of [box.lo[1], box.hi[1]]) for (const z of [box.lo[2], box.hi[2]]) {
+      corners.push(new Vector3(x, y, z).multiplyScalar(scale).applyMatrix4(ductToWorld));
+    }
+    return ductFrame(corners, target, direction, camera, 800, 600);
+  };
+  const scale = 1000 / 60, small = frameAtScale(1), large = frameAtScale(scale);
+  close(large.distance / scale, small.distance);
+  close(small.shiftX, large.shiftX);
+  close(small.shiftY, large.shiftY);
+});
+
 test('the duct uses fifteen solid inlet marks and keeps a two-sided floor in results', () => {
   const duct = createDuct(new Group());
   duct.setBox(new Vector3(-40, -18, -3), new Vector3(60, 18, 12), 'floor', 20);
@@ -124,5 +143,28 @@ test('the duct uses fifteen solid inlet marks and keeps a two-sided floor in res
   assert.equal(floor.material.side, DoubleSide);
   assert.equal(floor.position.z, -3);
   assert.ok(floor.material.uniforms.opacity.value > 0);
+  duct.dispose();
+});
+
+test('the focus leaves a faint duct outline and the setup marks scale with the duct', () => {
+  const duct = createDuct(new Group()), lo = new Vector3(-100, -50, -24), hi = new Vector3(140, 50, 21);
+  const [shell, floor, , inlet] = duct.object.children, [walls, outline] = shell.children;
+  const sizes = () => [floor.material.uniforms.spacing.value, floor.material.uniforms.extent.value, inlet.material.uniforms.size.value];
+  duct.setBox(lo, hi, 'floor', 40);
+  const small = sizes(), scale = 10;
+  duct.setBox(lo.clone().multiplyScalar(scale), hi.clone().multiplyScalar(scale), 'floor', 40 * scale);
+  sizes().forEach((size, i) => close(size / scale, small[i]));
+  duct.setMode('result', true);
+  assert.equal(walls.visible, false);
+  assert.equal(floor.visible, false);
+  assert.equal(inlet.visible, false);
+  assert.equal(outline.visible, true);
+  assert.ok(outline.material.opacity > 0 && outline.material.opacity < 0.35);
+  vector(shell.scale, [2400, 1000, 450]);
+  duct.setMode('setup');
+  assert.equal(floor.visible, true);
+  assert.equal(walls.visible, true);
+  assert.equal(inlet.visible, true);
+  assert.equal(outline.material.opacity, 0.35);
   duct.dispose();
 });

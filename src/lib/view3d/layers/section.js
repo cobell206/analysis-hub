@@ -1,4 +1,4 @@
-// Slice the duct's half-float field textures and apply the same voxel sampling to cursor probes.
+// Slice the half-float volume textures and apply the same voxel sampling to cursor probes.
 import {
   Color, Data3DTexture, DataUtils, DoubleSide, GLSL3, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter,
   PlaneGeometry, Ray, RedFormat, RGBAFormat, ShaderMaterial, UnsignedByteType, Vector2, Vector3,
@@ -102,9 +102,16 @@ function sample(volume, point, field, Tin, cells) {
 
 export function sectionLayer(viewJson, volume, { axis = 'y', at = 0.5, field = 'speed', range, solidRange,
   cells = false, theme = 'dark', onMove } = {}) {
-  const { box: { lo, hi }, volume: { origin, spacing }, Tin } = viewJson;
-  const span = hi.map((v, k) => v - lo[k]), { dims } = volume;
-  const defaults = fieldRanges(viewJson, volume), key = rangeKey(field);
+  const { volume: { origin, spacing } } = viewJson, { dims } = volume;
+  const gridLo = origin.map((v) => v - spacing / 2), gridSpan = dims.map((v) => v * spacing);
+  // In heat the section ends at the duct walls, inside the padded texture. Drag uses the sampled volume.
+  const useGrid = viewJson.physics === 'drag';
+  const lo = useGrid ? gridLo : viewJson.box.lo;
+  const span = useGrid ? gridSpan : viewJson.box.hi.map((v, k) => v - lo[k]);
+  const defaults = fieldRanges(viewJson, volume), Tin = defaults.air?.[0];
+  const available = (name) => name === 'p' || (name === 'T' && defaults.air) ? name : 'speed';
+  if (available(field) !== field) { field = 'speed'; range = undefined; }
+  const key = rangeKey(field);
   const scalar = scalarUniforms(FIELDS[key].map, range ?? defaults[key]);
   const flow = texture3d(volume.rgba, dims, RGBAFormat, HalfFloatType);
   const pressure = texture3d(volume.pressure, dims, RedFormat, HalfFloatType);
@@ -112,9 +119,8 @@ export function sectionLayer(viewJson, volume, { axis = 'y', at = 0.5, field = '
   const textures = [flow, pressure, solid];
   const uniforms = {
     ...scalar.uniforms, flow: { value: flow }, pressure: { value: pressure }, solid: { value: solid },
-    gridOrigin: { value: new Vector3(...origin.map((v) => v - spacing / 2)) },
-    gridExtent: { value: new Vector3(...dims.map((v) => v * spacing)) },
-    field: { value: 1 }, inletTemperature: { value: Tin }, cellMode: { value: cells }, solidRange: { value: new Vector2() },
+    gridOrigin: { value: new Vector3(...gridLo) }, gridExtent: { value: new Vector3(...gridSpan) },
+    field: { value: 1 }, inletTemperature: { value: Tin ?? 0 }, cellMode: { value: cells }, solidRange: { value: new Vector2() },
     neutral: { value: new Color() }, ink: { value: new Color() },
   };
   const material = new ShaderMaterial({ glslVersion: GLSL3, side: DoubleSide, toneMapped: false,
@@ -139,8 +145,9 @@ export function sectionLayer(viewJson, volume, { axis = 'y', at = 0.5, field = '
 
   function set(options = {}) {
     const nextAxis = options.axis ?? axis, nextAt = options.at ?? at;
-    const nextField = options.field ?? field;
-    if (Object.hasOwn(options, 'range') || nextField !== field) range = options.range;
+    const requestedField = options.field ?? field, nextField = available(requestedField);
+    if (requestedField !== nextField) range = undefined;
+    else if (Object.hasOwn(options, 'range') || nextField !== field) range = options.range;
     if (Object.hasOwn(options, 'solidRange')) solidRange = options.solidRange;
     field = nextField;
     cells = options.cells ?? cells;
@@ -151,7 +158,7 @@ export function sectionLayer(viewJson, volume, { axis = 'y', at = 0.5, field = '
     uniforms.ink.value.setHex(theme === 'light' ? 0x50485b : 0x252d39);
     const key = rangeKey(field);
     scalar.set(FIELDS[key].map, range ?? defaults[key]);
-    setRange(uniforms.solidRange.value, solidRange ?? defaults.T);
+    if (defaults.air) setRange(uniforms.solidRange.value, solidRange ?? defaults.T ?? defaults.air);
     const filter = cells ? NearestFilter : LinearFilter;
     for (const texture of textures) {
       if (texture.version && texture.minFilter === filter) continue;

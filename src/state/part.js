@@ -6,15 +6,22 @@ import { cancelPartJob, getPart, getPartJob, getPartView, latestPartJob, planPar
 import { fieldRanges } from '../lib/view3d/colormap.js';
 import { parseVolume } from '../lib/view3d/layers/parse.js';
 
-const DEFAULT = { part: '', flow: '+x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'draft' };
+const DEFAULT = { part: '', physics: 'heat', flow: '+x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'draft' };
 const STORED = 'analysis-cfd-setup';
 const FIDELITIES = ['draft', 'standard', 'fine'];
+const physicsOf = (setup) => setup?.physics ?? DEFAULT.physics;
+
+function defaultLayers(physics) {
+  const drag = physics === 'drag';
+  return { surface: true, section: false, streamlines: true, hotspot: !drag, sectionAxis: 'y', sectionAt: 0.5,
+    sectionField: 'speed', streamColour: drag ? 'speed' : 'T', cells: false,
+    ranges: drag ? { cp: null, speed: null, p: null } : { T: null, air: null, speed: null, p: null } };
+}
 
 export const usePart = create(() => ({
   part: null, partError: null, uploading: false, setup: DEFAULT, plan: null, planning: false, job: null, error: null,
   shown: null, view: null, viewLoading: false,
-  layers: { surface: true, section: false, streamlines: true, hotspot: true, sectionAxis: 'y', sectionAt: 0.5,
-    sectionField: 'speed', streamColour: 'T', cells: false, ranges: { T: null, air: null, speed: null, p: null } },
+  layers: defaultLayers(DEFAULT.physics),
   probe: null,
 }));
 const read = usePart.getState, write = usePart.setState;
@@ -50,10 +57,25 @@ function estimate() {
 const views = new Map();
 let following = true, viewRequest;
 const bestView = (job) => FIDELITIES.findLast((fidelity) => job?.runs.some((r) => r.fidelity === fidelity && r.view));
+const matchingPhysics = (job) => job && physicsOf(job.setup) === read().setup.physics;
+
+// Keep edited ranges when another fidelity arrives and follow the new defaults for the other fields.
+function dragRanges(layers, previous, next) {
+  return { ...layers, ranges: Object.fromEntries(Object.entries(layers.ranges).map(([field, range]) =>
+    [field, range == null || range === previous?.[field] ? next?.[field] ?? null : range])) };
+}
+
+function closeView() {
+  following = false;
+  viewRequest = null;
+  const { layers, setup, view } = read();
+  return { shown: null, view: null, viewLoading: false, probe: null,
+    ...(view && setup.physics === 'drag' ? { layers: dragRanges(layers, view.ranges, null) } : {}) };
+}
 
 function followView(job, failed) {
   // Let the first finished run reach the screen while a finer result becomes available.
-  if (!following || viewRequest) return;
+  if (!following || viewRequest || !matchingPhysics(job)) return;
   const fidelity = bestView(job);
   if (fidelity && fidelity !== failed) selectView(job, fidelity);
 }
@@ -80,7 +102,9 @@ function selectView(job, fidelity) {
   views.get(key).then((data) => {
     if (viewRequest !== target) return;
     viewRequest = null;
-    write({ shown: target, view: data, viewLoading: false, probe: null });
+    const { layers, setup, view } = read();
+    write({ shown: target, view: data, viewLoading: false, probe: null,
+      ...(setup.physics === 'drag' ? { layers: dragRanges(layers, view?.ranges, data.ranges) } : {}) });
     followView(read().job);
   }).catch((e) => {
     if (viewRequest !== target) return;
@@ -92,13 +116,11 @@ function selectView(job, fidelity) {
 
 export function show(fidelity) {
   if (fidelity == null) {
-    following = false;
-    viewRequest = null;
-    write({ shown: null, view: null, viewLoading: false, probe: null });
+    write(closeView());
     return;
   }
   const { job } = read();
-  if (job?.runs.some((r) => r.fidelity === fidelity && r.view)) {
+  if (matchingPhysics(job) && job.runs.some((r) => r.fidelity === fidelity && r.view)) {
     following = fidelity === bestView(job);
     selectView(job, fidelity);
   }
@@ -129,13 +151,15 @@ function pollJob(job, generation) {
 
 let partRequest = 0;
 function putPart(part, setup) {
-  show(null);
-  write({ part, setup, uploading: false, partError: null });
+  const changed = setup.physics !== read().setup.physics;
+  write({ ...closeView(), part, setup, plan: null, uploading: false, partError: null,
+    ...(changed ? { layers: defaultLayers(setup.physics) } : {}) });
   estimate();
 }
 
-function savedSetup(part, saved = loadJSON(STORED, null)) {
-  return saved?.part === part.id ? { ...DEFAULT, ...saved } : { ...DEFAULT, part: part.id };
+function savedSetup(part, saved) {
+  return saved?.part === part.id ? { ...DEFAULT, ...saved, physics: physicsOf(saved) }
+    : { ...DEFAULT, part: part.id, physics: read().setup.physics };
 }
 
 async function loadPart(request, fallback) {
@@ -144,7 +168,7 @@ async function loadPart(request, fallback) {
   try {
     const part = await request();
     if (current !== partRequest) return;
-    const setup = savedSetup(part);
+    const setup = savedSetup(part, loadJSON(STORED, null));
     putPart(part, setup);
     saveJSON(STORED, setup);
   } catch (e) {
@@ -176,9 +200,11 @@ export async function initPart() {
   if (latest.job) {
     const { job } = latest;
     if (current === partRequest) {
-      const restored = saved?.part === job.part.id ? savedSetup(job.part, saved) : job.setup;
+      const fromJob = { ...DEFAULT, ...job.setup, physics: physicsOf(job.setup) };
+      const restored = saved?.part === job.part.id && physicsOf(saved) === fromJob.physics
+        ? savedSetup(job.part, saved) : fromJob;
       putPart(job.part, restored);
-      following = sameSetup(restored, job.setup);
+      following = sameSetup(restored, fromJob);
     }
     if (!read().job) {
       acceptJob(job);
@@ -199,10 +225,11 @@ export async function initPart() {
 export function setSetup(patch) {
   const { part, setup } = read();
   const next = { ...setup, ...patch, part: setup.part };
-  if (patch.margins) next.margins = { ...setup.margins, ...patch.margins };
+  const changed = setup.physics !== next.physics;
+  if (changed) delete next.margins;
+  else if (patch.margins) next.margins = { ...setup.margins, ...patch.margins };
   if (sameSetup(setup, next)) return;
-  show(null);
-  write({ setup: next });
+  write({ ...closeView(), setup: next, plan: null, ...(changed ? { layers: defaultLayers(next.physics) } : {}) });
   if (part) saveJSON(STORED, next);
   estimate();
 }

@@ -3,7 +3,7 @@ import { Icon } from '../../../components/ui/Icon.jsx';
 import { StatusNote } from '../../../components/ui/display.jsx';
 import { clamp, fmt } from '../../../lib/format.js';
 import { show, usePart } from '../../../state/part.js';
-import { bestView, etaText, FIDELITIES, monitorPoints, runOrder } from './format.js';
+import { bestView, dragBounds, etaText, FIDELITIES, monitorPoints, runOrder } from './format.js';
 
 const STAGES = { queued: 'Queued', meshing: 'Meshing', solving: 'Solving', fields: 'Writing fields' };
 
@@ -19,18 +19,20 @@ function ProgressRing({ iteration, of, text }) {
   );
 }
 
-function Sparkline({ history }) {
-  const points = monitorPoints(history, 'Tmax');
+function Sparkline({ history, drag }) {
+  const points = monitorPoints(history, drag ? 'cd' : 'Tmax');
   if (!points.length) return null;
   const x0 = points[0][0], spanX = (points.at(-1)[0] - x0) || 1;
-  const ys = points.map((p) => p[1]), lo = Math.min(...ys), hi = Math.max(...ys);
+  const ys = points.map((p) => p[1]);
+  const [lo, hi] = drag ? dragBounds([points]) : [Math.min(...ys), Math.max(...ys)];
   const path = points.map(([i, y], k) => {
     const x = 1 + 118 * (i - x0) / spanX, py = hi === lo ? 14 : 26 - 24 * (y - lo) / (hi - lo);
     return `${k ? 'L' : 'M'}${x.toFixed(1)} ${py.toFixed(1)}`;
   }).join('');
   return (
-    <svg className="cfd-run-status__spark" width="120" height="28" viewBox="0 0 120 28"
-      role="img" aria-label="Hottest temperature rise by iteration">
+    <svg className={drag ? 'cfd-run-status__spark cfd-run-status__spark--drag' : 'cfd-run-status__spark'}
+      width="120" height="28" viewBox="0 0 120 28"
+      role="img" aria-label={drag ? 'Drag coefficient by iteration' : 'Hottest temperature rise by iteration'}>
       {points.length === 1 ? <circle cx="1" cy="14" r="1" /> : <path d={path} />}
     </svg>
   );
@@ -68,7 +70,7 @@ function RunCard({ job, plan }) {
           </div>}
         </div>
       </div>
-      <Sparkline history={progress?.history} />
+      <Sparkline history={progress?.history} drag={job.setup?.physics === 'drag'} />
     </div>
   );
 }
@@ -78,7 +80,8 @@ export function RunStatus() {
   const plan = usePart((s) => s.plan);
   const inSetup = usePart((s) => s.shown === null);
   const loading = usePart((s) => s.viewLoading);
-  const fidelity = inSetup ? bestView(job) : undefined;
+  const physics = usePart((s) => s.setup.physics ?? 'heat');
+  const fidelity = inSetup && physics === (job?.setup?.physics ?? 'heat') ? bestView(job) : undefined;
   return (
     <>
       <RunCard job={job} plan={plan} />
