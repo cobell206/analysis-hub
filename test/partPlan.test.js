@@ -188,6 +188,7 @@ test('each mesh is finer and builds a case in the same duct', async (t) => {
     assert.equal(meta.near, opts.near);
     assert.equal(meta.layers.n, opts.layers.n);
     assert.ok(files['system/snappyHexMeshDict']);
+    assert.doesNotMatch(files.Allrun, /renumberMesh/);
     previousCells = cells; previousSurface = surfaceCell; previousMinutes = minutes;
   }
 });
@@ -291,6 +292,11 @@ test('drag levels build the whole body and share the force monitor reference are
     assert.match(files['system/snappyHexMeshDict'], /wake \{ type searchableBox/);
     assert.match(files['constant/turbulenceProperties'], /RASModel kOmegaSST/);
     assert.match(files['system/controlDict'], /endTime 3000;/);
+    assert.match(files['system/fvSolution'], /nSweeps 3;/);
+    assert.match(files['system/fvSolution'], /cache \{ grad\(U\); grad\(p\); \}/);
+    assert.match(files.Allrun, /runApplication renumberMesh -overwrite\nrunApplication potentialFoam/);
+    const check = await generalPartCase(file, { ...opts, meshOnly: true }, tune);
+    assert.doesNotMatch(check.files.Allrun, /renumberMesh/);
   }
   assert.ok(levels.draft.opts.wake.length < levels.standard.opts.wake.length);
   assert.ok(levels.draft.opts.size / 2 ** levels.draft.opts.wake.level
