@@ -27,7 +27,7 @@ export const usePart = create(() => ({
 const read = usePart.getState, write = usePart.setState;
 const active = (job) => job?.status === 'queued' || job?.status === 'running';
 const message = (e, fallback) => e instanceof TypeError ? fallback : e.message || fallback;
-const sameSetup = (a, b) => Object.keys(DEFAULT).every((key) => a[key] === b[key])
+export const sameSetup = (a, b) => Object.keys(DEFAULT).every((key) => a[key] === b[key])
   && ['up', 'down', 'side', 'top'].every((key) => a.margins?.[key] === b.margins?.[key]);
 
 let planTimer, planRequest, planError;
@@ -57,7 +57,7 @@ function estimate() {
 const views = new Map();
 let following = true, viewRequest;
 const bestView = (job) => FIDELITIES.findLast((fidelity) => job?.runs.some((r) => r.fidelity === fidelity && r.view));
-const matchingPhysics = (job) => job && physicsOf(job.setup) === read().setup.physics;
+export const canShowResult = ({ job, setup }) => job && physicsOf(job.setup) === setup.physics;
 
 // Keep edited ranges when another fidelity arrives and follow the new defaults for the other fields.
 function dragRanges(layers, previous, next) {
@@ -75,7 +75,7 @@ function closeView() {
 
 function followView(job, failed) {
   // Let the first finished run reach the screen while a finer result becomes available.
-  if (!following || viewRequest || !matchingPhysics(job)) return;
+  if (!following || viewRequest || !canShowResult(read())) return;
   const fidelity = bestView(job);
   if (fidelity && fidelity !== failed) selectView(job, fidelity);
 }
@@ -119,8 +119,8 @@ export function show(fidelity) {
     write(closeView());
     return;
   }
-  const { job } = read();
-  if (matchingPhysics(job) && job.runs.some((r) => r.fidelity === fidelity && r.view)) {
+  const state = read(), { job } = state;
+  if (canShowResult(state) && job.runs.some((r) => r.fidelity === fidelity && r.view)) {
     following = fidelity === bestView(job);
     selectView(job, fidelity);
   }

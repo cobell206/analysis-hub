@@ -2,7 +2,7 @@
 import { Icon } from '../../../components/ui/Icon.jsx';
 import { Status } from '../../../components/ui/display.jsx';
 import { clamp, fmt } from '../../../lib/format.js';
-import { show, usePart } from '../../../state/part.js';
+import { canShowResult, show, usePart } from '../../../state/part.js';
 import { bestView, etaText, FIDELITIES, runOrder } from './format.js';
 
 const STAGES = { queued: 'Queued', meshing: 'Meshing', solving: 'Solving', fields: 'Writing fields' };
@@ -49,8 +49,8 @@ export function ResultOpen() {
   const job = usePart((s) => s.job);
   const inSetup = usePart((s) => s.shown === null);
   const loading = usePart((s) => s.viewLoading);
-  const physics = usePart((s) => s.setup.physics ?? 'heat');
-  const fidelity = inSetup && physics === (job?.setup?.physics ?? 'heat') ? bestView(job) : undefined;
+  const available = usePart((s) => !!canShowResult(s));
+  const fidelity = inSetup && available ? bestView(job) : undefined;
   if (!fidelity) return null;
   return <button className="btn btn--sm cfd-result-open" type="button" disabled={loading} onClick={() => show(fidelity)}>Result</button>;
 }

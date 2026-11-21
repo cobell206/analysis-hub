@@ -8,7 +8,7 @@ import { validSetup } from '../../lib/cfd/placement.js';
 import { cancel, initPart, run, usePart } from '../../state/part.js';
 import { DropZone } from './DropZone.jsx';
 import { Checks, Convergence, KeyNumbers, LayerToggles, LegendBar, Probe, ResultOpen, RunStatus } from './result/index.js';
-import { finishedRuns } from './result/format.js';
+import { finishedRuns, runLine } from './result/format.js';
 
 const SECTIONS = [['cfd-results', 'Results'], ['cfd-convergence', 'Convergence']];
 const CfdViewport = lazy(() => import('./CfdViewport.jsx').then(({ CfdViewport }) => ({ default: CfdViewport })));
@@ -22,7 +22,7 @@ export function CfdNav() {
 // The line beside the title: the part, the physics and the air speed (and a heat run's power), then the run's progress.
 function SolveLine() {
   const part = usePart((s) => s.part), setup = usePart((s) => s.setup);
-  const what = part && [part.name, setup.physics, `${setup.U} m/s`, ...(setup.physics === 'heat' ? [`${setup.W} W`] : [])].join(', ');
+  const what = part && runLine(part, setup);
   return <div className="solve-line">
     <span className="solve-line__what">{what}</span>
     <span className="solve-line__status" aria-live="polite"><RunStatus /></span>
