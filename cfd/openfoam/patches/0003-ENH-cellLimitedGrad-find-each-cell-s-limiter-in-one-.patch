@@ -1,0 +1,355 @@
+From 710c1f347f78424a5b6445acf7e6746d6614d224 Mon Sep 17 00:00:00 2001
+From: laptop-analysis <noreply@localhost>
+Date: Sat, 21 Nov 2026 13:42:54 +0000
+Subject: [PATCH] ENH: cellLimitedGrad: find each cell's limiter in one pass
+ over the cells
+
+---
+ .../cellLimitedGrad/cellLimitedGrad.C         | 240 ++++++++++++++----
+ .../cellLimitedGrad/cellLimitedGrad.H         |  17 ++
+ 2 files changed, 205 insertions(+), 52 deletions(-)
+
+diff --git a/src/finiteVolume/finiteVolume/gradSchemes/limitedGradSchemes/cellLimitedGrad/cellLimitedGrad.C b/src/finiteVolume/finiteVolume/gradSchemes/limitedGradSchemes/cellLimitedGrad/cellLimitedGrad.C
+index 7c85c92b0f..fd54f6ff6a 100644
+--- a/src/finiteVolume/finiteVolume/gradSchemes/limitedGradSchemes/cellLimitedGrad/cellLimitedGrad.C
++++ b/src/finiteVolume/finiteVolume/gradSchemes/limitedGradSchemes/cellLimitedGrad/cellLimitedGrad.C
+@@ -28,6 +28,7 @@ License
+ 
+ #include "cellLimitedGrad.H"
+ #include "gaussGrad.H"
++#include "DynamicList.H"
+ 
+ // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+ 
+@@ -93,6 +94,8 @@ void Foam::fv::cellLimitedGrad<Type, Limiter>::calcGrad
+         return;
+     }
+ 
++    #ifdef FOAM_OFFLOAD
++
+     const labelUList& owner = mesh.owner();
+     const labelUList& neighbour = mesh.neighbour();
+ 
+@@ -102,7 +105,6 @@ void Foam::fv::cellLimitedGrad<Type, Limiter>::calcGrad
+     Field<Type> maxVsf(vsf.primitiveField());
+     Field<Type> minVsf(vsf.primitiveField());
+ 
+-    #ifdef FOAM_OFFLOAD
+     const labelUList& ownStart = mesh.lduAddr().ownerStartAddr();
+     const labelUList& neiStart = mesh.lduAddr().losortStartAddr();
+     const labelUList& losort = mesh.lduAddr().losortAddr();
+@@ -153,22 +155,6 @@ void Foam::fv::cellLimitedGrad<Type, Limiter>::calcGrad
+             }
+         );
+     });
+-    #else
+-    forAll(owner, facei)
+-    {
+-        const label own = owner[facei];
+-        const label nei = neighbour[facei];
+-
+-        const Type& vsfOwn = vsf[own];
+-        const Type& vsfNei = vsf[nei];
+-
+-        maxVsf[own] = max(maxVsf[own], vsfNei);
+-        minVsf[own] = min(minVsf[own], vsfNei);
+-
+-        maxVsf[nei] = max(maxVsf[nei], vsfOwn);
+-        minVsf[nei] = min(minVsf[nei], vsfOwn);
+-    }
+-    #endif
+ 
+     const auto& bsf = vsf.boundaryField();
+ 
+@@ -240,7 +226,6 @@ void Foam::fv::cellLimitedGrad<Type, Limiter>::calcGrad
+     // Note: the limiter is not permitted to be > 1
+     Field<Type> limiter(vsf.primitiveField().size(), pTraits<Type>::one);
+ 
+-    #ifdef FOAM_OFFLOAD
+     labelRange cellRange(limiter.size());
+ 
+     for (direction cmpt = 0; cmpt < pTraits<Type>::nComponents; ++cmpt)
+@@ -297,38 +282,12 @@ void Foam::fv::cellLimitedGrad<Type, Limiter>::calcGrad
+             );
+         });
+     }
+-    #else
+-    forAll(owner, facei)
+-    {
+-        const label own = owner[facei];
+-        const label nei = neighbour[facei];
+-
+-        // owner side
+-        limitFace
+-        (
+-            limiter[own],
+-            maxVsf[own],
+-            minVsf[own],
+-            (Cf[facei] - C[own]) & g[own]
+-        );
+-
+-        // neighbour side
+-        limitFace
+-        (
+-            limiter[nei],
+-            maxVsf[nei],
+-            minVsf[nei],
+-            (Cf[facei] - C[nei]) & g[nei]
+-        );
+-    }
+-    #endif
+ 
+     forAll(bsf, patchi)
+     {
+         const labelUList& pOwner = mesh.boundary()[patchi].faceCells();
+         const vectorField& pCf = Cf.boundaryField()[patchi];
+ 
+-        #ifdef FOAM_OFFLOAD
+ 
+         const labelUList& patchCells = mesh.lduAddr().patchSortCells(patchi);
+         const labelUList& sort = mesh.lduAddr().patchSortAddr(patchi);
+@@ -376,20 +335,197 @@ void Foam::fv::cellLimitedGrad<Type, Limiter>::calcGrad
+                 );
+             });
+         }
+-        #else
++    }
++
++    if (fv::debug)
++    {
++        auto limits = gMinMax(limiter);
++        auto avg = gAverage(limiter);
++
++        Info<< "gradient limiter for: " << vsf.name()
++            << " min = " << limits.min()
++            << " max = " << limits.max()
++            << " average: " << avg << endl;
++    }
++
++    limitGradient(limiter, g);
++
++    #else
++
++    // One pass over the cells. A cell's limiter depends only on the largest
++    // and the smallest extrapolation to its faces: max and min are exact and
++    // the quotient kept by the face-by-face form is the one for the extreme
++    // extrapolation, so the limiter is evaluated once per cell and component
++
++    typedef typename outerProduct<vector, Type>::type GradType;
++
++    const labelUList& owner = mesh.owner();
++    const labelUList& neighbour = mesh.neighbour();
++
++    const labelUList& ownStart = mesh.lduAddr().ownerStartAddr();
++    const labelUList& neiStart = mesh.lduAddr().losortStartAddr();
++    const labelUList& losort = mesh.lduAddr().losortAddr();
++
++    const vectorField& C = mesh.C().primitiveField();
++    const surfaceVectorField& Cf = mesh.Cf();
++    const vectorField& Cfi = Cf.primitiveField();
++
++    const Field<Type>& vsfIn = vsf.primitiveField();
++    Field<GradType>& gIn = g;
++
++    const label nCells = vsfIn.size();
++
++    const auto& bsf = vsf.boundaryField();
++
++    // Boundary faces first, in compact storage for the cells that have any
++
++    labelList cellSlot(nCells, -1);
++    DynamicList<label> slotCells(nCells/8);
++
++    forAll(bsf, patchi)
++    {
++        for (const label own : mesh.boundary()[patchi].faceCells())
++        {
++            if (cellSlot[own] < 0)
++            {
++                cellSlot[own] = slotCells.size();
++                slotCells.append(own);
++            }
++        }
++    }
++
++    Field<Type> bMaxVsf(vsfIn, slotCells);
++    Field<Type> bMinVsf(bMaxVsf);
++    Field<Type> bMaxExt(slotCells.size(), Zero);
++    Field<Type> bMinExt(slotCells.size(), Zero);
++
++    forAll(bsf, patchi)
++    {
++        const fvPatchField<Type>& psf = bsf[patchi];
++        const labelUList& pOwner = mesh.boundary()[patchi].faceCells();
++        const vectorField& pCf = Cf.boundaryField()[patchi];
++
++        tmp<Field<Type>> tpsfNei;
++        if (psf.coupled())
++        {
++            tpsfNei = psf.patchNeighbourField();
++        }
++        const Field<Type>& psfNei = (psf.coupled() ? tpsfNei() : psf);
++
+         forAll(pOwner, pFacei)
+         {
+             const label own = pOwner[pFacei];
++            const label sloti = cellSlot[own];
++
++            bMaxVsf[sloti] = max(bMaxVsf[sloti], psfNei[pFacei]);
++            bMinVsf[sloti] = min(bMinVsf[sloti], psfNei[pFacei]);
++
++            const Type extrapolate((pCf[pFacei] - C[own]) & gIn[own]);
++
++            bMaxExt[sloti] = max(bMaxExt[sloti], extrapolate);
++            bMinExt[sloti] = min(bMinExt[sloti], extrapolate);
++        }
++    }
++
++    // Only kept for the debug report
++    Field<Type> limiter;
++    if (fv::debug)
++    {
++        limiter.resize(nCells);
++    }
++
++    const scalar widen = (k_ < 1.0 ? (1.0/k_ - 1.0) : 0);
++
++    for (label celli = 0; celli < nCells; ++celli)
++    {
++        const Type& vsfCell = vsfIn[celli];
++        const vector& Ccell = C[celli];
++        GradType& gCell = gIn[celli];
++
++        Type maxVsf(vsfCell);
++        Type minVsf(vsfCell);
++        Type maxExt(Zero);
++        Type minExt(Zero);
++
++        const label sloti = cellSlot[celli];
++
++        if (sloti >= 0)
++        {
++            maxVsf = bMaxVsf[sloti];
++            minVsf = bMinVsf[sloti];
++            maxExt = bMaxExt[sloti];
++            minExt = bMinExt[sloti];
++        }
++
++        for
++        (
++            label facei = ownStart[celli];
++            facei < ownStart[celli + 1];
++            ++facei
++        )
++        {
++            const Type& vsfNei = vsfIn[neighbour[facei]];
++
++            maxVsf = max(maxVsf, vsfNei);
++            minVsf = min(minVsf, vsfNei);
++
++            const Type extrapolate((Cfi[facei] - Ccell) & gCell);
++
++            maxExt = max(maxExt, extrapolate);
++            minExt = min(minExt, extrapolate);
++        }
++
++        for (label i = neiStart[celli]; i < neiStart[celli + 1]; ++i)
++        {
++            const label facei = losort[i];
++            const Type& vsfOwn = vsfIn[owner[facei]];
++
++            maxVsf = max(maxVsf, vsfOwn);
++            minVsf = min(minVsf, vsfOwn);
++
++            const Type extrapolate((Cfi[facei] - Ccell) & gCell);
++
++            maxExt = max(maxExt, extrapolate);
++            minExt = min(minExt, extrapolate);
++        }
+ 
+-            limitFace
++        maxVsf -= vsfCell;
++        minVsf -= vsfCell;
++
++        if (k_ < 1.0)
++        {
++            const Type maxMinVsf(widen*(maxVsf - minVsf));
++            maxVsf += maxMinVsf;
++            minVsf -= maxMinVsf;
++        }
++
++        // Note: the limiter is not permitted to be > 1
++        Type lim(pTraits<Type>::one);
++
++        for (direction cmpt = 0; cmpt < pTraits<Type>::nComponents; ++cmpt)
++        {
++            limitFaceCmpt
+             (
+-                limiter[own],
+-                maxVsf[own],
+-                minVsf[own],
+-                ((pCf[pFacei] - C[own]) & g[own])
++                setComponent(lim, cmpt),
++                component(maxVsf, cmpt),
++                component(minVsf, cmpt),
++                component(maxExt, cmpt)
+             );
++            limitFaceCmpt
++            (
++                setComponent(lim, cmpt),
++                component(maxVsf, cmpt),
++                component(minVsf, cmpt),
++                component(minExt, cmpt)
++            );
++        }
++
++        if (fv::debug)
++        {
++            limiter[celli] = lim;
+         }
+-        #endif
++
++        limitCellGradient(lim, gCell);
+     }
+ 
+     if (fv::debug)
+@@ -403,7 +539,7 @@ void Foam::fv::cellLimitedGrad<Type, Limiter>::calcGrad
+             << " average: " << avg << endl;
+     }
+ 
+-    limitGradient(limiter, g);
++    #endif
+     g.correctBoundaryConditions();
+     gaussGrad<Type>::correctBoundaryConditions(vsf, g);
+ }
+diff --git a/src/finiteVolume/finiteVolume/gradSchemes/limitedGradSchemes/cellLimitedGrad/cellLimitedGrad.H b/src/finiteVolume/finiteVolume/gradSchemes/limitedGradSchemes/cellLimitedGrad/cellLimitedGrad.H
+index c7db353e09..9e1f70bede 100644
+--- a/src/finiteVolume/finiteVolume/gradSchemes/limitedGradSchemes/cellLimitedGrad/cellLimitedGrad.H
++++ b/src/finiteVolume/finiteVolume/gradSchemes/limitedGradSchemes/cellLimitedGrad/cellLimitedGrad.H
+@@ -88,6 +88,23 @@ class cellLimitedGrad
+             Field<tensor>& gIf
+         ) const;
+ 
++        //- Limit the gradient of one cell
++        static inline void limitCellGradient(const scalar limiter, vector& g)
++        {
++            g *= limiter;
++        }
++
++        //- Limit the gradient of one cell
++        static inline void limitCellGradient(const vector& limiter, tensor& g)
++        {
++            g = tensor
++            (
++                cmptMultiply(limiter, g.x()),
++                cmptMultiply(limiter, g.y()),
++                cmptMultiply(limiter, g.z())
++            );
++        }
++
+         //- No copy construct
+         cellLimitedGrad(const cellLimitedGrad&) = delete;
+ 
+-- 
+2.43.0
+
