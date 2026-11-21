@@ -28,6 +28,27 @@ export function etaText(seconds) {
   return minutes < 60 ? `~${minutes} min` : `~${Number((seconds / 3600).toFixed(1))} h`;
 }
 
+const STAGES = { queued: 'Queued', meshing: 'Meshing', solving: 'Solving', fields: 'Writing fields' };
+
+// The title keeps the full status readable when the row truncates the visible line.
+export function runStatusDetails(job, plan) {
+  if (job?.status === 'failed') return { text: job.error || 'Run failed' };
+  if (job?.status !== 'queued' && job?.status !== 'running') return null;
+
+  const progress = job.progress, stage = progress?.stage ?? 'queued';
+  const order = runOrder(job.setup?.fidelity), fidelity = progress?.fidelity ?? order[0];
+  const current = FIDELITIES[fidelity], index = order.indexOf(fidelity);
+  const mesh = current && order.length > 1 ? `${current}${index >= 0 ? ` ${index + 1}/${order.length}` : ''}` : null;
+  const minutes = (job.plan ?? plan)?.levels?.[fidelity]?.minutes;
+  const seconds = stage === 'fields' ? null : progress?.etaSeconds ?? (Number.isFinite(minutes) ? minutes * 60 : null);
+  const eta = etaText(seconds);
+  const { iteration, of } = progress ?? {};
+  const count = stage === 'solving' && Number.isFinite(of) && of > 0 && Number.isFinite(iteration)
+    ? `${fmt(iteration, 0)} / ${fmt(of, 0)}` : null;
+  const label = STAGES[stage];
+  return { text: [label, count, mesh, eta].filter(Boolean).join(' '), label, count, mesh, eta };
+}
+
 export function convergenceRuns(job, shown) {
   const runs = finishedRuns(job);
   const live = job?.status === 'running' ? job.progress : null;

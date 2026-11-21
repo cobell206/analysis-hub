@@ -3,7 +3,7 @@
 // its own page, where it is made and saved; here calculations are renamed and
 // deleted, projects are made, and deleted projects and calculations can be restored.
 import { useEffect, useState } from 'react';
-import { Bento, PageHeader, Section, Tile } from '../../components/layout/Bento.jsx';
+import { Bento, Section, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Button, IconButton } from '../../components/ui/Button.jsx';
 import { StatusNote } from '../../components/ui/display.jsx';
 import { TextInput } from '../../components/ui/fields.jsx';
@@ -155,10 +155,9 @@ export function ProjectsPage() {
   return (
     <div className="page">
       <main className="page__body">
-        <div className="thermal-head">
-          <PageHeader title="Projects" />
-          {orgs?.length > 1 && <Picker label="Organization" value={org} onChange={setOrg} options={orgs.map((o) => ({ value: o.id, label: o.name }))} />}
-        </div>
+        <TitleRow title="Projects" actions={orgs?.length > 1
+          ? <Picker label="Organization" value={org} onChange={setOrg} options={orgs.map((o) => ({ value: o.id, label: o.name }))} />
+          : null} />
         {error && <StatusNote state="crit" label="Error">{error}</StatusNote>}
         {projects && <Bento>
           <Tile span={4} spanMd={12} className="project-list">

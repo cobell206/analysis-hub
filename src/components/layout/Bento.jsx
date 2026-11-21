@@ -1,16 +1,33 @@
-// Page structure: sections that hold a bento grid of tiles.
+// Page structure: the title row and sections that hold a bento grid of tiles.
 import { Icon } from '../ui/Icon.jsx';
 import { InfoTip } from '../ui/InfoTip.jsx';
 import { cx } from '../../lib/format.js';
 
-// The page's title, the one h1: first on the page. hint as on Section.
-export function PageHeader({ title, hint }) {
+// The title and solve summary sit in their own columns so progress and actions can change independently.
+export function TitleRow({ title, hint, what, whatControl, status, actions }) {
   return (
-    <header className="page__head">
-      <h1>{title}</h1>
-      {hint && <InfoTip label={title}>{hint}</InfoTip>}
+    <header className="title-row">
+      <div className="title-row__title">
+        <h1>{title}</h1>
+        {hint && <InfoTip label={title}>{hint}</InfoTip>}
+      </div>
+      <div className="title-row__what">
+        {whatControl}
+        {what && <span className="title-row__what-text" title={what}>{what}</span>}
+      </div>
+      <div className="title-row__end">
+        <div className="title-row__status" aria-live="polite">{status}</div>
+        <div className="title-row__actions">{actions}</div>
+      </div>
     </header>
   );
+}
+
+export function TitleStatus({ icon, text, children }) {
+  return <span className="title-row__status-content" title={text}>
+    {icon}
+    <span className="title-row__status-text">{children ?? text}</span>
+  </span>;
 }
 
 // A titled page section. hint is the explanation behind the title's info button; actions sit to the right.

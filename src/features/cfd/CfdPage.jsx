@@ -1,7 +1,7 @@
 // The CFD page with Run and Save controls, the duct results, convergence charts and saved calculation's runs.
 import { lazy, Suspense, useEffect } from 'react';
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
-import { Bento, PageHeader, Section, Tile } from '../../components/layout/Bento.jsx';
+import { Bento, Section, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Table } from '../../components/ui/Table.jsx';
 import { StatusNote } from '../../components/ui/display.jsx';
@@ -23,14 +23,10 @@ export function CfdNav() {
   </nav>;
 }
 
-// The line beside the title: the part, the physics and the air speed (and a heat run's power), then the run's progress.
-function SolveLine() {
+function CfdTitle() {
   const part = usePart((s) => s.part), setup = usePart((s) => s.setup);
-  const what = part && runLine(part, setup);
-  return <div className="solve-line">
-    <span className="solve-line__what">{what}</span>
-    <span className="solve-line__status" aria-live="polite"><RunStatus /></span>
-  </div>;
+  return <TitleRow title="CFD" what={part && runLine(part, setup)} status={<RunStatus />}
+    actions={<><RunButton /><SaveBar kind="cfd" /></>} />;
 }
 
 function RunButton() {
@@ -38,7 +34,7 @@ function RunButton() {
   const active = usePart((s) => s.job?.status === 'queued' || s.job?.status === 'running');
   const canCancel = usePart((s) => Boolean(s.job?.id));
   const reason = uploading ? 'Loading CAD' : !part ? 'No CAD part' : !part.closed ? 'The part is open' : validSetup(setup);
-  return <Button size="sm" variant={active ? undefined : 'primary'} icon={active ? 'close' : 'play'}
+  return <Button className="cfd-run-button" size="sm" variant={active ? undefined : 'primary'} icon={active ? 'close' : 'play'}
     disabled={active ? !canCancel : Boolean(reason)} title={active ? undefined : reason || undefined} onClick={active ? cancel : run}>
     {active ? 'Cancel' : 'Run'}
   </Button>;
@@ -80,11 +76,7 @@ export function CfdPage() {
   useEffect(() => { initPart(); }, []);
   return <div className="page cfd-page">
     <main className="page__body">
-      <div className="thermal-head">
-        <PageHeader title="CFD" />
-        <SolveLine />
-        <div className="cfd-head__actions"><RunButton /><SaveBar kind="cfd" /></div>
-      </div>
+      <CfdTitle />
       <Section id="cfd-results" title="Results">
         <Bento className="cfd-results">
           <Tile flush className="cfd-stage">

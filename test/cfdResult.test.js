@@ -3,8 +3,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   bestView, cdText, checkFacts, convergenceRuns, dragBounds, dragMeanLine, editedRange, etaText,
-  frontalArea, legendFields, legendTicks, monitorPoints, numberText, rangeEndText, runLine, runOrder, settledLabels, settledRefs,
+  frontalArea, legendFields, legendTicks, monitorPoints, numberText, rangeEndText, runLine, runOrder, runStatusDetails,
+  settledLabels, settledRefs,
 } from '../src/features/cfd/result/format.js';
+
+test('the run status title includes the failure or the full progress summary', () => {
+  const setup = { fidelity: 'standard' }, plan = { levels: { draft: { minutes: 4 } } };
+  const cases = [
+    [{ status: 'failed', error: 'Surface mesh failed' }, 'Surface mesh failed'],
+    [{ status: 'failed' }, 'Run failed'],
+    [{ status: 'queued', setup }, 'Queued Draft 1/2 ~4 min'],
+    [{ status: 'running', setup, progress: { stage: 'solving', fidelity: 'standard', iteration: 440, of: 3000, etaSeconds: 120 } },
+      'Solving 440 / 3000 Standard 2/2 ~2 min'],
+  ];
+  for (const [job, text] of cases) assert.equal(runStatusDetails(job, plan).text, text);
+});
 
 function facts({ heat = -2, R = 2.8, dp = 4.1, coverage = 90, volume = -1, area = 0.7,
   settled = 920, quality = { fluid: 'ok', solid: 'ok' }, compare = true, mesh = {} } = {}) {

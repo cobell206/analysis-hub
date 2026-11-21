@@ -1,6 +1,6 @@
 // A calculator page's place in the user's projects, beside its title: the project and name of the calculation on
 // the page, Save (lit when it has been edited since) and New (the page back to a design of no one's); or, for a
-// design not saved yet, Save, which asks for the project and a name. kind: 'heatsink' | 'beam' | 'joint'.
+// design not saved yet, Save, which asks for the project and a name. kind: 'heatsink' | 'cfd' | 'beam' | 'joint'.
 import { useRef, useState } from 'react';
 import { Button, IconButton } from '../ui/Button.jsx';
 import { Field, TextInput } from '../ui/fields.jsx';
@@ -47,8 +47,9 @@ export function SaveBar({ kind }) {
   const save = async () => { setBusy(true); await saveOpen(kind); setBusy(false); };
   return (
     <div className="save-bar">
-      <a className="save-bar__project" href="/projects" onClick={(e) => go(e, '/projects')}>{open.project.name}</a>
-      <span className="save-bar__name">{open.name}</span>
+      <a className="save-bar__project" href="/projects" title={open.project.name} onClick={(e) => go(e, '/projects')}>{open.project.name}</a>
+      <span className="save-bar__separator" aria-hidden="true">›</span>
+      <span className="save-bar__name" title={open.name}>{open.name}</span>
       {asking
         ? <>
             <Button size="sm" onClick={() => { setAsking(false); startNew(kind); }}>Discard edits</Button>
@@ -58,7 +59,7 @@ export function SaveBar({ kind }) {
             <Button size="sm" variant={dirty ? 'primary' : undefined} icon="check" disabled={!dirty || busy} onClick={save}>{dirty ? 'Save' : 'Saved'}</Button>
             <IconButton size="sm" icon="plus" label="New calculation" onClick={() => (dirty ? setAsking(true) : startNew(kind))} />
           </>}
-      {error && dirty && <span className="save-bar__error" role="alert">{error}</span>}
+      {error && dirty && <p className="save-bar__error glass glass--strong" role="alert">{error}</p>}
     </div>
   );
 }
