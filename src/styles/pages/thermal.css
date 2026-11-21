@@ -1,16 +1,6 @@
-/* The thermal page: the title row with the solve line, the stat row, the temperature field tile, the charts beside
-   it, the warm-up readout, the flow tiles, the sensitivity table, its curves and the fin types against this design,
+/* The thermal page: the stat row, the temperature field tile, the charts beside it, the warm-up readout, the flow
+   tiles, the sensitivity table, its curves and the fin types against this design,
    the CFD check's results and pictures, and the fin type picker in Settings. */
-
-/* ---- title row: the title, then what is solved and the solver's state ---- */
-.thermal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-10); margin-bottom: calc(var(--space-6) - var(--page-gap, 0px)); }
-.thermal-head .page__head { margin-bottom: 0; }
-.solve-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-7); font-size: var(--fs-ui); color: var(--ink-2); }
-.solve-line__what { color: var(--ink); font-weight: 500; }
-.solve-line__status { display: inline-flex; align-items: center; gap: var(--space-3); }
-.solve-line__status .status { margin: 0; }
-/* the CFD check's run, in place of its button while it runs */
-.solve-line .status-note { font-size: var(--fs-ui); }
 
 /* ---- the temperature field ---- */
 .field-view { display: flex; flex-direction: column; gap: var(--space-6); flex: 1 1 auto; transition: opacity .15s; }

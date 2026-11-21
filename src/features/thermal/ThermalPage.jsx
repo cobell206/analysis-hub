@@ -3,7 +3,7 @@
 // which change helps most (a setting moved either way, one over a wider range, the other fin types). How far to trust the numbers is with the thermal resistance (KeyNumbers). Every input is in the
 // Settings drawer (the navbar's gear); the solver (engine/thermal) runs in a worker on every change.
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
-import { Bento, PageHeader, Section, SectionRow } from '../../components/layout/Bento.jsx';
+import { Bento, Section, SectionRow, TitleRow, TitleStatus } from '../../components/layout/Bento.jsx';
 import { Status } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
 import { useThermal } from '../../state/thermal.js';
@@ -51,20 +51,14 @@ function Results({ result, design, busy, running }) {
   );
 }
 
-// The line beside the title: what is being solved (its heat is with the key numbers), and the solver's state while it works or when it can't. The solve's
-// size and timings are in Settings, Solver.
-function SolveLine({ solve, design }) {
+function ThermalTitle({ solve, design }) {
   const ft = FIN_TYPES.find((t) => t.value === design.fin.type);
+  // Heat is with the key numbers; the solve's size and timings are in Settings.
   const what = `${ft.label}, ${FLUIDS[design.coolant.fluid].label.toLowerCase()} at ${fmt(design.coolant.Tin, 0)} °C`;
   let status = null;
-  if (solve.status === 'error') status = <><Status state="crit" size="sm" label="Can't solve" />{solve.error}</>;
-  else if (solve.status !== 'done') status = <><Icon name="spinner" className="icon-spin" />Solving…</>;
-  return (
-    <div className="solve-line">
-      <span className="solve-line__what">{what}</span>
-      <span className="solve-line__status" aria-live="polite">{status}</span>
-    </div>
-  );
+  if (solve.status === 'error') status = <TitleStatus icon={<Status state="crit" size="sm" label="Can't solve" />} text={solve.error} />;
+  else if (solve.status !== 'done') status = <TitleStatus icon={<Icon name="spinner" className="icon-spin" />} text="Solving…" />;
+  return <TitleRow title="Thermal" hint={PAGE_HINT} what={what} status={status} actions={<SaveBar kind="heatsink" />} />;
 }
 
 export function ThermalPage() {
@@ -73,11 +67,7 @@ export function ThermalPage() {
   return (
     <div className="page">
       <main className="page__body">
-        <div className="thermal-head">
-          <PageHeader title="Thermal" hint={PAGE_HINT} />
-          <SolveLine solve={solve} design={design} />
-          <SaveBar kind="heatsink" />
-        </div>
+        <ThermalTitle solve={solve} design={design} />
         {r && <>
           <Results result={r} design={design} busy={ok && !solve.steady} running={ok && solve.status === 'solving'} />
           <Sensitivity solve={solve} design={design} />

@@ -1,4 +1,4 @@
-/* Page shell, sticky top bar, sections and the bento grid. */
+/* Page shell, title row, sticky top bar, sections and the bento grid. */
 
 .page {
   max-width: var(--page-max);
@@ -6,9 +6,42 @@
   padding: var(--page-pad) var(--page-pad) var(--space-14);
 }
 .page:has(.dock) { padding-bottom: 96px; } /* room for the floating dock */
-/* The page title (components/layout PageHeader): first, full width, and 16 px above the first section, closer than
-   sections are to each other. A page that spaces its children sets --page-gap to that gap. Size: h1 in base.css. */
-.page__head { display: flex; align-items: center; gap: var(--space-5); margin-bottom: calc(var(--space-8) - var(--page-gap, 0px)); }
+
+/* Equal side tracks keep the solve summary centred as progress and actions change. */
+.title-row {
+  --title-row-side-min: 11rem;
+  display: grid; grid-template-columns: minmax(var(--title-row-side-min), 1fr) auto minmax(var(--title-row-side-min), 1fr);
+  grid-template-rows: var(--ctl-h); grid-template-areas: "title what end";
+  align-items: center; gap: var(--space-4);
+  margin-bottom: calc(var(--space-6) - var(--page-gap, 0px));
+}
+.title-row__title { grid-area: title; display: flex; align-items: center; gap: var(--space-5); white-space: nowrap; }
+.title-row__what {
+  grid-area: what; display: flex; align-items: center; gap: var(--space-7); min-width: 0;
+  font-size: var(--fs-ui); color: var(--ink); font-weight: 500;
+}
+.title-row__what > .seg { flex: none; flex-wrap: nowrap; }
+.title-row__end { grid-area: end; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-4); min-width: 0; }
+.title-row__actions {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--space-4);
+  flex: none; min-width: 0;
+  /* Reserve status space even while idle so progress leaves the controls in place. */
+  max-width: max(var(--title-row-actions-min, 0px), calc(100% - 3rem));
+}
+.title-row__status { min-width: 0; font-size: var(--fs-ui); color: var(--ink-2); }
+.title-row__status-content { display: flex; align-items: center; gap: var(--space-3); overflow: hidden; }
+.title-row__status-content > .status { flex: none; margin: 0; }
+.title-row__what-text, .title-row__status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@container workspace (max-width: 620px) {
+  .title-row {
+    grid-template-columns: auto repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, var(--ctl-h));
+    grid-template-areas: "title actions actions" "what what status";
+  }
+  .title-row__end { display: contents; }
+  .title-row__actions { grid-area: actions; max-width: none; }
+  .title-row__status { grid-area: status; justify-self: end; max-width: 100%; }
+}
 
 /* ---- navbar: one row with the brand, the page's section links, the Settings gear and the theme switch ---- */
 .navbar-wrap {
