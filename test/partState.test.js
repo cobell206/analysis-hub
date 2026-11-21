@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { placement } from '../src/lib/cfd/placement.js';
 import { KINDS } from '../src/state/kinds.js';
-import { DEFAULT_SETUP, initPart, run, setLayers, setSetup, show, usePart } from '../src/state/part.js';
+import { canShowResult, DEFAULT_SETUP, initPart, openFile, resultForTiles, run, setLayers, setSetup, show, usePart } from '../src/state/part.js';
 import { openCalculation, saveNew, saveOpen, startNew, unsaved, useProjects } from '../src/state/projects.js';
 
 function volume() {
@@ -47,6 +47,7 @@ test('polling shows the finished draft and replaces it with standard when its fi
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const route = url.replace(/^\/api\/cfd/, '');
     if (route === '/parts/sample') return Response.json(part);
+    if (route === '/parts?name=new.stl') return Response.json({ ...part, id: 'new' });
     if (route === '/plan') return Response.json({});
     if (route === '/part-jobs/latest') return Response.json(null);
     if (route === '/part-jobs') {
@@ -103,6 +104,22 @@ test('polling shows the finished draft and replaces it with standard when its fi
   show(null);
   assert.equal(state().view, null);
   assert.deepEqual(state().setup, { ...setup, physics: 'heat' });
+
+  show('standard');
+  await setImmediate();
+  assert.ok(state().view);
+  await openFile(new File(['solid new'], 'new.stl'));
+  assert.equal(state().setup.part, 'new');
+  assert.equal(state().setup.physics, 'heat');
+  assert.equal(state().job.id, job.id);
+  assert.equal(resultForTiles(state()).state, 'empty');
+  assert.equal(canShowResult(state()), false);
+  assert.equal(state().view, null);
+  show('standard');
+  await setImmediate();
+  assert.equal(state().shown, null);
+  assert.equal(state().view, null);
+  assert.equal(state().viewLoading, false);
 });
 
 test('restoring a drag job selects drag, and switching physics drops its result and resets duct margins', async (t) => {
@@ -265,6 +282,96 @@ test('result tiles retain the shown mesh through a rerun until its first mesh fi
   await loadSetup({ ...setup, part: 'other' });
   assert.equal(state().lastResult, null);
   assert.equal(tiles().state, 'empty');
+});
+
+for (const status of ['failed', 'cancelled']) {
+  test(`a ${status} rerun restores the previous readout and keeps its run heading`, async (t) => {
+    const { cancel, loadSetup, openRun, resultForTiles, run, setSetup, usePart } = await import(`../src/state/part.js?${status}`);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const part = { id: 'body', closed: true }, setup = { ...DEFAULT_SETUP, part: part.id };
+    const draft = { fidelity: 'draft', status: 'done', numbers: { Tmax: 25 } };
+    const last = { id: 'older', part, setup, status: 'done', runs: [draft] };
+    const next = { id: 'newer', part, setup: { ...setup, U: 5 }, status: 'queued', runs: [] };
+    let polled = { ...next, status: 'running' };
+    t.mock.method(globalThis, 'fetch', async (url) => {
+      if (url === '/api/cfd/parts/body') return Response.json(part);
+      if (url === '/api/cfd/part-jobs/older') return Response.json(last);
+      if (url === '/api/cfd/part-jobs') return Response.json(next);
+      if (url === '/api/cfd/part-jobs/newer') return Response.json(polled);
+      if (url === '/api/cfd/part-jobs/newer/cancel') return Response.json({ ...next, status: 'cancelled' });
+      if (url === '/api/cfd/plan') return Response.json({});
+      assert.fail(url);
+    });
+    const state = usePart.getState, tiles = () => resultForTiles(state());
+    const poll = async () => { t.mock.timers.tick(1500); await setImmediate(); };
+
+    await loadSetup(setup);
+    await openRun(last.id);
+    setSetup({ U: 5 });
+    assert.equal(tiles().state, undefined);
+    await run();
+    assert.equal(tiles().state, 'stale');
+    assert.equal(tiles().busy, true);
+    await poll();
+    assert.equal(state().job.status, 'running');
+    assert.equal(tiles().state, 'stale');
+
+    if (status === 'cancelled') await cancel();
+    else {
+      polled = { ...next, status };
+      await poll();
+    }
+    assert.equal(state().job.status, status);
+    assert.equal(tiles().state, undefined);
+    assert.equal(tiles().busy, false);
+    assert.equal(tiles().setupChanged, true);
+    assert.deepEqual(tiles().job.setup, setup);
+    assert.deepEqual(tiles().run, draft);
+  });
+}
+
+test('a rejected submission restores the selected Draft mesh and its view', async (t) => {
+  const { loadSetup, openRun, resultForTiles, run, show, usePart } = await import('../src/state/part.js?rejected');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const part = { id: 'body', closed: true }, setup = { ...DEFAULT_SETUP, part: part.id, fidelity: 'standard' };
+  const draft = { fidelity: 'draft', status: 'done', numbers: { Tmax: 25 }, view: true };
+  const standard = { ...draft, fidelity: 'standard', numbers: { Tmax: 24 } };
+  const job = { id: 'finished', part, setup, status: 'done', runs: [draft, standard] };
+  const submission = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/api/cfd/parts/body') return Response.json(part);
+    if (url === '/api/cfd/part-jobs/finished') return Response.json(job);
+    if (url === '/api/cfd/part-jobs') return submission.promise;
+    const match = /\/view\/(draft|standard)\/(.+)$/.exec(url);
+    if (match?.[2] === 'view.json') return Response.json({ Tin: match[1] === 'draft' ? 20 : 21,
+      volume: { speed: { max: 4 }, p: { min: -3, max: 2 } } });
+    if (match) return new Response(match[2] === 'volume.bin' ? volume() : new Uint8Array());
+    assert.fail(url);
+  });
+  const state = usePart.getState, tiles = () => resultForTiles(state());
+
+  await loadSetup(setup);
+  await openRun(job.id);
+  await setImmediate();
+  assert.equal(state().shown.fidelity, 'standard');
+  show('draft');
+  await setImmediate();
+  const { shown, view } = state();
+  assert.deepEqual(shown, { job: job.id, fidelity: 'draft' });
+  assert.equal(view.json.Tin, 20);
+
+  const rerun = run();
+  assert.equal(state().view, null);
+  assert.deepEqual(tiles().run, draft);
+  submission.resolve(Response.json({ error: 'Submission refused.' }, { status: 400 }));
+  await rerun;
+  assert.deepEqual(state().job, job);
+  assert.deepEqual(state().shown, shown);
+  assert.equal(state().view, view);
+  assert.equal(state().viewLoading, false);
+  assert.equal(state().error, 'Submission refused.');
+  assert.equal(tiles().state, undefined);
+  assert.deepEqual(tiles().run, draft);
 });
 
 test('a saved calculation submits its id and refreshes runs even while an older job is selected', async (t) => {
@@ -433,24 +540,53 @@ test('loading a saved setup supersedes a pending latest-job lookup and reports m
   const { initPart, loadSetup, usePart } = await import('../src/state/part.js?saved');
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const latest = Promise.withResolvers(), sample = { id: 'sample' }, kept = { id: 'kept' };
+  const replacement = Promise.withResolvers();
   t.mock.method(globalThis, 'fetch', async (url) => {
     if (url === '/api/cfd/part-jobs/latest') return latest.promise;
     if (url === '/api/cfd/parts/sample') return Response.json(sample);
-    if (url === '/api/cfd/parts/kept') return Response.json(kept);
+    if (url === '/api/cfd/parts/kept') return replacement.promise;
     if (url === '/api/cfd/parts/missing') return new Response(null, { status: 404 });
     assert.fail(url);
   });
   const initializing = initPart();
   const setup = { ...DEFAULT_SETUP, part: kept.id };
-  await loadSetup(setup);
+  const loading = loadSetup(setup);
   latest.resolve(Response.json({ id: 'latest', part: sample, setup: DEFAULT_SETUP, status: 'done', runs: [] }));
   await initializing;
+  assert.equal(usePart.getState().uploading, true);
+  replacement.resolve(Response.json(kept));
+  await loading;
+  assert.equal(usePart.getState().uploading, false);
   assert.deepEqual(usePart.getState().setup, setup);
   assert.deepEqual(usePart.getState().part, kept);
   assert.equal(usePart.getState().job, null);
   await loadSetup({ ...setup, part: 'missing' });
   assert.equal(usePart.getState().part, null);
+  assert.equal(usePart.getState().uploading, false);
   assert.equal(usePart.getState().partError, 'CAD part no longer stored.');
+});
+
+test('opening a saved run clears loading when it supersedes initialization', async (t) => {
+  const { initPart, openRun, usePart } = await import('../src/state/part.js?interrupted');
+  const setup = { ...DEFAULT_SETUP, part: 'cad' }, part = { id: setup.part };
+  const job = { id: 'saved', setup, part, status: 'done', runs: [] };
+  const loading = Promise.withResolvers();
+  useProjects.setState({ open: { cfd: { id: 'duct' } }, cfdRuns: [{ id: job.id }] });
+  t.after(() => useProjects.setState({ open: {}, cfdRuns: [] }));
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/api/cfd/parts/cad') return loading.promise;
+    if (url === '/api/cfd/part-jobs/saved') return Response.json(job);
+    assert.fail(url);
+  });
+  usePart.setState({ setup });
+
+  const initializing = initPart();
+  assert.equal(usePart.getState().uploading, true);
+  await openRun(job.id);
+  loading.resolve(Response.json(part));
+  await initializing;
+  assert.equal(usePart.getState().uploading, false);
+  assert.deepEqual(usePart.getState().job, job);
 });
 
 test('CFD headlines use the finest finished mesh and only the current setup', (t) => {
