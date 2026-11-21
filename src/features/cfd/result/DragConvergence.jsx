@@ -111,7 +111,7 @@ export function DragConvergence({ runs, state }) {
       <div className="cfd-convergence__keys">
         {legend.length > 0 && <Legend small label="Drag coefficient" items={legend} />}
       </div>
-      <DragPlot series={series} refs={series.length ? settledRefs(runs) : []} palette={palette} />
+      <DragPlot series={series} refs={settledRefs(runs)} palette={palette} />
     </Tile>
   );
 }

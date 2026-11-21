@@ -20,16 +20,17 @@ const DRAG_METRICS = [
 
 // The tile is headed by the mesh its numbers come from: a choice when the job has results on two that the view can
 // show. Once the set-up on the page is no longer the one that was run, it is headed by what was run.
-export function KeyNumbers({ result: { job, run, runs, physics, state, stale, busy, showable } }) {
+export function KeyNumbers({ result: { job, run, runs, physics, state, setupChanged, busy, showable } }) {
   const metrics = physics === 'drag' ? DRAG_METRICS : METRICS;
   const choices = runs.filter((entry) => entry.view).map(({ fidelity }) => ({ value: fidelity, label: FIDELITIES[fidelity] }));
   const choice = run && showable && choices.length > 1 && choices.some(({ value }) => value === run.fidelity);
   const mesh = FIDELITIES[run?.fidelity];
-  const title = stale ? runLine(job.part, job.setup) : mesh ?? 'Key numbers';
+  const describeRun = setupChanged || state === 'stale';
+  const title = describeRun ? runLine(job.part, job.setup) : mesh ?? 'Key numbers';
   return (
     <Tile className="key-numbers cfd-numbers" state={state} aria-busy={busy || undefined}
-      title={(!choice || stale) && <h3><span title={title}>{title}</span></h3>}
-      unit={stale && !choice ? mesh : undefined}
+      title={(!choice || describeRun) && <h3><span title={title}>{title}</span></h3>}
+      unit={describeRun && !choice ? mesh : undefined}
       actions={choice ? <Segmented label="Run shown" options={choices} value={run.fidelity} onChange={show} /> : undefined}>
       {metrics.map(({ key, name, unit: defaultUnit, decimals, measure }) => {
         const number = run?.numbers[key];

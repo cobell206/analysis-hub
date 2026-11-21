@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  bestView, cdText, checkFacts, convergenceRuns, dragBounds, dragLayout, dragMeanLine, editedRange, etaText,
+  bestView, cdText, checkFacts, convergenceFrame, convergenceRuns, dragBounds, dragLayout, dragMeanLine, editedRange, etaText,
   frontalArea, legendFields, legendTicks, monitorPoints, numberText, rangeEndText, runLine, runOrder, runStatusDetails,
   settledLabels, settledRefs,
 } from '../src/features/cfd/result/format.js';
@@ -168,6 +168,37 @@ function dragJob() {
     plan: { physics: 'drag', reference: { area: numbers.area, length: 1090, Re: 3e6, blockagePct: 2 } },
     progress: null, runs: [draft, standard], sensitivity: { from: 'draft', to: 'standard', cdPct: -3, dpPct: 12, RPct: null } };
 }
+
+test('convergence follows a reopened run of either physics and the selected mesh', () => {
+  const heat = { id: 'heat', status: 'done', setup: { part: 'body' }, runs: [
+    { fidelity: 'draft', status: 'done', numbers: { Tmax: 5 }, history: { iteration: [10, 20], Tmax: [3, 5] } },
+  ] };
+  const drag = { ...dragJob(), part: { id: 'body' } };
+  for (const [job, physics, setupPhysics] of [[heat, 'heat', 'drag'], [drag, 'drag', 'heat']]) {
+    const setup = { part: 'body', physics: setupPhysics };
+    const shown = { job: job.id, fidelity: 'draft' };
+    assert.deepEqual(convergenceFrame({ job, shown, setup, savedRun: true }), {
+      physics, runs: job.runs.map((run) => ({ ...run, dimmed: run.fidelity !== 'draft' })), state: undefined,
+    });
+    assert.deepEqual(convergenceFrame({ job, shown, setup }), { physics: setupPhysics, runs: [], state: 'empty' });
+  }
+});
+
+test('convergence distinguishes empty, loading and live frames', () => {
+  const setup = { part: 'body', physics: 'drag' };
+  const job = { id: 'drag', status: 'queued', setup, runs: [] };
+  const empty = { physics: 'drag', runs: [], state: 'empty' };
+  assert.deepEqual(convergenceFrame({ setup }), empty);
+  assert.deepEqual(convergenceFrame({ setup, job: { ...job, part: { id: 'other' } } }), empty);
+  assert.deepEqual(convergenceFrame({ setup, job: { ...job, status: 'failed' } }), empty);
+  for (const status of ['queued', 'running']) {
+    assert.deepEqual(convergenceFrame({ setup, job: { ...job, status } }), { ...empty, state: 'loading' });
+  }
+  const progress = { fidelity: 'draft', history: { iteration: [10, 20], cd: [0.4, 0.37] } };
+  assert.deepEqual(convergenceFrame({ setup, job: { ...job, status: 'running', progress } }), {
+    physics: 'drag', runs: [{ ...progress, dimmed: false }], state: undefined,
+  });
+});
 
 test('drag figures use three significant digits and switch frontal area units at 0.1 m²', () => {
   const { numbers } = dragJob().runs[1];

@@ -8,6 +8,10 @@ export const FIELD_DECIMALS = { T: 1, air: 1, speed: 2, p: 2, cp: 2 };
 
 export const runOrder = (fidelity) => ({ draft: ['draft'], standard: ['draft', 'standard'], fine: ['standard', 'fine'] })[fidelity] ?? [];
 export const finishedRuns = (job) => (job?.runs ?? []).filter((run) => run.status === 'done' && run.numbers);
+export const physicsOf = (setup) => setup?.physics ?? 'heat';
+export const matchesPartAndPhysics = (job, setup) => !!job && (job.part?.id ?? job.setup?.part) === setup.part
+  && physicsOf(job.setup) === setup.physics;
+export const canShowResult = ({ job, setup, savedRun = false }) => !!job && (savedRun || matchesPartAndPhysics(job, setup));
 
 // What a run solves, in a line: the part, the physics and the air speed (and a heat run's power).
 export const runLine = (part, setup) => [part.name, setup.physics ?? 'heat', `${setup.U} m/s`,
@@ -58,6 +62,15 @@ export function convergenceRuns(job, shown) {
   const traces = runs.map((run) => ({ ...run, dimmed: run.fidelity !== selected }));
   if (hasLive) traces.push({ fidelity: live.fidelity, history: live.history, dimmed: false });
   return traces;
+}
+
+export function convergenceFrame({ job, shown, setup, savedRun }) {
+  if (!canShowResult({ job, setup, savedRun })) return { physics: setup.physics, runs: [], state: 'empty' };
+
+  const runs = convergenceRuns(job, shown);
+  const active = job.status === 'queued' || job.status === 'running';
+  const state = runs.length ? undefined : active ? 'loading' : 'empty';
+  return { physics: physicsOf(job.setup), runs, state };
 }
 
 export function legendFields({ surface, section, sectionField, streamlines, streamColour }, drag) {
@@ -142,9 +155,12 @@ export function dragBounds(traces) {
 export function dragLayout(series, refs, width, fontPx) {
   const x1 = Math.max(1, ...series.map(({ pts }) => pts.at(-1)[0]), ...refs.map(({ x }) => x));
   const [lo, hi] = dragBounds(series.flatMap(({ pts, mean }) => mean ? [pts, [[mean.end, mean.cd]]] : [pts]));
-  const yt = chartTicks(lo, hi, 3);
-  const digits = Math.max(0, -Math.floor(Math.log10(yt.step)));
-  const yTicks = series.length ? yt.ticks.map((y) => ({ y, text: fmt(y, digits) })) : [];
+  let yTicks = [];
+  if (series.length) {
+    const { ticks, step } = chartTicks(lo, hi, 3);
+    const digits = Math.max(0, -Math.floor(Math.log10(step)));
+    yTicks = ticks.map((y) => ({ y, text: fmt(y, digits) }));
+  }
   const L = Math.ceil(26 + Math.max(0, ...yTicks.map(({ text }) => tickWidth(text, fontPx)))), R = width - 12;
   const span = Math.max(1, R - L);
   const xt = series.length ? chartTicks(0, x1, span > 420 ? 6 : span > 200 ? 4 : 3) : { ticks: [], step: 1 };

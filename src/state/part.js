@@ -5,12 +5,13 @@ import { validSetup } from '../lib/cfd/placement.js';
 import { attachPartJob, cancelPartJob, getPart, getPartJob, getPartView, latestPartJob, planPart, samplePart, startPartJob, uploadPart } from '../lib/cfd/api.js';
 import { fieldRanges } from '../lib/view3d/colormap.js';
 import { parseVolume } from '../lib/view3d/layers/parse.js';
-import { bestView, finishedRuns, resultRun } from '../features/cfd/result/format.js';
+import { bestView, canShowResult, finishedRuns, matchesPartAndPhysics, physicsOf, resultRun } from '../features/cfd/result/format.js';
 import { refreshCfdRuns, useProjects } from './projects.js';
 
-export const DEFAULT_SETUP = { part: 'sample', physics: 'heat', flow: '+x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'draft' };
+export { canShowResult };
+
+export const DEFAULT_SETUP = { part: 'sample', physics: physicsOf(), flow: '+x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'draft' };
 const STORED = 'analysis-cfd-setup';
-const physicsOf = (setup) => setup?.physics ?? DEFAULT_SETUP.physics;
 const withDefaults = (setup) => ({ ...DEFAULT_SETUP, ...setup, physics: physicsOf(setup) });
 // Before the CFD page has opened in this window, the set-up is the one it last held (Projects compares it with a save).
 const lastSetup = () => { const saved = loadJSON(STORED, null); return saved ? withDefaults(saved) : DEFAULT_SETUP; };
@@ -61,23 +62,21 @@ function estimate() {
 
 const views = new Map();
 let following = true, viewRequest;
-export const canShowResult = ({ job, setup, savedRun }) => job && (savedRun || physicsOf(job.setup) === setup.physics);
-const matchesPartAndPhysics = (job, setup) => !!job && (job.part?.id ?? job.setup?.part) === setup.part
-  && physicsOf(job.setup) === setup.physics;
 
 export function resultForTiles(state) {
-  const { job, shown, setup, savedRun, lastResult } = state;
-  const currentJob = savedRun || matchesPartAndPhysics(job, setup);
+  const { job, shown, setup, lastResult } = state;
+  const currentJob = canShowResult(state);
   const current = currentJob ? finishedRuns(job) : [];
-  const previous = !current.length ? lastResult : null;
+  const previous = !current.length && canShowResult({ job: lastResult?.job, setup }) ? lastResult : null;
   const source = previous?.job ?? job;
   const runs = previous ? finishedRuns(source) : current;
   const run = resultRun(source, previous ? previous.shown : shown, runs);
-  const stale = !!run && (!!previous || !sameSetup(source.setup, setup));
+  const setupChanged = !!run && !sameSetup(source.setup, setup);
   const running = currentJob && active(job);
-  return { job: source, run, runs, stale, physics: run ? physicsOf(source.setup) : setup.physics,
+  const stale = running && !!run && (!!previous || setupChanged);
+  return { job: source, run, runs, setupChanged, physics: run ? physicsOf(source.setup) : setup.physics,
     state: stale ? 'stale' : run ? undefined : running ? 'loading' : 'empty',
-    busy: running && (stale || !run), showable: !previous && !!canShowResult(state) };
+    busy: stale || (running && !run), showable: !previous && currentJob };
 }
 
 // Keep edited ranges when another fidelity arrives and follow the new defaults for the other fields.
@@ -272,7 +271,7 @@ export async function openRun(id, calculation = useProjects.getState().open.cfd?
     const job = await getPartJob(id);
     if (!selected()) return;
     partRequest++;
-    write({ ...closeView(), savedRun: true, error: null, ...(read().job?.id !== id ? { lastResult: null } : {}) });
+    write({ ...closeView(), uploading: false, savedRun: true, error: null, ...(read().job?.id !== id ? { lastResult: null } : {}) });
     following = true;
     acceptJob(job);
     if (active(job)) pollJob(job, calculation);
@@ -352,7 +351,7 @@ export function setSetup(patch) {
 }
 
 export async function run() {
-  const { part, setup, uploading, job, plan, savedRun, shown, lastResult } = read();
+  const { part, setup, uploading, job, plan, savedRun, shown, view, layers, lastResult } = read();
   if (!part?.closed || uploading || validSetup(setup) || active(job)) return;
   selection++;
   const calculation = useProjects.getState().open.cfd?.id;
@@ -369,9 +368,11 @@ export async function run() {
     pollJob(next, calculation);
     await refreshCfdRuns(calculation);
   } catch (e) {
-    if (read().job !== pending) return;
+    const current = read();
+    if (current.job !== pending) return;
     following = false;
-    write({ job, savedRun, error: message(e, 'Run could not start.') });
+    write({ job, ...(current.setup === setup ? { savedRun, shown, view, layers, lastResult } : {}),
+      error: message(e, 'Run could not start.') });
   } finally {
     if (submitting === request) submitting = null;
   }
