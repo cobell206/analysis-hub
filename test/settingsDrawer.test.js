@@ -1,0 +1,84 @@
+// The Settings drawer's first frame and its automatic opening on the first visit to a calculator.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { navigate } from '../src/lib/route.js';
+
+function stubWindow(t, pathname, innerWidth) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const window = Object.assign(new EventTarget(), {
+    location: { pathname },
+    innerWidth,
+    matchMedia(query) {
+      assert.equal(query, '(min-width: 1100px)');
+      return { matches: this.innerWidth >= 1100 };
+    },
+    history: { pushState(_state, _unused, path) { window.location.pathname = path; } },
+    scrollTo() {},
+  });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: window });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else delete globalThis.window;
+  });
+  return window;
+}
+
+for (const [path, page, opensWide] of [
+  ['/', 'thermal', false],
+  ['/projects', 'projects', false],
+  ['/cfd', 'cfd', true],
+  ['/beam', 'beam', true],
+  ['/joints', 'joint', true],
+]) {
+  for (const width of [1099, 1100]) {
+    test(`${path} starts with the right drawer state at ${width} px`, async (t) => {
+      stubWindow(t, path, width);
+      const { useSettingsDrawer } = await import(`../src/state/settingsDrawer.js?${page}-${width}`);
+      const initial = useSettingsDrawer.getInitialState();
+      assert.deepEqual([initial.page, initial.open], [page, width === 1100 && opensWide]);
+    });
+  }
+}
+
+test('Projects to Beam publishes the new page and open drawer in one update', async (t) => {
+  const window = stubWindow(t, '/projects', 1440);
+  const { useSettingsDrawer } = await import('../src/state/settingsDrawer.js?navigation');
+  const transitions = [];
+  t.after(useSettingsDrawer.subscribe(({ page, open }) => transitions.push([window.location.pathname, page, open])));
+
+  navigate('/beam');
+
+  assert.deepEqual(transitions, [['/beam', 'beam', true]]);
+});
+
+test('a closed drawer stays closed on return, and another calculator can still open it', async (t) => {
+  const window = stubWindow(t, '/beam', 1440);
+  const { useSettingsDrawer } = await import('../src/state/settingsDrawer.js?revisit');
+  const state = useSettingsDrawer.getState;
+  state().setOpen(false);
+  navigate('/projects');
+  window.location.pathname = '/beam';
+  window.dispatchEvent(new Event('popstate'));
+  assert.deepEqual([state().page, state().open], ['beam', false]);
+
+  window.location.pathname = '/joints';
+  window.dispatchEvent(new Event('popstate'));
+  assert.deepEqual([state().page, state().open], ['joint', true]);
+
+  navigate('/projects');
+  navigate('/');
+  assert.deepEqual([state().page, state().open], ['thermal', true]);
+});
+
+test('a first visit at a narrow width uses the page’s automatic opening', async (t) => {
+  const window = stubWindow(t, '/projects', 1099);
+  const { useSettingsDrawer } = await import('../src/state/settingsDrawer.js?narrow');
+  const state = useSettingsDrawer.getState;
+  navigate('/cfd');
+  assert.deepEqual([state().page, state().open], ['cfd', false]);
+
+  window.innerWidth = 1440;
+  navigate('/');
+  navigate('/cfd');
+  assert.deepEqual([state().page, state().open], ['cfd', false]);
+});
