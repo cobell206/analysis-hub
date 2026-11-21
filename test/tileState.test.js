@@ -37,12 +37,15 @@ test('busy aliases stale when tile state is omitted', () => {
   const render = (props) => renderToStaticMarkup(createElement(Tile, props));
   assert.equal(render({ busy: true }), render({ state: 'stale' }));
   assert.equal(render({ busy: true, state: 'empty' }), render({ state: 'empty' }));
+  // a state that is not one of the three is ignored, not turned into a class
+  assert.equal(render({ state: 'Loading' }), render({}));
+  assert.equal(render({ busy: true, state: 'busy' }), render({ state: 'stale' }));
   assert.equal(render({ busy: false }), render({}));
 });
 
 test('value placeholder defaults to five characters and accepts a different width', () => {
-  assert.equal(renderToStaticMarkup(createElement(Ph)), '<span class="ph" style="--ph:5"></span>');
-  assert.equal(renderToStaticMarkup(createElement(Ph, { n: 8 })), '<span class="ph" style="--ph:8"></span>');
+  assert.equal(renderToStaticMarkup(createElement(Ph)), '<span class="ph" style="--ph:5">–</span>');
+  assert.equal(renderToStaticMarkup(createElement(Ph, { n: 8 })), '<span class="ph" style="--ph:8">–</span>');
 });
 
 test('stat and key/value list use placeholders for nullish values and keep zero', () => {

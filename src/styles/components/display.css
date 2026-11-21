@@ -31,10 +31,8 @@
 .status-note .status { flex: none; margin: 2px 0 0; }
 
 /* ---- value placeholder ---- */
-.ph { display: inline-block; min-width: calc(var(--ph, 5) * 1ch); }
-.ph::before { content: "–"; color: var(--muted); }
-.is-loading .ph { background: var(--line); border-radius: var(--radius-xs); animation: ph-pulse 1.2s .25s ease-in-out infinite alternate; }
-.is-loading .ph::before { visibility: hidden; }
+.ph { display: inline-block; min-width: calc(var(--ph, 5) * 1ch); color: var(--muted); }
+.is-loading .ph { color: transparent; background: var(--line); border-radius: var(--radius-xs); animation: ph-pulse 1.2s .25s ease-in-out infinite alternate; }
 @keyframes ph-pulse { to { opacity: .6; } }
 @media (prefers-reduced-motion: reduce) { .is-loading .ph { animation: none; } }
 
