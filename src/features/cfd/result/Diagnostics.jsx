@@ -2,14 +2,14 @@
 import { useRef } from 'react';
 import { Chart } from '../../../components/charts/Chart.jsx';
 import { Bento, Section, Tile } from '../../../components/layout/Bento.jsx';
-import { KeyValues, Legend, Status } from '../../../components/ui/display.jsx';
+import { KeyValues, Legend, Ph, Status } from '../../../components/ui/display.jsx';
 import { useElementWidth } from '../../../hooks/useElementWidth.js';
 import { usePalette } from '../../../hooks/useTheme.js';
 import { layoutChart } from '../../../lib/chartLayout.js';
 import { fmt } from '../../../lib/format.js';
 import { usePart } from '../../../state/part.js';
 import { DragConvergence } from './DragConvergence.jsx';
-import { checkFacts, convergenceRuns, FIDELITIES, finishedRuns, monitorPoints, resultRun, settledLabels, settledRefs } from './format.js';
+import { checkFacts, convergenceRuns, FIDELITIES, monitorPoints, settledLabels, settledRefs } from './format.js';
 
 const temperature = [
   { field: 'Tmax', label: 'Hottest', color: 't-peak' },
@@ -101,15 +101,16 @@ export function Convergence() {
   );
 }
 
-export function Checks() {
-  const job = usePart((s) => s.job);
-  const shown = usePart((s) => s.shown);
-  const runs = finishedRuns(job), run = resultRun(job, shown, runs);
-  if (!run) return null;
+export function Checks({ result: { job, run, runs, physics, state, busy } }) {
   return (
-    <Tile title="Checks" className="cfd-checks">
-      <KeyValues items={checkFacts(job, run, runs).map(({ label, value, state, statusLabel }) =>
-        [label, <><Status state={state} size="sm" label={statusLabel} />{value}</>])} />
+    <Tile title="Checks" className="cfd-checks" state={state} aria-busy={busy || undefined}>
+      <KeyValues items={checkFacts(job, run, runs, physics).map(({ label, value, state, statusLabel }) =>
+        [label, <>
+          <Status state={state} size="sm" label={statusLabel} />
+          <span className={label === 'Mesh' ? 'cfd-check-value cfd-check-value--mesh' : 'cfd-check-value'} title={value}>
+            {value ?? <Ph />}
+          </span>
+        </>])} />
     </Tile>
   );
 }

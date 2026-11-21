@@ -175,7 +175,7 @@ test('drag checks use fluid mesh quality, the area error and Cd change, with unm
   assert.deepEqual(rows.map(({ label, value, state }) => [label, value, state]), [
     ['Wall layers', '92.0%', 'good'], ['Surface area error', '−1.0%', 'good'], ['Mesh quality', '0 failed', 'good'],
     ['Blockage', '2.0%', 'good'], ['Drag steadiness', '1.0%', 'good'], ['Mesh sensitivity', '−3.0%', 'good'],
-    ['Pressure / friction', '85.0% / 15.0%', undefined],
+    ['Separation', undefined, undefined], ['Pressure / friction', '85.0% / 15.0%', undefined],
   ]);
   for (const [state, coverage, area, blockage, cdSD, change] of [
     ['warn', 60, 3, 5, 0.0111, 10], ['crit', 59.9, -3.01, 5.01, 0.0112, -10.01],
@@ -209,12 +209,16 @@ test('drag checks warn about smooth separation after mesh sensitivity within the
     Object.assign(job.plan.reference, reference);
     const rows = checkFacts(job, job.runs[1]), index = rows.findIndex(({ label }) => label === 'Separation');
     const description = JSON.stringify(reference);
-    if (warns) {
-      assert.equal(rows[index - 1]?.label, 'Mesh sensitivity', description);
-      assert.deepEqual(rows[index], { label: 'Separation', value: 'Smooth surface', state: 'warn' }, description);
-    } else {
-      assert.equal(index, -1, description);
-    }
+    assert.equal(rows[index - 1]?.label, 'Mesh sensitivity', description);
+    assert.deepEqual(rows[index], { label: 'Separation', value: warns ? 'Smooth surface' : undefined,
+      state: warns ? 'warn' : undefined }, description);
+  }
+});
+
+test('before a result, each physics keeps its check labels and leaves all values unmarked', () => {
+  const drag = dragJob();
+  for (const [physics, ready] of [['heat', Object.keys(facts())], ['drag', checkFacts(drag, drag.runs[1]).map(({ label }) => label)]]) {
+    assert.deepEqual(checkFacts(null, null, [], physics), ready.map((label) => ({ label })));
   }
 });
 
@@ -224,8 +228,8 @@ test('drag checks leave unavailable ratios and mesh sensitivity unmarked', () =>
   job.sensitivity = null;
   Object.assign(run.numbers, { drag: 0, cd: 0 });
   const selected = checkFacts(job, run);
-  assert.deepEqual(selected.slice(-3).map(({ value, state }) => [value, state]), [
-    ['–', undefined], ['–', undefined], ['– / –', undefined],
+  assert.deepEqual(selected.slice(-4).map(({ value, state }) => [value, state]), [
+    ['–', undefined], ['–', undefined], [undefined, undefined], ['– / –', undefined],
   ]);
 });
 

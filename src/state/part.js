@@ -1,11 +1,11 @@
-// The CAD part, editable set-up, mesh estimates, and the current CFD job and result selection.
+// The CAD part, editable set-up, mesh estimates, and the CFD job, result selection and retained readout.
 import { create } from 'zustand';
 import { loadJSON, saveJSON } from '../lib/format.js';
 import { validSetup } from '../lib/cfd/placement.js';
 import { attachPartJob, cancelPartJob, getPart, getPartJob, getPartView, latestPartJob, planPart, samplePart, startPartJob, uploadPart } from '../lib/cfd/api.js';
 import { fieldRanges } from '../lib/view3d/colormap.js';
 import { parseVolume } from '../lib/view3d/layers/parse.js';
-import { bestView } from '../features/cfd/result/format.js';
+import { bestView, finishedRuns, resultRun } from '../features/cfd/result/format.js';
 import { refreshCfdRuns, useProjects } from './projects.js';
 
 export const DEFAULT_SETUP = { part: 'sample', physics: 'heat', flow: '+x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'draft' };
@@ -23,8 +23,8 @@ function defaultLayers(physics) {
 }
 
 export const usePart = create(() => ({
-  part: null, partError: null, uploading: false, setup: lastSetup(), plan: null, planning: false, job: null, error: null,
-  savedRun: false,
+  part: null, partError: null, uploading: true, setup: lastSetup(), plan: null, planning: false, job: null, error: null,
+  savedRun: false, lastResult: null,
   shown: null, view: null, viewLoading: false,
   layers: defaultLayers(DEFAULT_SETUP.physics),
   probe: null,
@@ -62,6 +62,23 @@ function estimate() {
 const views = new Map();
 let following = true, viewRequest;
 export const canShowResult = ({ job, setup, savedRun }) => job && (savedRun || physicsOf(job.setup) === setup.physics);
+const matchesPartAndPhysics = (job, setup) => !!job && (job.part?.id ?? job.setup?.part) === setup.part
+  && physicsOf(job.setup) === setup.physics;
+
+export function resultForTiles(state) {
+  const { job, shown, setup, savedRun, lastResult } = state;
+  const currentJob = savedRun || matchesPartAndPhysics(job, setup);
+  const current = currentJob ? finishedRuns(job) : [];
+  const previous = !current.length ? lastResult : null;
+  const source = previous?.job ?? job;
+  const runs = previous ? finishedRuns(source) : current;
+  const run = resultRun(source, previous ? previous.shown : shown, runs);
+  const stale = !!run && (!!previous || !sameSetup(source.setup, setup));
+  const running = currentJob && active(job);
+  return { job: source, run, runs, stale, physics: run ? physicsOf(source.setup) : setup.physics,
+    state: stale ? 'stale' : run ? undefined : running ? 'loading' : 'empty',
+    busy: running && (stale || !run), showable: !previous && !!canShowResult(state) };
+}
 
 // Keep edited ranges when another fidelity arrives and follow the new defaults for the other fields.
 function dragRanges(layers, previous, next) {
@@ -137,7 +154,7 @@ const polls = new Map();
 // (submitting: the job request in flight, so a save made meanwhile can wait for the job's id)
 let selection = 0, cancelling = false, submitting = null;
 function acceptJob(job) {
-  write({ job });
+  write({ job, ...(matchesPartAndPhysics(job, read().setup) && finishedRuns(job).length ? { lastResult: null } : {}) });
   followView(job);
 }
 
@@ -183,9 +200,11 @@ function pollJob(job, calculation) {
 
 let partRequest = 0;
 function putPart(part, setup, patch) {
-  const changed = setup.physics !== read().setup.physics;
+  const previous = read();
+  const changed = setup.physics !== previous.setup.physics;
   write({ ...closeView(), part, setup, savedRun: false, plan: null, uploading: false, partError: null,
-    ...(changed ? { layers: defaultLayers(setup.physics) } : {}), ...patch });
+    ...(changed ? { layers: defaultLayers(setup.physics) } : {}),
+    ...(changed || part?.id !== previous.part?.id ? { lastResult: null } : {}), ...patch });
   estimate();
 }
 
@@ -222,7 +241,7 @@ let started = false;
 async function replaceSetup(inputs, request, fallback) {
   started = true;
   const current = ++partRequest, picked = ++selection, setup = withDefaults(inputs);
-  putPart(null, setup, { uploading: true, job: null, error: null });
+  putPart(null, setup, { uploading: true, job: null, lastResult: null, error: null });
   saveJSON(STORED, setup);
   try {
     const part = await request();
@@ -253,7 +272,7 @@ export async function openRun(id, calculation = useProjects.getState().open.cfd?
     const job = await getPartJob(id);
     if (!selected()) return;
     partRequest++;
-    write({ ...closeView(), savedRun: true, error: null });
+    write({ ...closeView(), savedRun: true, error: null, ...(read().job?.id !== id ? { lastResult: null } : {}) });
     following = true;
     acceptJob(job);
     if (active(job)) pollJob(job, calculation);
@@ -326,20 +345,21 @@ export function setSetup(patch) {
   if (changed) delete next.margins;
   else if (patch.margins) next.margins = { ...setup.margins, ...patch.margins };
   if (sameSetup(setup, next)) return;
-  write({ ...closeView(), setup: next, savedRun: false, plan: null, ...(changed ? { layers: defaultLayers(next.physics) } : {}) });
+  write({ ...closeView(), setup: next, savedRun: false, plan: null,
+    ...(changed ? { layers: defaultLayers(next.physics), lastResult: null } : {}) });
   if (part) saveJSON(STORED, next);
   estimate();
 }
 
 export async function run() {
-  const { part, setup, uploading, job, plan, savedRun } = read();
+  const { part, setup, uploading, job, plan, savedRun, shown, lastResult } = read();
   if (!part?.closed || uploading || validSetup(setup) || active(job)) return;
   selection++;
   const calculation = useProjects.getState().open.cfd?.id;
   const pending = { id: null, status: 'queued', submitted: null, finished: null, error: null,
     setup, part, plan, progress: null, runs: [], sensitivity: null };
-  show(null);
-  write({ savedRun: false, job: pending, error: null });
+  const previous = matchesPartAndPhysics(job, setup) && finishedRuns(job).length ? { job, shown } : lastResult;
+  write({ ...closeView(), savedRun: false, job: pending, lastResult: previous, error: null });
   following = true;
   const request = startPartJob(setup, calculation);
   submitting = request;

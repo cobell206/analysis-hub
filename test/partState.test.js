@@ -194,6 +194,79 @@ test('restoring a drag job selects drag, and switching physics drops its result 
   assert.equal(state().plan.place.box.hi[0] - state().plan.place.box.lo[0], 8002);
 });
 
+test('result tiles retain the shown mesh through a rerun until its first mesh finishes', async (t) => {
+  const { loadSetup, openRun, resultForTiles, run, setSetup, usePart } = await import('../src/state/part.js?readout');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const part = { id: 'body', closed: true };
+  const setup = { ...DEFAULT_SETUP, part: part.id, fidelity: 'standard' };
+  const mesh = (fidelity, Tmax) => ({ fidelity, status: 'done', numbers: { Tmax } });
+  const draft = mesh('draft', 25);
+  const last = { id: 'older', part, setup, status: 'done', runs: [draft, mesh('standard', 24)] };
+  const next = { id: 'newer', part, setup: { ...setup, U: 5 }, status: 'queued', runs: [] };
+  const firstSubmission = Promise.withResolvers();
+  let submitted = 0, polled = next;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/api/cfd/parts/body') return Response.json(part);
+    if (url === '/api/cfd/parts/other') return Response.json({ ...part, id: 'other' });
+    if (url === '/api/cfd/part-jobs/older') return Response.json(last);
+    if (url === '/api/cfd/part-jobs') {
+      submitted++;
+      if (submitted === 1) return firstSubmission.promise;
+      return Response.json(submitted === 2 ? next : { ...next, id: 'later' });
+    }
+    if (url === '/api/cfd/part-jobs/newer') return Response.json(polled);
+    if (url === '/api/cfd/plan') return Response.json({});
+    assert.fail(url);
+  });
+  const state = usePart.getState;
+  const tiles = () => resultForTiles(state());
+  const poll = async () => { t.mock.timers.tick(1500); await setImmediate(); };
+
+  assert.equal(state().uploading, true);
+  await loadSetup(setup);
+  assert.equal(tiles().state, 'empty');
+  const loading = run();
+  assert.equal(tiles().state, 'loading');
+  firstSubmission.resolve(Response.json({ ...next, status: 'cancelled' }));
+  await loading;
+  assert.equal(tiles().state, 'empty');
+
+  await openRun(last.id);
+  setSetup({ U: 5 });
+  usePart.setState({ shown: { job: last.id, fidelity: 'draft' } });
+  assert.deepEqual(tiles().run, draft);
+  const rerun = run();
+  assert.equal(state().job.id, null);
+  assert.equal(tiles().state, 'stale');
+  assert.equal(tiles().job.setup.U, setup.U);
+  assert.deepEqual(tiles().run, draft);
+  await rerun;
+  assert.equal(tiles().state, 'stale');
+
+  const newer = mesh('draft', 20);
+  polled = { ...next, status: 'running', runs: [newer] };
+  await poll();
+  assert.deepEqual(tiles().run, newer);
+  assert.equal(tiles().state, undefined);
+  assert.equal(state().lastResult, null);
+  polled = { ...polled, status: 'done' };
+  await poll();
+
+  await run();
+  assert.equal(tiles().state, 'stale');
+  setSetup({ physics: 'drag' });
+  assert.equal(state().lastResult, null);
+  assert.equal(tiles().state, 'empty');
+  assert.equal(tiles().physics, 'drag');
+  await openRun(last.id);
+  setSetup({ physics: 'heat' });
+  await run();
+  assert.equal(tiles().state, 'stale');
+  await loadSetup({ ...setup, part: 'other' });
+  assert.equal(state().lastResult, null);
+  assert.equal(tiles().state, 'empty');
+});
+
 test('a saved calculation submits its id and refreshes runs even while an older job is selected', async (t) => {
   const { loadSetup, openRun, run, usePart } = await import('../src/state/part.js?runs');
   t.mock.timers.enable({ apis: ['setTimeout'] });

@@ -184,8 +184,9 @@ const share = (value, total) => Number.isFinite(value) && Number.isFinite(total)
   ? Number((100 * (value / total)).toPrecision(15)) : null;
 
 function dragFacts(job, { mesh, numbers }, wallLayers) {
-  const area = mesh?.areaErrorPct, { blockagePct: blockage, smoothAftPct, Re } = job.plan?.reference ?? {};
-  const steadiness = share(numbers.cdSD, Math.abs(numbers.cd ?? NaN)), sensitivity = job.sensitivity?.cdPct;
+  const area = mesh?.areaErrorPct, { blockagePct: blockage, smoothAftPct, Re } = job?.plan?.reference ?? {};
+  const steadiness = share(numbers.cdSD, Math.abs(numbers.cd ?? NaN)), sensitivity = job?.sensitivity?.cdPct;
+  const separation = smoothAftPct >= 50 && Re >= 2000 && Re < 1_000_000;
   return [
     wallLayers,
     { label: 'Surface area error', value: percent(area, true), state: within(magnitude(area), 1, 3) },
@@ -193,19 +194,14 @@ function dragFacts(job, { mesh, numbers }, wallLayers) {
     { label: 'Blockage', value: percent(blockage), state: within(blockage, 2, 5) },
     { label: 'Drag steadiness', value: percent(steadiness), state: within(steadiness, 1, 3) },
     { label: 'Mesh sensitivity', value: percent(sensitivity, true), state: within(magnitude(sensitivity), 3, 10) },
-    ...(smoothAftPct >= 50 && Re >= 2000 && Re < 1_000_000
-      ? [{ label: 'Separation', value: 'Smooth surface', state: 'warn' }] : []),
+    { label: 'Separation', value: separation ? 'Smooth surface' : undefined, state: separation ? 'warn' : undefined },
     { label: 'Pressure / friction', value: `${percent(share(numbers.pressureDrag, numbers.drag))} / ${percent(share(numbers.viscousDrag, numbers.drag))}` },
   ];
 }
 
-export function checkFacts(job, run, runs = finishedRuns(job)) {
-  const { mesh, numbers } = run;
-  const coverage = mesh?.layers?.coveragePct;
-  const wallLayers = { label: 'Wall layers', value: percent(coverage, false), state: atLeast(coverage, 90, 60) };
-  if (job.setup?.physics === 'drag') return dragFacts(job, run, wallLayers);
+function heatFacts(job, { mesh, numbers }, wallLayers, runs) {
   const meshRuns = runs.map((entry) => meshSize(entry.mesh));
-  const sensitivity = runs.length === 2 ? job.sensitivity : null;
+  const sensitivity = runs.length === 2 ? job?.sensitivity : null;
   const { RPct, dpPct } = sensitivity ?? {};
   const change = Math.max(magnitude(RPct), magnitude(dpPct));
   const { volumeErrorPct, areaErrorPct } = mesh ?? {};
@@ -221,4 +217,12 @@ export function checkFacts(job, run, runs = finishedRuns(job)) {
       state: mesh?.unfit === true ? 'crit' : within(geometry, 1, 3) },
     meshQuality(failed),
   ];
+}
+
+export function checkFacts(job, run, runs = finishedRuns(job), physics = job?.setup?.physics) {
+  const coverage = run?.mesh?.layers?.coveragePct;
+  const wallLayers = { label: 'Wall layers', value: percent(coverage, false), state: atLeast(coverage, 90, 60) };
+  const result = run ?? { numbers: {} };
+  const facts = physics === 'drag' ? dragFacts(job, result, wallLayers) : heatFacts(job, result, wallLayers, runs);
+  return run ? facts : facts.map(({ label }) => ({ label }));
 }
