@@ -42,16 +42,11 @@ export function ductSizeChanged(previous, size) {
   return ['x', 'y', 'z'].some((axis) => Math.abs(size[axis] - previous[axis]) > 0.15 * previous[axis]);
 }
 
-function freeAxis(size, low = 0, high = 0) {
-  const total = low + high, covered = Math.min(total / size, 0.9);
-  return { fill: 0.84 * (1 - covered), centre: total ? covered * (low - high) / total : 0 };
-}
-
-// Fit the projected rectangle and shift the lens so its centre lands inside the free area.
-export function ductFrame(corners, target, direction, camera, width, height, insets = {}) {
+// Fit the projected rectangle in the view, 8% clear of each edge.
+const FILL = 0.84;
+export function ductFrame(corners, target, direction, camera, width, height) {
   const right = new Vector3(), vertical = new Vector3(), back = new Vector3(), offset = new Vector3();
   new Matrix4().lookAt(direction, offset, camera.up).extractBasis(right, vertical, back);
-  const horizontal = freeAxis(width, insets.left, insets.right), upright = freeAxis(height, insets.bottom, insets.top);
   const tanY = Math.tan(camera.fov * Math.PI / 360) / camera.zoom, tanX = tanY * width / height;
   const points = corners.map((corner) => {
     offset.subVectors(corner, target);
@@ -69,12 +64,12 @@ export function ductFrame(corners, target, direction, camera, width, height, ins
   const span = 2 * Math.max(...corners.map((corner) => corner.distanceTo(target))) || 1;
   let lo = Math.max(span * 0.15, Math.max(...points.map(({ z }) => z)) + span * 0.025);
   let hi = Math.max(lo, ...points.map(({ x, y, z }) =>
-    z + Math.max(Math.abs(x) / horizontal.fill, Math.abs(y) / upright.fill)));
+    z + Math.max(Math.abs(x), Math.abs(y)) / FILL));
   for (let i = 0; i < 24; i++) {
     const mid = (lo + hi) / 2, { minX, maxX, minY, maxY } = project(mid);
-    if (maxX - minX > 2 * horizontal.fill || maxY - minY > 2 * upright.fill) lo = mid;
+    if (maxX - minX > 2 * FILL || maxY - minY > 2 * FILL) lo = mid;
     else hi = mid;
   }
   const { minX, maxX, minY, maxY } = project(hi);
-  return { distance: hi, shiftX: horizontal.centre - (minX + maxX) / 2, shiftY: upright.centre - (minY + maxY) / 2 };
+  return { distance: hi, shiftX: -(minX + maxX) / 2, shiftY: -(minY + maxY) / 2 };
 }

@@ -7,7 +7,7 @@ import { StatusNote } from '../../components/ui/display.jsx';
 import { validSetup } from '../../lib/cfd/placement.js';
 import { cancel, initPart, run, usePart } from '../../state/part.js';
 import { DropZone } from './DropZone.jsx';
-import { Checks, Convergence, KeyNumbers, LayerToggles, LegendBar, Probe, ResultOpen, RunStatus } from './result/index.js';
+import { Checks, Convergence, KeyNumbers, LayerPanel, ResultOpen, RunStatus } from './result/index.js';
 import { finishedRuns } from './result/format.js';
 
 const SECTIONS = [['cfd-results', 'Results'], ['cfd-convergence', 'Convergence']];
@@ -59,8 +59,7 @@ export function CfdPage() {
               <ResultOpen />
               {error && <div className="cfd-alert glass glass--strong" role="alert"><StatusNote as="div" state="crit">{error}</StatusNote></div>}
             </div>
-            <div className="cfd-overlay cfd-overlay--probe"><Probe /></div>
-            <div className="cfd-overlay cfd-overlay--bottom"><LayerToggles /><LegendBar /></div>
+            <div className="cfd-overlay cfd-overlay--bottom"><LayerPanel /></div>
           </Tile>
           {results && <div className="cfd-side"><KeyNumbers /><Checks /></div>}
         </Bento>

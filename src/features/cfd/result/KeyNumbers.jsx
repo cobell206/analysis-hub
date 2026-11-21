@@ -1,10 +1,9 @@
-// The run's four answers in one tile beside the view, and the value under the pointer over the view.
+// The run's four answers in one tile beside the view.
 import { Tile } from '../../../components/layout/Bento.jsx';
 import { Segmented } from '../../../components/ui/Segmented.jsx';
 import { Stat } from '../../../components/ui/display.jsx';
-import { FIELDS } from '../../../lib/view3d/colormap.js';
 import { show, usePart } from '../../../state/part.js';
-import { cdText, FIELD_DECIMALS, FIDELITIES, finishedRuns, frontalArea, numberText, resultRun } from './format.js';
+import { cdText, FIDELITIES, finishedRuns, frontalArea, numberText, resultRun } from './format.js';
 
 const METRICS = [
   { key: 'Tmax', name: 'Hottest rise', unit: 'K', decimals: 1 },
@@ -18,18 +17,6 @@ const DRAG_METRICS = [
   { key: 'area', name: 'Frontal area', measure: frontalArea },
   METRICS[2],
 ];
-const PROBE_LABELS = { T: 'T', air: 'T', speed: 'Speed', p: 'p', cp: 'Cp' };
-
-export function Probe() {
-  const probe = usePart((s) => s.probe);
-  const field = FIELDS[probe?.field];
-  if (!field || !Number.isFinite(probe.value)) return null;
-  return (
-    <p className="cfd-probe glass glass--strong">
-      {PROBE_LABELS[probe.field]} {numberText(probe.value, FIELD_DECIMALS[probe.field])} {field.unit}
-    </p>
-  );
-}
 
 // The tile is headed by the mesh its numbers come from: a choice when the job has results on two.
 export function KeyNumbers() {

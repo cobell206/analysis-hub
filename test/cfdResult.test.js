@@ -85,13 +85,16 @@ test('the legend follows the visible layers and gives air temperature its own sc
   assert.deepEqual(legendFields({ streamlines: true, streamColour: 'speed' }), []);
 });
 
-test('the legend has four or five interior ticks and preserves close endpoints', () => {
-  for (const [lo, hi] of [[67.1, 73.4], [-2.7, 2.7], [0, 10], [0, 1], [67.1, 67.11]]) {
-    const ticks = legendTicks(lo, hi);
-    assert.ok(ticks.length === 4 || ticks.length === 5);
+test('the legend has three to five interior ticks across the whole scale and preserves close endpoints', () => {
+  for (const [lo, hi] of [[67.1, 73.4], [-2.7, 2.7], [0, 10], [0, 1], [67.1, 67.11], [-1, 1], [0, 60], [-35.85, 36.29], [0, 11.85]]) {
+    const ticks = legendTicks(lo, hi), at = (tick) => (tick - lo) / (hi - lo);
+    assert.ok(ticks.length >= 3 && ticks.length <= 5, `${lo}..${hi}: ${ticks}`);
     assert.ok(ticks.every((tick) => tick > lo && tick < hi));
     assert.ok(ticks.every((tick, i) => !i || tick > ticks[i - 1]));
+    assert.ok(at(ticks[0]) <= 0.34 && at(ticks.at(-1)) >= 0.66, `${lo}..${hi}: ${ticks}`);
   }
+  assert.deepEqual(legendTicks(-1, 1), [-0.5, 0, 0.5]);
+  assert.deepEqual(legendTicks(0, 60), [10, 20, 30, 40, 50]);
   assert.deepEqual(legendTicks(4, 4), []);
   assert.equal(rangeEndText(73.432, 6, 1), '73.4');
   assert.equal(rangeEndText(67.11, 0.01, 1), '67.11');

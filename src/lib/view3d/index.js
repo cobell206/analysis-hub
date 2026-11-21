@@ -56,7 +56,6 @@ export function createViewport(container, { theme = 'dark' } = {}) {
   const nextSize = new Vector3(), previousSize = new Vector3();
   let placement, visual, partBounds, focus, placeTween, cameraTween, editable = false, mode = 'setup';
   let drag = false, orbiting = false, pendingFit, controlsEnabled = true, canvasPointer, hoverEvent;
-  let insets = { top: 0, right: 0, bottom: 0, left: 0 };
   let width = 0, height = 0, pixelRatio = 0, raf = null, previous = null, time = 0;
   let dirty = false, inFrame = false, disposed = false, layersWereMoving = false;
   let nearLimit;
@@ -184,7 +183,7 @@ export function createViewport(container, { theme = 'dark' } = {}) {
     duct.setMode(mode, Boolean(customBox));
     const to = new Spherical().setFromVector3(direction).makeSafe();
     direction = new Vector3().setFromSpherical(to);
-    const { distance, shiftX, shiftY } = ductFrame(corners, target, direction, camera, width || 1, height || 1, insets);
+    const { distance, shiftX, shiftY } = ductFrame(corners, target, direction, camera, width || 1, height || 1);
     to.radius = distance;
     stopDamping();
     const from = new Spherical().setFromVector3(camera.position.clone().sub(controls.target));
@@ -232,14 +231,6 @@ export function createViewport(container, { theme = 'dark' } = {}) {
     if (next ? focus?.equals(next) : !focus) return;
     focus = next;
     if (mode === 'result') refit();
-  }
-
-  function setInsets(next = {}) {
-    const values = Object.fromEntries(Object.keys(insets).map((edge) => [edge,
-      Number.isFinite(next[edge]) ? Math.max(0, next[edge]) : 0]));
-    if (Object.keys(insets).every((edge) => values[edge] === insets[edge])) return;
-    insets = values;
-    if (width && height) refit();
   }
 
   function advance(dt) {
@@ -316,7 +307,7 @@ export function createViewport(container, { theme = 'dark' } = {}) {
     if (!w || !h) { width = w; height = h; previous = null; return; }
     if (w === width && h === height && ratio === pixelRatio) return;
     const first = !width || !height;
-    const needsFit = w / h !== camera.aspect || ((w !== width || h !== height) && Object.values(insets).some(Boolean));
+    const needsFit = w / h !== camera.aspect;
     width = w; height = h; pixelRatio = ratio;
     controls.rotateSpeed = h / 900;
     shiftLens(lens.x, lens.y);
@@ -458,7 +449,7 @@ export function createViewport(container, { theme = 'dark' } = {}) {
   setTheme(theme);
   view('iso', { animate: false });
   resize();
-  return { scene, camera, renderer, controls, world, setTheme, setPart, setPlacement, setMode, setInsets, setFocus,
+  return { scene, camera, renderer, controls, world, setTheme, setPart, setPlacement, setMode, setFocus,
     view, fit, add, remove, on, raycaster, invalidate, dispose };
 }
 

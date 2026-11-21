@@ -66,7 +66,7 @@ test('PRT1 rejects bad headers, lengths and nonfinite coordinates', () => {
   assert.throws(() => parsePRT1(prt1([NaN, 2, 3, 4, 5, 6, 7, 8, 9])), /position/);
 });
 
-test('fitting centres the projected duct with 8% padding inside the free area', () => {
+test('fitting centres the projected duct with 8% padding', () => {
   const lo = [-20, -12, -6], hi = [100, 12, 18], corners = [];
   for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) {
     corners.push(new Vector3(x, y, z).applyMatrix4(ductToWorld));
@@ -75,22 +75,19 @@ test('fitting centres the projected duct with 8% padding inside the free area', 
   for (const direction of [new Vector3(-1, 0.7, 1.2), new Vector3(1, 0, 0), new Vector3(0, 1, 0.0001)]) {
     direction.normalize();
     for (const [width, height] of [[520, 800], [1520, 800]]) {
-      for (const insets of [{ top: 0, right: 0, bottom: 0, left: 0 }, { top: 42, right: 165, bottom: 128, left: 35 }]) {
-        const camera = new PerspectiveCamera(38, width / height, 0.1, 2000);
-        const { distance, shiftX, shiftY } = ductFrame(corners, target, direction, camera, width, height, insets);
-        camera.position.copy(target).addScaledVector(direction, distance);
-        camera.lookAt(target);
-        camera.setViewOffset(width, height, -width * shiftX / 2, height * shiftY / 2, width, height);
-        camera.updateMatrixWorld();
-        const projected = corners.map((corner) => corner.clone().project(camera));
-        const xs = projected.map(({ x }) => (1 + x) * width / 2), ys = projected.map(({ y }) => (1 - y) * height / 2);
-        const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
-        const freeWidth = width - insets.left - insets.right, freeHeight = height - insets.top - insets.bottom;
-        close((left + right) / 2, insets.left + freeWidth / 2);
-        close((top + bottom) / 2, insets.top + freeHeight / 2);
-        close(Math.max((right - left) / freeWidth, (bottom - top) / freeHeight), 0.84, 1e-7);
-        assert.ok(projected.every(({ z }) => Math.abs(z) < 1));
-      }
+      const camera = new PerspectiveCamera(38, width / height, 0.1, 2000);
+      const { distance, shiftX, shiftY } = ductFrame(corners, target, direction, camera, width, height);
+      camera.position.copy(target).addScaledVector(direction, distance);
+      camera.lookAt(target);
+      camera.setViewOffset(width, height, -width * shiftX / 2, height * shiftY / 2, width, height);
+      camera.updateMatrixWorld();
+      const projected = corners.map((corner) => corner.clone().project(camera));
+      const xs = projected.map(({ x }) => (1 + x) * width / 2), ys = projected.map(({ y }) => (1 - y) * height / 2);
+      const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+      close((left + right) / 2, width / 2);
+      close((top + bottom) / 2, height / 2);
+      close(Math.max((right - left) / width, (bottom - top) / height), 0.84, 1e-7);
+      assert.ok(projected.every(({ z }) => Math.abs(z) < 1));
     }
   }
 });

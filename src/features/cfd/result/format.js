@@ -49,14 +49,16 @@ export function legendFields({ surface, section, sectionField, streamlines, stre
   return fields;
 }
 
+// Three to five round values across the whole scale, its ends apart: the first spacing that gives three.
 export function legendTicks(lo, hi) {
   if (!(hi > lo)) return [];
   let ticks = [];
-  for (let count = 5; count <= 9 && ticks.length < 4; count++) {
-    ticks = niceTicks(lo, hi, count).filter((value) => value > lo && value < hi);
+  for (let count = 4; count <= 9 && ticks.length < 3; count++) {
+    const next = niceTicks(lo, hi, count).filter((value) => value > lo && value < hi);
+    if (next.length > 5) break;
+    ticks = next;
   }
-  const start = Math.max(0, Math.floor((ticks.length - 5) / 2));
-  return ticks.slice(start, start + 5);
+  return ticks;
 }
 
 export function numberText(value, decimals) {
