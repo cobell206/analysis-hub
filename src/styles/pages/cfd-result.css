@@ -82,6 +82,10 @@
 .cfd-legend__end.is-edited { color: var(--accent); }
 .cfd-legend__end--max { text-align: end; }
 
-.cfd-convergence__keys { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-8); }
+.cfd-convergence__keys {
+  display: flex; flex: none; align-items: center; gap: var(--space-8);
+  font-size: var(--fs-small); block-size: 1lh; overflow-x: auto; scrollbar-width: none;
+}
+.cfd-convergence__keys .legend { flex: none; flex-wrap: nowrap; }
 /* the pressure drop's plot sits level with the temperature's, which has its key over it */
 .cfd-convergence__side { justify-content: flex-end; }

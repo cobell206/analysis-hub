@@ -4,10 +4,10 @@ import { Tile } from '../../../components/layout/Bento.jsx';
 import { Legend } from '../../../components/ui/display.jsx';
 import { useElementWidth } from '../../../hooks/useElementWidth.js';
 import { usePalette } from '../../../hooks/useTheme.js';
-import { chipLeft, tickWidth, xAtPointer } from '../../../lib/chartLayout.js';
-import { clamp, fmt, niceTicks, tickFmt } from '../../../lib/format.js';
+import { chipLeft, xAtPointer } from '../../../lib/chartLayout.js';
+import { clamp, fmt, tickFmt } from '../../../lib/format.js';
 import { interp } from '../../../lib/interp.js';
-import { cdText, dragBounds, dragMeanLine, FIDELITIES, monitorPoints, settledLabels, settledRefs } from './format.js';
+import { cdText, dragLayout, dragMeanLine, FIDELITIES, monitorPoints, settledRefs } from './format.js';
 
 const COLORS = { draft: 'ink-2', standard: 'accent', fine: 't-fluid' };
 const iterationText = (x) => fmt(x, 0);
@@ -23,31 +23,17 @@ function dragSeries(runs, palette) {
   });
 }
 
-function dragLayout(series, refs, width, fontPx) {
-  const x1 = Math.max(1, ...series.map(({ pts }) => pts.at(-1)[0]), ...refs.map(({ x }) => x));
-  const [lo, hi] = dragBounds(series.flatMap(({ pts, mean }) => mean ? [pts, [[mean.end, mean.cd]]] : [pts]));
-  const yt = niceTicks(lo, hi, 3);
-  const digits = Math.max(0, -Math.floor(Math.log10(yt.step)));
-  const yTicks = yt.ticks.map((y) => ({ y, text: fmt(y, digits) }));
-  const L = Math.ceil(26 + Math.max(0, ...yTicks.map(({ text }) => tickWidth(text, fontPx)))), R = width - 12;
-  const span = Math.max(1, R - L), xt = niceTicks(0, x1, span > 420 ? 6 : span > 200 ? 4 : 3);
-  const X = (x) => L + span * x / x1;
-  const labels = settledLabels(refs, { L, X }, fontPx);
-  const rowHeight = fontPx + 3, top = 26 + rowHeight * Math.max(0, ...labels.map(({ row }) => row + 1));
-  const bottom = top + 120, Y = (y) => bottom - 120 * (y - lo) / (hi - lo);
-  return { L, R, X, Y, x0: 0, x1, xt, yTicks, labels, rowHeight, top, bottom };
-}
-
 function DragPlot({ series, refs, palette }) {
   const chartRef = useRef(null), width = useElementWidth(chartRef);
   const clipId = useId(), valuesRef = useRef(null), iterationRef = useRef(null);
   const [hover, setHover] = useState(null);
   const { caption } = palette.fs;
   const layout = useMemo(() => dragLayout(series, refs, width, caption), [series, refs, width, caption]);
-  const { L, R, X, Y, x1, xt, yTicks, labels, rowHeight, top, bottom } = layout;
+  const { L, R, X, Y, x1, xt, yTicks, labels, rowHeight, top, bottom, height } = layout;
+  const interactive = series.length > 0;
   const paths = useMemo(() => series.map(({ pts }) => pts.map(([i, y]) =>
     `${X(i).toFixed(2)},${Y(y).toFixed(2)}`).join(' ')), [series, X, Y]);
-  const x = hover === null ? null : clamp(hover, 0, x1);
+  const x = !interactive || hover === null ? null : clamp(hover, 0, x1);
   const readings = x === null ? [] : series.map(({ name, pts, color }) => ({ name, color, cd: interp(pts, x) }));
 
   useLayoutEffect(() => {
@@ -58,17 +44,17 @@ function DragPlot({ series, refs, palette }) {
   });
 
   return (
-    <div className="chart" ref={chartRef}>
-      {width > 0 && <svg className="chart__svg" viewBox={`0 0 ${width} ${bottom + 40}`} style={{ height: bottom + 40 }} tabIndex={0}
-        role="img" aria-label="Drag coefficient by iteration" aria-keyshortcuts="ArrowLeft ArrowRight"
-        onPointerMove={(event) => setHover(xAtPointer(layout, event.clientX - event.currentTarget.getBoundingClientRect().left))}
-        onPointerLeave={() => setHover(null)} onBlur={() => setHover(null)}
-        onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) setHover(0); }}
-        onKeyDown={(event) => {
+    <div className="chart" ref={chartRef} style={{ minHeight: height }}>
+      {width > 0 && <svg className="chart__svg" viewBox={`0 0 ${width} ${height}`} style={{ height }} tabIndex={interactive ? 0 : undefined}
+        role="img" aria-label="Drag coefficient by iteration" aria-keyshortcuts={interactive ? 'ArrowLeft ArrowRight' : undefined}
+        onPointerMove={interactive ? (event) => setHover(xAtPointer(layout, event.clientX - event.currentTarget.getBoundingClientRect().left)) : undefined}
+        onPointerLeave={interactive ? () => setHover(null) : undefined} onBlur={interactive ? () => setHover(null) : undefined}
+        onFocus={interactive ? (event) => { if (event.currentTarget.matches(':focus-visible')) setHover(0); } : undefined}
+        onKeyDown={interactive ? (event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
           event.preventDefault();
           setHover(clamp((x ?? 0) + x1 / 100 * (event.key === 'ArrowRight' ? 1 : -1), 0, x1));
-        }}>
+        } : undefined}>
         <defs><clipPath id={clipId}><rect x={L} y={top} width={Math.max(0, R - L)} height={bottom - top} /></clipPath></defs>
         <text className="chart__axis-title" transform={`translate(9 ${(top + bottom) / 2}) rotate(-90)`}
           textAnchor="middle" dominantBaseline="middle">Cd</text>
@@ -82,6 +68,7 @@ function DragPlot({ series, refs, palette }) {
           return <text key={tick} className="chart__label" x={end ? Math.min(width - 2, at + 8) : at}
             y={bottom + 16} textAnchor={end ? 'end' : 'middle'}>{tickFmt(tick, xt.step)}</text>;
         })}
+        {!interactive && <line x1={L} x2={L} y1={top} y2={bottom} stroke={palette.axis} />}
         <line x1={L} x2={R} y1={bottom} y2={bottom} stroke={palette.axis} />
         {refs.map(({ x: at, label }, i) => <g key={at}>
           <line x1={X(at)} x2={X(at)} y1={top} y2={bottom} stroke={palette['ink-2']} strokeWidth="1.25" strokeDasharray="6 3" />
@@ -114,16 +101,17 @@ function DragPlot({ series, refs, palette }) {
   );
 }
 
-export function DragConvergence({ runs }) {
+export function DragConvergence({ runs, state }) {
   const palette = usePalette();
   const series = dragSeries(runs, palette);
-  if (!series.length) return null;
   const legend = runs.length > 1 ? series.map(({ name, color }) => ({ kind: 'line', label: name, color })) : [];
   if (series.some(({ mean }) => mean)) legend.push({ kind: 'dash', label: 'Mean', color: palette['ink-2'] });
   return (
-    <Tile>
-      {legend.length > 0 && <Legend small label="Drag coefficient" items={legend} />}
-      <DragPlot series={series} refs={settledRefs(runs)} palette={palette} />
+    <Tile state={state}>
+      <div className="cfd-convergence__keys">
+        {legend.length > 0 && <Legend small label="Drag coefficient" items={legend} />}
+      </div>
+      <DragPlot series={series} refs={series.length ? settledRefs(runs) : []} palette={palette} />
     </Tile>
   );
 }

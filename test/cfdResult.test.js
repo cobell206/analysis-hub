@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  bestView, cdText, checkFacts, convergenceRuns, dragBounds, dragMeanLine, editedRange, etaText,
+  bestView, cdText, checkFacts, convergenceRuns, dragBounds, dragLayout, dragMeanLine, editedRange, etaText,
   frontalArea, legendFields, legendTicks, monitorPoints, numberText, rangeEndText, runLine, runOrder, settledLabels, settledRefs,
 } from '../src/features/cfd/result/format.js';
 
@@ -259,6 +259,24 @@ test('drag convergence pads the full latter-half range of each shown run', () =>
   const oscillating = flat.map(([i]) => [i, i === 1 ? 900 : i === 70 ? 0.350 : i === 73 ? 0.372 : 0.360]);
   assert.deepEqual(dragBounds([flat, oscillating]), [0.350 - 0.08 * 0.022, 0.372 + 0.08 * 0.022]);
   assert.ok(dragBounds([flat]).every((value) => Math.abs(value - 0.351) < 0.003));
+});
+
+test('drag convergence keeps the same plot height before samples and through two settled markers', () => {
+  const width = 400, font = 11;
+  const first = { pts: [[1, 0.4], [440, 0.37]] };
+  const second = { pts: [[1, 0.42], [450, 0.38]] };
+  const empty = dragLayout([], [], width, font);
+  const live = dragLayout([first], [], width, font);
+  const done = dragLayout([first, second], [
+    { x: 440, label: 'Draft settled 440' }, { x: 450, label: 'Standard settled 450' },
+  ], width, font);
+  assert.deepEqual(empty.xt.ticks, []);
+  assert.deepEqual(empty.yTicks, []);
+  assert.ok(live.xt.ticks.length && live.yTicks.length);
+  assert.deepEqual(done.labels.map(({ row }) => row), [0, 1]);
+  for (const layout of [live, done]) {
+    assert.deepEqual([layout.top, layout.bottom, layout.height], [empty.top, empty.bottom, empty.height]);
+  }
 });
 
 test('the reported drag mean uses iteration numbers rather than the count of displayed samples', () => {
