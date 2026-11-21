@@ -1,8 +1,9 @@
-// The CFD set-up in the Settings drawer: physics, CAD, duct orientation and dimensions, flow and mesh.
+// The CFD set-up in the Settings drawer, with readout rows sized before the CAD and mesh estimate arrive.
 import { useId, useRef } from 'react';
 import { Button } from '../../components/ui/Button.jsx';
-import { KeyValues, StatusNote } from '../../components/ui/display.jsx';
+import { KeyValues, Ph, Status } from '../../components/ui/display.jsx';
 import { Field, NumberField, SelectField } from '../../components/ui/fields.jsx';
+import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { Segmented } from '../../components/ui/Segmented.jsx';
 import { AXES, placement } from '../../lib/cfd/placement.js';
 import { openFile, setSetup, usePart } from '../../state/part.js';
@@ -34,15 +35,16 @@ function AxisField({ label, value, other, onChange }) {
 
 function Geometry({ part, dimensions, uploading }) {
   const file = useRef(null);
-  return <SettingGroup title="Geometry">
-    {part && <>
-      <div className="cfd-file" title={part.name}>{part.name}</div>
+  const extent = dimensions && `${dimensions.map((v) => v >= 100 ? integer.format(Math.round(v)) : number.format(v)).join(' × ')} mm`;
+  return <SettingGroup title="Geometry" tag={warningTip('Geometry', part?.problems)}>
+    <div className={uploading ? 'cfd-geometry is-loading' : 'cfd-geometry'} aria-busy={uploading || undefined}>
+      <div className="cfd-file" title={part?.name}>{part?.name ?? <Ph n={15} />}</div>
       <KeyValues items={[
-        ['Triangles', integer.format(part.triangles)],
-        ['L × W × H', `${dimensions.map((v) => v >= 100 ? integer.format(Math.round(v)) : number.format(v)).join(' × ')} mm`],
+        ['Triangles', part && integer.format(part.triangles)],
+        ['L × W × H', extent ?? <Ph n={15} />],
+        ['Surface', part && <SurfaceState closed={part.closed} />],
       ]} />
-      {part.problems.map((problem) => <StatusNote key={problem} as="div" state="warn">{problem}</StatusNote>)}
-    </>}
+    </div>
     <input ref={file} type="file" accept=".step,.stp,.stl" hidden onChange={(e) => {
       const picked = e.target.files[0];
       if (picked) openFile(picked);
@@ -52,27 +54,42 @@ function Geometry({ part, dimensions, uploading }) {
   </SettingGroup>;
 }
 
+// The one part problem that blocks a run, as a row that is always present; its detail is in the group's warnings.
+function SurfaceState({ closed }) {
+  return <span className="cfd-surface"><Status state={closed ? 'good' : 'crit'} size="sm" />{closed ? 'Closed' : 'Needs repair'}</span>;
+}
+
+function warningTip(label, warnings) {
+  const unique = [...new Set(warnings)];
+  if (!unique.length) return null;
+  const count = unique.length;
+  return <InfoTip tone="warn" icon="alert" label={`${count} ${label} ${count === 1 ? 'warning' : 'warnings'}`}>
+    <span className="cfd-settings-warnings">
+      {unique.map((warning) => <span key={warning}>{warning}</span>)}
+    </span>
+  </InfoTip>;
+}
+
 function Mesh({ fidelity, plan, planning }) {
   const options = LEVELS.map(([value, label]) => {
-    const level = plan?.levels[value];
+    const level = plan?.levels?.[value];
     return { value, label: <>
       {label}
-      <span className="cfd-mesh__estimate">{level ? cellCount(level.cells) : '–'}</span>
-      {level && <span className="cfd-mesh__estimate">{duration(level.minutes)}</span>}
+      <span className="cfd-mesh__estimate">{level ? cellCount(level.cells) : <Ph n={8} />}</span>
+      <span className="cfd-mesh__estimate">{level ? duration(level.minutes) : <Ph />}</span>
     </> };
   });
-  return <SettingGroup title="Mesh">
-    <div aria-busy={planning} className="cfd-mesh">
+  const warnings = plan && [...plan.warnings, ...(plan.levels?.[fidelity]?.warnings ?? [])];
+  return <SettingGroup title="Mesh" tag={warningTip('Mesh', warnings)}>
+    <div aria-busy={planning || undefined} className={planning ? 'cfd-mesh is-loading' : 'cfd-mesh'}>
       <Segmented label="Mesh fidelity" value={fidelity} options={options} onChange={(value) => setSetup({ fidelity: value })} />
     </div>
-    {plan && [...plan.warnings, ...(plan.levels[fidelity]?.warnings ?? [])].map((warning) =>
-      <StatusNote key={warning} as="div" state="warn">{warning}</StatusNote>)}
   </SettingGroup>;
 }
 
 export function CfdSettings() {
   const part = usePart((s) => s.part), uploading = usePart((s) => s.uploading), setup = usePart((s) => s.setup);
-  const plan = usePart((s) => s.plan), planning = usePart((s) => s.planning);
+  const plan = usePart((s) => s.plan), planning = usePart((s) => s.uploading || s.planning);
   let place = plan?.place;
   if (part && !place) {
     try { place = placement(part.bounds, { ...setup, margins: undefined }); } catch { /* a degenerate CAD part has no duct */ }
@@ -83,21 +100,23 @@ export function CfdSettings() {
       <Segmented label="Physics" value={setup.physics} options={PHYSICS} onChange={(physics) => setSetup({ physics })} />
     </SettingGroup>
     <Geometry part={part} dimensions={dimensions} uploading={uploading} />
-    <SettingGroup title="Orientation">
-      <AxisField label="Flow axis" value={setup.flow} other={setup.up} onChange={(flow) => setSetup({ flow })} />
-      <AxisField label="Up axis" value={setup.up} other={setup.flow} onChange={(up) => setSetup({ up })} />
-      <SelectField row label="Mount" value={setup.mount} options={MOUNTS[setup.physics]} onChange={(mount) => setSetup({ mount })} />
-    </SettingGroup>
-    <SettingGroup title="Duct">
-      {MARGINS.map(([key, label]) => <NumberField key={key} row label={label} unit="mm" step={1}
-        value={Math.round(setup.margins?.[key] ?? place?.margins[key])} onCommit={(value) => setSetup({ margins: { [key]: value } })} />)}
-    </SettingGroup>
+    <fieldset className="cfd-part-settings" aria-label="Part settings" disabled={!part}>
+      <SettingGroup title="Orientation">
+        <AxisField label="Flow axis" value={setup.flow} other={setup.up} onChange={(flow) => setSetup({ flow })} />
+        <AxisField label="Up axis" value={setup.up} other={setup.flow} onChange={(up) => setSetup({ up })} />
+        <SelectField row label="Mount" value={setup.mount} options={MOUNTS[setup.physics]} onChange={(mount) => setSetup({ mount })} />
+      </SettingGroup>
+      <SettingGroup title="Duct">
+        {MARGINS.map(([key, label]) => <NumberField key={key} row label={label} unit="mm" step={1}
+          value={Math.round(setup.margins?.[key] ?? place?.margins[key])} onCommit={(value) => setSetup({ margins: { [key]: value } })} />)}
+      </SettingGroup>
+    </fieldset>
     <SettingGroup title="Flow">
       <NumberField row label="Air speed" unit="m/s" value={setup.U} step={0.1} onCommit={(U) => setSetup({ U })} />
     </SettingGroup>
+    <Mesh fidelity={setup.fidelity} plan={plan} planning={planning} />
     {setup.physics === 'heat' && <SettingGroup title="Heat">
       <NumberField row label="Power" unit="W" value={setup.W} step={1} onCommit={(W) => setSetup({ W })} />
     </SettingGroup>}
-    <Mesh fidelity={setup.fidelity} plan={plan} planning={planning} />
   </>;
 }
