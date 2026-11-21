@@ -1,11 +1,9 @@
-// The Projects page: the user's projects (of the organization shown, where they are in several) and the picked
-// project's calculations: what each is, its name, its headline results as saved, and when. A calculation opens on
-// its own page, where it is made and saved; here calculations are renamed and
-// deleted, projects are made, and deleted projects and calculations can be restored.
-import { useEffect, useState } from 'react';
+// The Projects page reserves space for the organization's projects and the picked project's saved calculations.
+// Projects and calculations can be renamed and deleted here, with restorable items listed below both tiles.
+import { useLayoutEffect, useState } from 'react';
 import { Bento, Section, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Button, IconButton } from '../../components/ui/Button.jsx';
-import { StatusNote } from '../../components/ui/display.jsx';
+import { Ph, StatusNote } from '../../components/ui/display.jsx';
 import { TextInput } from '../../components/ui/fields.jsx';
 import { Picker } from '../../components/ui/Picker.jsx';
 import { cx, plural } from '../../lib/format.js';
@@ -17,6 +15,8 @@ import {
 } from '../../state/projects.js';
 
 const NAME_MAX = 48;
+const ROWS = { '--rows': 3 };
+const placeholderRows = Array.from({ length: ROWS['--rows'] }, (_, i) => i);
 const when = (iso) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 // A name being changed: the field, then keep it or leave it.
@@ -32,34 +32,37 @@ function Rename({ label, from, onDone, onSave }) {
   );
 }
 
-function NewProject() {
+function NewProject({ disabled }) {
   const [name, setName] = useState(''), nm = name.trim();
-  const add = async (e) => { e.preventDefault(); if (nm && await addProject(nm)) setName(''); };
+  const add = async (e) => { e.preventDefault(); if (!disabled && nm && await addProject(nm)) setName(''); };
   return (
     <form className="new-project" onSubmit={add}>
-      <TextInput value={name} onChange={setName} label="New project's name" placeholder="New project" maxLength={NAME_MAX} />
-      <Button type="submit" icon="plus" disabled={!nm}>Add</Button>
+      <TextInput value={name} onChange={setName} label="New project's name" placeholder="New project" maxLength={NAME_MAX} disabled={disabled} />
+      <Button type="submit" icon="plus" disabled={disabled || !nm}>Add</Button>
     </form>
   );
 }
 
 // One calculation. Opening it replaces what its page holds: if that is work no save has kept, it asks first.
-function Calculation({ c, isOpen }) {
-  const [mode, setMode] = useState(null), k = KINDS[c.kind];
+function Calculation({ c, isOpen, inactive }) {
+  const [editing, setMode] = useState(null), mode = inactive ? null : editing, k = c && KINDS[c.kind];
   const open = () => {
     if (unsaved(c.kind)) setMode('replace');
     else if (isOpen && c.kind !== 'cfd') navigate(k.path);
     else openCalculation(c.id);
   };
-  const meta = [c.results && k.headline(c.results), when(c.updatedAt), c.runs > 0 && plural(c.runs, c.kind === 'cfd' ? 'run' : 'CFD check')].filter(Boolean).join(' · ');
+  const meta = c && [c.results && k.headline(c.results), when(c.updatedAt), c.runs > 0 && plural(c.runs, c.kind === 'cfd' ? 'run' : 'CFD check')].filter(Boolean).join(' · ');
   return (
-    <li className="calc-row">
-      <span className="calc-row__kind">{k.label}</span>
+    <li className="calc-row" aria-hidden={c ? undefined : true}>
+      <span className="calc-row__kind">{k?.label ?? <Ph />}</span>
       {mode === 'rename'
         ? <Rename label={`${c.name}: new name`} from={c.name} onDone={() => setMode(null)} onSave={(name) => renameCalculation(c.id, name)} />
         : <div className="calc-row__text">
-            <span className="calc-row__name">{c.name}{isOpen && <span className="calc-row__tag">Open</span>}</span>
-            <span className="calc-row__meta">{meta}</span>
+            <span className="calc-row__name">
+              <span className="calc-row__label" title={c?.name}>{c?.name ?? <Ph n={14} />}</span>
+              {isOpen && <span className="calc-row__tag">Open</span>}
+            </span>
+            <span className="calc-row__meta">{meta ?? <Ph n={18} />}</span>
           </div>}
       {mode === 'replace' && <div className="calc-row__actions">
         <Button size="sm" onClick={() => { setMode(null); openCalculation(c.id); }}>{`Discard the ${k.label.toLowerCase()} page's edits`}</Button>
@@ -69,40 +72,45 @@ function Calculation({ c, isOpen }) {
         <Button size="sm" onClick={() => { setMode(null); removeCalculation(c.id); }}>Delete</Button>
         <Button size="sm" onClick={() => setMode(null)}>Keep</Button>
       </div>}
-      {!mode && <div className="calc-row__actions">
-        <Button size="sm" onClick={open}>Open</Button>
-        <IconButton size="sm" icon="edit" label={`Rename ${c.name}`} onClick={() => setMode('rename')} />
-        <IconButton size="sm" icon="trash" label={`Delete ${c.name}`} onClick={() => setMode('delete')} />
+      {c && !mode && <div className="calc-row__actions">
+        <Button size="sm" onClick={open} disabled={inactive}>Open</Button>
+        <IconButton size="sm" icon="edit" label={`Rename ${c.name}`} onClick={() => setMode('rename')} disabled={inactive} />
+        <IconButton size="sm" icon="trash" label={`Delete ${c.name}`} onClick={() => setMode('delete')} disabled={inactive} />
       </div>}
     </li>
   );
 }
 
 // The picked project: its name (renamed and deleted here) over its calculations.
-function Project({ project }) {
-  const openIds = useProjects((s) => s.open), [mode, setMode] = useState(null);
-  const ids = new Set(Object.values(openIds).map((o) => o.id)), n = project.calculations.length;
+function Project({ project, open, loading, stale, inactive }) {
+  const [editing, setMode] = useState(null), mode = inactive ? null : editing;
+  const ids = new Set(Object.values(open).map((o) => o.id)), n = project?.calculations.length ?? 0;
+  const state = stale ? 'stale' : loading ? 'loading' : n ? undefined : 'empty';
   const title = mode === 'rename'
     ? <Rename label="Project's new name" from={project.name} onDone={() => setMode(null)} onSave={(name) => renameProject(project.id, name)} />
-    : <h3>{project.name}</h3>;
+    : <h3 title={project?.name} aria-label={loading ? 'Calculations' : undefined}>{project?.name ?? (loading ? <Ph n={14} /> : 'Calculations')}</h3>;
   const actions = mode === 'delete'
     ? <>
         <Button size="sm" onClick={() => { setMode(null); removeProject(project.id); }}>{n ? `Delete it and its ${plural(n, 'calculation')}` : 'Delete'}</Button>
         <Button size="sm" onClick={() => setMode(null)}>Keep</Button>
       </>
-    : !mode && <>
-        <IconButton size="sm" icon="edit" label="Rename the project" onClick={() => setMode('rename')} />
-        <IconButton size="sm" icon="trash" label="Delete the project" onClick={() => setMode('delete')} />
+    : project && !mode && <>
+        <IconButton size="sm" icon="edit" label="Rename the project" onClick={() => setMode('rename')} disabled={inactive} />
+        <IconButton size="sm" icon="trash" label="Delete the project" onClick={() => setMode('delete')} disabled={inactive} />
       </>;
   return (
-    <Tile span={8} spanMd={12} title={title} actions={actions} className="project">
-      {n
-        ? <ul className="calc-list">{project.calculations.map((c) => <Calculation key={c.id} c={c} isOpen={ids.has(c.id)} />)}</ul>
-        // nothing in it yet: the pages one is made on (a save there goes to this project)
-        : <div className="project__empty">
-            <span>No calculations yet.</span>
-            {Object.values(KINDS).map((k) => <a key={k.path} className="btn btn--sm" href={k.path} onClick={(e) => go(e, k.path)}>{k.label}</a>)}
-          </div>}
+    <Tile span={8} spanMd={12} title={title} actions={actions} className="project" state={state}>
+      <div className="project-rows" style={ROWS}>
+        {n || loading
+          ? <ul className="calc-list">
+              {loading ? placeholderRows.map((i) => <Calculation key={i} />)
+                : project.calculations.map((c) => <Calculation key={c.id} c={c} isOpen={ids.has(c.id)} inactive={inactive} />)}
+            </ul>
+          : project && <div className="project__empty">
+              <span>No calculations</span>
+              {Object.values(KINDS).map((k) => <a key={k.path} className="btn btn--sm" href={k.path} onClick={(e) => go(e, k.path)}>{k.label}</a>)}
+            </div>}
+      </div>
     </Tile>
   );
 }
@@ -150,31 +158,45 @@ function Deleted({ deleted }) {
 }
 
 export function ProjectsPage() {
-  const { orgs, org, projects, project, selected, deleted, error } = useProjects();
-  useEffect(() => { loadProjects(); }, []);
+  const state = useProjects();
+  // Cached rows are already being refreshed when the user sees them again.
+  useLayoutEffect(() => { loadProjects(); }, []);
+  return <ProjectsFrame {...state} />;
+}
+
+export function ProjectsFrame({ orgs, org, projects, previousProjects, projectsLoading, project, projectLoading, selected, deleted, open, error }) {
+  const shownProjects = projects ?? previousProjects;
+  const listState = shownProjects ? (projectsLoading || !projects ? 'stale' : projects.length ? undefined : 'empty')
+    : projectsLoading ? 'loading' : 'empty';
+  const inactiveProject = !projects || project?.id !== selected;
+  const loadingProject = !project && (projectLoading || (!projects && projectsLoading));
+  const staleProject = !!project && (inactiveProject || projectsLoading || projectLoading);
   return (
-    <div className="page">
+    <div className="page projects-page">
       <main className="page__body">
-        <TitleRow title="Projects" actions={orgs?.length > 1
+        <TitleRow title="Projects" status={error && <StatusNote state="crit" label="Error">{error}</StatusNote>} actions={orgs?.length > 1
           ? <Picker label="Organization" value={org} onChange={setOrg} options={orgs.map((o) => ({ value: o.id, label: o.name }))} />
           : null} />
-        {error && <StatusNote state="crit" label="Error">{error}</StatusNote>}
-        {projects && <Bento>
-          <Tile span={4} spanMd={12} className="project-list">
-            <ul>
-              {projects.map((p) => (
-                <li key={p.id}>
-                  <button type="button" className={cx('project-item', p.id === selected && 'is-picked')} aria-current={p.id === selected ? 'true' : undefined} onClick={() => selectProject(p.id)}>
-                    <span className="project-item__name">{p.name}</span>
-                    <span className="project-item__count">{p.id === project?.id ? project.calculations.length : p.calculations}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <NewProject />
+        <Bento>
+          <Tile as="section" aria-label="Project list" span={4} spanMd={12} className="project-list" state={listState}>
+            <div className="project-rows" style={ROWS}>
+              {listState === 'loading' || shownProjects?.length ? <ul>
+                {listState === 'loading' ? placeholderRows.map((i) => (
+                  <li key={i} className="project-item" aria-hidden="true"><Ph n={14} /><Ph n={2} /></li>
+                )) : shownProjects.map((p) => (
+                  <li key={p.id}>
+                    <button type="button" className={cx('project-item', p.id === selected && 'is-picked')} aria-current={p.id === selected ? 'true' : undefined} onClick={() => selectProject(p.id)} disabled={!projects}>
+                      <span className="project-item__name" title={p.name}>{p.name}</span>
+                      <span className="project-item__count">{p.id === project?.id ? project.calculations.length : p.calculations}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul> : shownProjects && <p className="project__empty">No projects</p>}
+            </div>
+            <NewProject disabled={!projects} />
           </Tile>
-          {project && <Project key={project.id} project={project} />}
-        </Bento>}
+          <Project key={project?.id} project={project} open={open} loading={loadingProject} stale={staleProject} inactive={inactiveProject} />
+        </Bento>
         <Deleted deleted={deleted} />
       </main>
     </div>

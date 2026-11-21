@@ -12,10 +12,12 @@ const KEY = 'analysis-projects-v1', kept = loadJSON(KEY, {});
 
 export const useProjects = create(() => ({
   // [{ id, name, role }]; the one shown; its projects [{ id, name, note, updatedAt, calculations (how many) }]
-  orgs: null, org: kept.org || null, projects: null,
+  orgs: null, org: kept.org || null, projects: null, projectsLoading: true,
+  // A previous organization's list is display-only while the current list is read.
+  previousProjects: null,
   // the project picked (its id: also where a new calculation is saved by default) and, once read, the project with
   // its calculations [{ id, kind, name, results, updatedAt, runs }]
-  selected: kept.selected || null, project: null,
+  selected: kept.selected || null, project: null, projectLoading: false,
   deleted: null,
   // by kind: { id, name, version, project { id, name }, saved (the design as saved, as text) }
   open: kept.open || {},
@@ -61,28 +63,44 @@ export async function refreshCfdRuns(id) {
 
 // Reads can overlap when the user picks another organization or project.
 let projectsRead = 0, projectRead = 0;
-const showProject = async (id) => {
-  const read = ++projectRead, { org } = get();
-  set({ selected: id }); keep();
-  const project = id ? await call(`/api/projects/${id}`) : null;
-  if (read === projectRead && org === get().org && id === get().selected) set({ project });
+const showProject = async (id, lists = {}) => {
+  const read = ++projectRead, org = lists.org ?? get().org;
+  set({ ...lists, selected: id, projectLoading: !!id, ...(id ? {} : { project: null }) }); keep();
+  if (!id) return;
+  try {
+    const project = await call(`/api/projects/${id}`);
+    if (read === projectRead && org === get().org && id === get().selected) set({ project, projectLoading: false });
+  } finally {
+    if (read === projectRead && get().projectLoading) set({ projectLoading: false });
+  }
 };
 
 // The live and deleted lists for the organization shown, and the picked project's calculations.
 const refreshProjects = async () => {
-  const read = ++projectsRead, orgs = await call('/api/orgs');
-  if (read !== projectsRead) return;
-  const org = orgs.some((o) => o.id === get().org) ? get().org : orgs[0].id, query = `?org=${encodeURIComponent(org)}`;
-  const [live, removed] = await Promise.allSettled([call(`/api/projects${query}`), call(`/api/deleted${query}`)]);
-  if (read !== projectsRead) return;
-  if (live.status === 'rejected') throw live.reason;
-  const projects = live.value, deleted = removed.status === 'fulfilled' ? { ...removed.value, readAt: Date.now() } : null;
-  set({ orgs, org, projects, deleted });
-  await showProject(projects.some((p) => p.id === get().selected) ? get().selected : projects[0]?.id || null);
-  if (read === projectsRead && removed.status === 'rejected') throw removed.reason;
+  const read = ++projectsRead;
+  set({ projectsLoading: true });
+  try {
+    const orgs = await call('/api/orgs');
+    if (read !== projectsRead) return;
+    const org = orgs.some((o) => o.id === get().org) ? get().org : orgs[0].id, query = `?org=${encodeURIComponent(org)}`;
+    const [live, removed] = await Promise.allSettled([call(`/api/projects${query}`), call(`/api/deleted${query}`)]);
+    if (read !== projectsRead) return;
+    if (live.status === 'rejected') throw live.reason;
+    const projects = live.value, deleted = removed.status === 'fulfilled' ? { ...removed.value, readAt: Date.now() } : null;
+    const selected = projects.some((p) => p.id === get().selected) ? get().selected : projects[0]?.id || null;
+    await showProject(selected, { orgs, org, projects, previousProjects: null, projectsLoading: false, deleted });
+    if (read === projectsRead && removed.status === 'rejected') throw removed.reason;
+  } finally {
+    if (read === projectsRead && get().projectsLoading) set({ projectsLoading: false });
+  }
 };
 export const loadProjects = () => guard(refreshProjects);
-export const setOrg = (org) => { set({ org, projects: null, project: null, selected: null, deleted: null }); return loadProjects(); };
+export const setOrg = (org) => {
+  projectRead++;
+  set((s) => ({ org, projects: null, previousProjects: s.projects ?? s.previousProjects, projectsLoading: true,
+    projectLoading: false, selected: null, deleted: null }));
+  return loadProjects();
+};
 export const selectProject = (id) => guard(() => showProject(id));
 
 // → the new project (picked)
@@ -104,7 +122,7 @@ export const removeProject = (id) => guard(async () => {
 });
 export const restoreProject = (id) => guard(async () => {
   const p = await call(`/api/projects/${id}/restore`, 'POST');
-  if (p.org === get().org) { set({ selected: p.id, project: null }); keep(); }
+  if (p.org === get().org) { set({ selected: p.id }); keep(); }
   await refreshProjects();
   return p;
 });

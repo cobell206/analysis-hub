@@ -91,10 +91,10 @@ export function NumberField({ label, id, row, ...rest }) {
 }
 
 // One line of text (a name) in the same frame as the number inputs. size 'sm': table-row height.
-export function TextInput({ id, value, onChange, label, placeholder, maxLength, size }) {
+export function TextInput({ id, value, onChange, label, placeholder, maxLength, size, disabled }) {
   return (
     <span className={cx('ctl-wrap', 'ctl-wrap--text', size === 'sm' && 'ctl-wrap--compact')}>
-      <input className="ctl" type="text" id={id} value={value} aria-label={label} placeholder={placeholder} maxLength={maxLength}
+      <input className="ctl" type="text" id={id} value={value} aria-label={label} placeholder={placeholder} maxLength={maxLength} disabled={disabled}
         autoComplete="off" spellCheck={false} enterKeyHint="done" onChange={(e) => onChange(e.target.value)} />
     </span>
   );
