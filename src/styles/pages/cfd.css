@@ -1,6 +1,10 @@
 /* The CFD page on the standard frame: the duct view in a flush tile on two thirds, the key numbers over the checks on
    the third beside it once a run has finished (the view takes the row until then), the result controls over the view. */
 .cfd-page { --cfd-inset: var(--space-4); font-variant-numeric: tabular-nums; }
+/* Run beside the save control, at the title row's right end */
+.cfd-head__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-4); }
+#cfd-runs tbody tr { cursor: pointer; }
+#cfd-runs tbody tr:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 /* the view is as tall as the window leaves under the title row and the section title, and no taller than it is wide;
    narrower than the split, it keeps the proportions of the heat sink's view */
 .cfd-stage { position: relative; isolation: isolate; min-height: max(360px, min(60cqi, 100dvh - 400px)); }

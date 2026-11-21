@@ -1,7 +1,7 @@
 // What users keep (in server/pg.js's database): organizations, their members, projects, the calculations in them and
 // the runs made from a calculation.
 //   an organization (a company's account, or one person's: everyone has one)  →  projects
-//   a project  →  calculations: a heat sink, a beam or a joint, each its inputs (the page's design) and the headline
+//   a project  →  calculations: a heat sink, a beam, a joint or a CFD set-up, each its inputs and the headline
 //                 results as solved when saved
 //   a calculation  →  runs: its CFD checks, each the request, the result and where its files are (kept LIMITS.days)
 // A deleted project or calculation is hidden and its name is free. It can be restored for LIMITS.days, then it
@@ -12,7 +12,7 @@
 // Errors meant for the caller carry expose and an HTTP status.
 import { randomUUID } from 'node:crypto';
 
-export const KINDS = ['heatsink', 'beam', 'joint'];
+export const KINDS = ['heatsink', 'beam', 'joint', 'cfd'];
 export const ROLES = ['owner', 'admin', 'member'];
 // how much one organization, project and calculation may hold live
 export const LIMITS = { name: 48, note: 1000, bytes: 200_000, projects: 100, calculations: 100, runs: 20, days: 30 };

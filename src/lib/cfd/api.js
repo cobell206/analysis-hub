@@ -8,14 +8,14 @@ async function request(path, options, failure) {
   if (res.ok) return res;
   const data = await res.json().catch(() => null);
   const detail = res.status < 500 && typeof data?.error === 'string' && data.error.split(/\r?\n|\.(?= [A-Z])/, 1)[0];
-  throw new Error(detail || failure);
+  throw Object.assign(new Error(detail || failure), { status: res.status });
 }
 
 async function json(path, options, failure) {
   return (await request(path, options, failure)).json();
 }
 
-const post = (setup) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ setup }) });
+const post = (setup, calculation) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ setup, calculation }) });
 
 export const uploadPart = (file) => json(`/parts?name=${encodeURIComponent(file.name)}`,
   { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }, 'CAD upload failed.');
@@ -23,7 +23,9 @@ export const samplePart = () => json('/parts/sample', { method: 'POST' }, 'Sampl
 export const getPart = (id) => json(partUrl(id), undefined, 'Part unavailable.');
 export const getPartMesh = async (id, signal) => (await request(`${partUrl(id)}/mesh`, { signal }, 'Part mesh unavailable.')).arrayBuffer();
 export const planPart = (setup, signal) => json('/plan', { ...post(setup), signal }, 'Mesh estimate unavailable.');
-export const startPartJob = (setup) => json('/part-jobs', post(setup), 'Run could not start.');
+export const startPartJob = (setup, calculation) => json('/part-jobs', post(setup, calculation), 'Run could not start.');
+export const attachPartJob = (id, calculation) => json(`${jobUrl(id)}/calculation`,
+  { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ calculation }) }, 'Run could not be saved.');
 export const latestPartJob = () => json('/part-jobs/latest', { cache: 'no-store' }, 'Latest run unavailable.');
 export const getPartJob = (id) => json(jobUrl(id), { cache: 'no-store' }, 'Run status unavailable.');
 export const cancelPartJob = (id) => json(`${jobUrl(id)}/cancel`, { method: 'POST' }, 'Run could not be cancelled.');

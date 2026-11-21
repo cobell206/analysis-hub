@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { placement } from '../src/lib/cfd/placement.js';
-import { initPart, run, setLayers, setSetup, show, usePart } from '../src/state/part.js';
+import { KINDS } from '../src/state/kinds.js';
+import { DEFAULT_SETUP, initPart, run, setLayers, setSetup, show, usePart } from '../src/state/part.js';
+import { openCalculation, saveNew, saveOpen, startNew, unsaved, useProjects } from '../src/state/projects.js';
 
 function volume() {
   const bytes = Buffer.alloc(40);
@@ -190,4 +192,163 @@ test('restoring a drag job selects drag, and switching physics drops its result 
   await setImmediate();
   assert.deepEqual(state().plan.place.margins, { up: 2334, down: 4668, side: 2000, top: 2000 });
   assert.equal(state().plan.place.box.hi[0] - state().plan.place.box.lo[0], 8002);
+});
+
+test('a saved calculation submits its id and refreshes runs even while an older job is selected', async (t) => {
+  const { loadSetup, openRun, run, usePart } = await import('../src/state/part.js?runs');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  useProjects.setState({ open: { cfd: { id: 'duct' } }, cfdRuns: [] });
+  t.after(() => useProjects.setState({ open: {}, cfdRuns: [] }));
+  const part = { id: 'current', closed: true }, setup = { ...DEFAULT_SETUP, part: part.id };
+  const previousPart = { id: 'older-part', closed: true };
+  const previous = { id: 'older', part: previousPart, setup: { ...setup, part: previousPart.id, U: 2 }, status: 'done', runs: [] };
+  const job = { id: 'newer', part, setup, status: 'queued', runs: [] };
+  let status = 'queued';
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === '/api/cfd/parts/current') return Response.json(part);
+    if (url === '/api/cfd/plan') return Response.json({});
+    if (url === '/api/cfd/part-jobs') {
+      assert.deepEqual(JSON.parse(options.body), { setup, calculation: 'duct' });
+      return Response.json(job);
+    }
+    if (url === '/api/cfd/part-jobs/older') return Response.json(previous);
+    if (url === '/api/cfd/part-jobs/newer') return Response.json({ ...job, status });
+    if (url === '/api/calculations/duct') return Response.json({ runs: [{ id: job.id, status }, { id: previous.id, status: 'done' }] });
+    if (url === '/api/cfd/part-jobs/missing') return new Response(null, { status: 404 });
+    assert.fail(url);
+  });
+
+  await loadSetup(setup);
+  await run();
+  assert.equal(useProjects.getState().cfdRuns[0].status, 'queued');
+  await openRun(previous.id);
+  assert.deepEqual(usePart.getState().job, previous);
+  assert.deepEqual(usePart.getState().part, previousPart);
+  assert.deepEqual(usePart.getState().setup, previous.setup);
+
+  status = 'running';
+  t.mock.timers.tick(1500);
+  await setImmediate();
+  assert.equal(useProjects.getState().cfdRuns[0].status, 'running');
+  status = 'done';
+  t.mock.timers.tick(1500);
+  await setImmediate();
+  assert.equal(useProjects.getState().cfdRuns[0].status, 'done');
+  assert.equal(usePart.getState().job.id, previous.id);
+  await openRun('missing');
+  assert.equal(usePart.getState().error, 'Run no longer stored.');
+});
+
+test('Projects opens the saved CFD setup and newest run, then resets to a blank sample', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const window = { location: { pathname: '/projects' }, history: { pushState(_data, _unused, path) { window.location.pathname = path; } }, scrollTo() {} };
+  globalThis.window = window;
+  t.after(() => { delete globalThis.window; useProjects.setState({ open: {}, cfdRuns: [] }); });
+  const part = { id: 'saved-part', closed: true }, sample = { id: 'sample', closed: true };
+  const inputs = { ...DEFAULT_SETUP, part: part.id, U: 7 };
+  const newest = { id: 'newest', part: sample, setup: { ...DEFAULT_SETUP, physics: 'drag' }, status: 'done',
+    runs: [{ fidelity: 'draft', status: 'done', numbers: { cd: 0.347 }, view: true }] };
+  let calculation = { id: 'duct', name: 'Duct', kind: 'cfd', project: { id: 'project', name: 'Project' }, version: 1,
+    inputs, runs: [{ id: newest.id }, { id: 'older' }] };
+  const routes = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    routes.push(url);
+    if (url === '/api/calculations/duct' && options.method === 'PUT') {
+      const body = JSON.parse(options.body);
+      assert.deepEqual(body, { inputs: { ...inputs, W: 20 }, results: null, version: 1 });
+      calculation = { ...calculation, ...body, version: 2 };
+    }
+    if (url === '/api/calculations/duct') return Response.json(calculation);
+    if (url === '/api/cfd/parts/saved-part') return Response.json(part);
+    if (url === '/api/cfd/parts/sample') return Response.json(sample);
+    if (url === '/api/cfd/part-jobs/newest') return Response.json(newest);
+    if (url === '/api/cfd/part-jobs/newest/view/draft/view.json') {
+      return Response.json({ physics: 'drag', volume: { speed: { max: 12 }, p: { min: -3, max: 3 } } });
+    }
+    if (url === '/api/cfd/part-jobs/newest/view/draft/volume.bin') return new Response(volume());
+    if (/\/view\/draft\/(surface|streamlines)\.bin$/.test(url)) return new Response(new Uint8Array());
+    if (url === '/api/projects/project/calculations') {
+      const body = JSON.parse(options.body);
+      assert.deepEqual(body, { kind: 'cfd', name: 'Sample', inputs: DEFAULT_SETUP, results: null });
+      return Response.json({ ...calculation, ...body, id: 'fresh', version: 1, runs: [] });
+    }
+    if (url === '/api/calculations/fresh') return Response.json({ runs: [] });
+    assert.fail(url);
+  });
+
+  await openCalculation('duct');
+  await initPart();
+  await setImmediate();
+  assert.equal(window.location.pathname, '/cfd');
+  assert.deepEqual(usePart.getState().setup, inputs);
+  assert.deepEqual(usePart.getState().part, part);
+  assert.equal(usePart.getState().job.id, newest.id);
+  assert.deepEqual(usePart.getState().shown, { job: newest.id, fidelity: 'draft' });
+  assert.equal(usePart.getState().view.json.physics, 'drag');
+  assert.deepEqual(useProjects.getState().cfdRuns, calculation.runs);
+  assert.equal(unsaved('cfd'), false);
+  assert.ok(!routes.includes('/api/cfd/part-jobs/latest'));
+
+  setSetup({ W: 20 });
+  assert.equal(unsaved('cfd'), true);
+  await saveOpen('cfd');
+  assert.equal(unsaved('cfd'), false);
+  assert.equal(routes.filter((url) => url === '/api/calculations/duct').length, 3);
+
+  startNew('cfd');
+  await setImmediate();
+  assert.equal(usePart.getState().job, null);
+  assert.equal(usePart.getState().shown, null);
+  assert.deepEqual(usePart.getState().part, sample);
+  assert.deepEqual(usePart.getState().setup, DEFAULT_SETUP);
+  assert.deepEqual(useProjects.getState().cfdRuns, []);
+  assert.equal(unsaved('cfd'), false);
+  await saveNew('cfd', 'project', 'Sample');
+  assert.equal(useProjects.getState().open.cfd.id, 'fresh');
+  assert.ok(routes.includes('/api/calculations/fresh'));
+});
+
+test('loading a saved setup supersedes a pending latest-job lookup and reports missing CAD', async (t) => {
+  const { initPart, loadSetup, usePart } = await import('../src/state/part.js?saved');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const latest = Promise.withResolvers(), sample = { id: 'sample' }, kept = { id: 'kept' };
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/api/cfd/part-jobs/latest') return latest.promise;
+    if (url === '/api/cfd/parts/sample') return Response.json(sample);
+    if (url === '/api/cfd/parts/kept') return Response.json(kept);
+    if (url === '/api/cfd/parts/missing') return new Response(null, { status: 404 });
+    assert.fail(url);
+  });
+  const initializing = initPart();
+  const setup = { ...DEFAULT_SETUP, part: kept.id };
+  await loadSetup(setup);
+  latest.resolve(Response.json({ id: 'latest', part: sample, setup: DEFAULT_SETUP, status: 'done', runs: [] }));
+  await initializing;
+  assert.deepEqual(usePart.getState().setup, setup);
+  assert.deepEqual(usePart.getState().part, kept);
+  assert.equal(usePart.getState().job, null);
+  await loadSetup({ ...setup, part: 'missing' });
+  assert.equal(usePart.getState().part, null);
+  assert.equal(usePart.getState().partError, 'CAD part no longer stored.');
+});
+
+test('CFD headlines use the finest finished mesh and only the current setup', (t) => {
+  const before = usePart.getState();
+  t.after(() => usePart.setState(before, true));
+  const { results, headline } = KINDS.cfd;
+  const heat = { ...DEFAULT_SETUP, fidelity: 'fine' };
+  const run = (fidelity, numbers) => ({ fidelity, status: 'done', numbers });
+  const heatRuns = [run('standard', { R: 4, Tmax: 40 }), run('fine', { R: 3.02, Tmax: 30.2 })];
+  usePart.setState({ setup: heat, job: { id: 'heat', setup: { ...heat }, runs: heatRuns }, shown: { job: 'heat', fidelity: 'standard' } });
+  assert.deepEqual(results(), { physics: 'heat', R: 3.02, Tmax: 30.2 });
+  assert.equal(headline(results()), '3.02 K/W · 30.2 K');
+  usePart.setState({ setup: { ...heat, U: 12 } });
+  assert.equal(results(), null);
+
+  const drag = { ...DEFAULT_SETUP, physics: 'drag', fidelity: 'standard' };
+  usePart.setState({ setup: drag, job: { setup: drag, runs: [run('draft', { cd: 0.347, drag: 37.5 }), { fidelity: 'standard', status: 'failed' }] } });
+  assert.deepEqual(results(), { physics: 'drag', cd: 0.347, drag: 37.5 });
+  assert.equal(headline(results()), 'Cd 0.347 · 37.5 N');
+  usePart.setState({ job: { setup: drag, runs: [] } });
+  assert.equal(results(), null);
 });

@@ -19,6 +19,7 @@ export const useProjects = create(() => ({
   deleted: null,
   // by kind: { id, name, version, project { id, name }, saved (the design as saved, as text) }
   open: kept.open || {},
+  cfdRuns: [],
   error: null,
 }));
 const get = useProjects.getState, set = useProjects.setState;
@@ -34,9 +35,29 @@ const guard = async (fn) => {
   try { const v = await fn(); set({ error: null }); return v ?? true; } catch (e) { set({ error: e.message === 'Failed to fetch' ? 'The server is not reachable.' : e.message }); return null; }
 };
 
-const link = (kind, c) => { set((s) => ({ open: { ...s.open, [kind]: { id: c.id, name: c.name, version: c.version, project: c.project, saved: JSON.stringify(KINDS[kind].store.getState().design) } } })); keep(); };
-const unlink = (match) => { set((s) => ({ open: Object.fromEntries(Object.entries(s.open).filter(([, o]) => !match(o))) })); keep(); };
+const pageDesign = (k) => k.design(k.store.getState());
+let runsRead = 0;
+const link = (kind, c) => {
+  if (kind === 'cfd') runsRead++;
+  const saved = JSON.stringify(kind === 'cfd' ? c.inputs : pageDesign(KINDS[kind]));
+  set((s) => ({ open: { ...s.open, [kind]: { id: c.id, name: c.name, version: c.version, project: c.project, saved } },
+    ...(kind === 'cfd' ? { cfdRuns: c.runs ?? [] } : {}) }));
+  keep();
+};
+const unlink = (match) => {
+  const open = Object.fromEntries(Object.entries(get().open).filter(([, o]) => !match(o)));
+  set({ open, ...(open.cfd ? {} : { cfdRuns: [] }) }); keep();
+};
 const relink = (fn) => { set((s) => ({ open: Object.fromEntries(Object.entries(s.open).map(([k, o]) => [k, fn(o)])) })); keep(); };
+
+export async function refreshCfdRuns(id) {
+  if (!id || get().open.cfd?.id !== id) return;
+  const read = ++runsRead;
+  try {
+    const { runs } = await call(`/api/calculations/${id}`);
+    if (read === runsRead && get().open.cfd?.id === id) set({ cfdRuns: runs });
+  } catch { /* the last list remains usable */ }
+}
 
 // Reads can overlap when the user picks another organization or project.
 let projectsRead = 0, projectRead = 0;
@@ -107,36 +128,46 @@ export const restoreCalculation = (id) => guard(async () => {
 // saved calculation put on its page (which the app then shows).
 export const saveNew = (kind, project, name) => guard(async () => {
   const k = KINDS[kind];
-  link(kind, await call(`/api/projects/${project}/calculations`, 'POST', { kind, name, inputs: k.store.getState().design, results: k.results() }));
+  const c = await call(`/api/projects/${project}/calculations`, 'POST', { kind, name, inputs: pageDesign(k), results: k.results() });
+  link(kind, c);
   set({ selected: project }); keep();
+  if (kind === 'cfd') { await k.saved(c); await refreshCfdRuns(c.id); }
 });
 export const saveOpen = (kind) => guard(async () => {
   const k = KINDS[kind], o = get().open[kind];
-  try { link(kind, await call(`/api/calculations/${o.id}`, 'PUT', { inputs: k.store.getState().design, results: k.results(), version: o.version })); } catch (e) {
+  try { link(kind, await call(`/api/calculations/${o.id}`, 'PUT', { inputs: pageDesign(k), results: k.results(), version: o.version })); } catch (e) {
     // deleted since: the page's design is no longer anyone's, and can be saved as new
     if (e.status === 404) { unlink((x) => x.id === o.id); throw new Error('It was deleted. Save it again to keep it.', { cause: e }); }
     throw e;
   }
+  if (kind === 'cfd') await refreshCfdRuns(o.id);
 });
-export const openCalculation = (id) => guard(async () => {
+export const openCalculation = (id, showPage = true) => guard(async () => {
   const c = await call(`/api/calculations/${id}`), k = KINDS[c.kind];
-  k.store.getState().load(c.inputs);
-  link(c.kind, c);
-  navigate(k.path);
+  if (c.kind === 'cfd') {
+    if (!showPage && get().open.cfd?.id !== id) return;
+    link(c.kind, c);
+    await k.load(c.inputs, c);
+    if (get().open.cfd?.id !== id) return;
+  } else {
+    k.load(c.inputs);
+    link(c.kind, c);
+  }
+  if (showPage) navigate(k.path);
 });
 // a kind's page back to a new design, no one's yet
-export const startNew = (kind) => { KINDS[kind].store.getState().reset(); unlink((o) => o === get().open[kind]); };
+export const startNew = (kind) => { KINDS[kind].reset(); unlink((o) => o === get().open[kind]); };
 
 // whether a kind's page holds work a save hasn't kept: edits to its calculation, or a design of no calculation that
 // isn't the one a new page starts from
 export function unsaved(kind) {
-  const o = get().open[kind], text = JSON.stringify(KINDS[kind].store.getState().design);
+  const o = get().open[kind], text = JSON.stringify(pageDesign(KINDS[kind]));
   return o ? text !== o.saved : text !== KINDS[kind].blank;
 }
 
 // A kind's page: { open (its calculation, or null), dirty (edited since the save) }
 export function useOpen(kind) {
-  const open = useProjects((s) => s.open[kind]) || null, design = KINDS[kind].store((s) => s.design);
+  const open = useProjects((s) => s.open[kind]) || null, design = KINDS[kind].store(KINDS[kind].design);
   const text = useMemo(() => JSON.stringify(design), [design]);
   return { open, dirty: !!open && text !== open.saved };
 }

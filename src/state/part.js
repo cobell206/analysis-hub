@@ -2,14 +2,18 @@
 import { create } from 'zustand';
 import { loadJSON, saveJSON } from '../lib/format.js';
 import { validSetup } from '../lib/cfd/placement.js';
-import { cancelPartJob, getPart, getPartJob, getPartView, latestPartJob, planPart, samplePart, startPartJob, uploadPart } from '../lib/cfd/api.js';
+import { attachPartJob, cancelPartJob, getPart, getPartJob, getPartView, latestPartJob, planPart, samplePart, startPartJob, uploadPart } from '../lib/cfd/api.js';
 import { fieldRanges } from '../lib/view3d/colormap.js';
 import { parseVolume } from '../lib/view3d/layers/parse.js';
+import { bestView } from '../features/cfd/result/format.js';
+import { openCalculation, refreshCfdRuns, useProjects } from './projects.js';
 
-const DEFAULT = { part: '', physics: 'heat', flow: '+x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'draft' };
+export const DEFAULT_SETUP = { part: 'sample', physics: 'heat', flow: '+x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'draft' };
 const STORED = 'analysis-cfd-setup';
-const FIDELITIES = ['draft', 'standard', 'fine'];
-const physicsOf = (setup) => setup?.physics ?? DEFAULT.physics;
+const physicsOf = (setup) => setup?.physics ?? DEFAULT_SETUP.physics;
+const withDefaults = (setup) => ({ ...DEFAULT_SETUP, ...setup, physics: physicsOf(setup) });
+// Before the CFD page has opened in this window, the set-up is the one it last held (Projects compares it with a save).
+const lastSetup = () => { const saved = loadJSON(STORED, null); return saved ? withDefaults(saved) : DEFAULT_SETUP; };
 
 function defaultLayers(physics) {
   const drag = physics === 'drag';
@@ -19,15 +23,16 @@ function defaultLayers(physics) {
 }
 
 export const usePart = create(() => ({
-  part: null, partError: null, uploading: false, setup: DEFAULT, plan: null, planning: false, job: null, error: null,
+  part: null, partError: null, uploading: false, setup: lastSetup(), plan: null, planning: false, job: null, error: null,
+  savedRun: false,
   shown: null, view: null, viewLoading: false,
-  layers: defaultLayers(DEFAULT.physics),
+  layers: defaultLayers(DEFAULT_SETUP.physics),
   probe: null,
 }));
 const read = usePart.getState, write = usePart.setState;
 const active = (job) => job?.status === 'queued' || job?.status === 'running';
 const message = (e, fallback) => e instanceof TypeError ? fallback : e.message || fallback;
-const sameSetup = (a, b) => Object.keys(DEFAULT).every((key) => a[key] === b[key])
+export const sameSetup = (a, b) => !!a && Object.keys(DEFAULT_SETUP).every((key) => (a[key] ?? DEFAULT_SETUP[key]) === b[key])
   && ['up', 'down', 'side', 'top'].every((key) => a.margins?.[key] === b.margins?.[key]);
 
 let planTimer, planRequest, planError;
@@ -56,8 +61,7 @@ function estimate() {
 
 const views = new Map();
 let following = true, viewRequest;
-const bestView = (job) => FIDELITIES.findLast((fidelity) => job?.runs.some((r) => r.fidelity === fidelity && r.view));
-const matchingPhysics = (job) => job && physicsOf(job.setup) === read().setup.physics;
+export const canShowResult = ({ job, setup, savedRun }) => job && (savedRun || physicsOf(job.setup) === setup.physics);
 
 // Keep edited ranges when another fidelity arrives and follow the new defaults for the other fields.
 function dragRanges(layers, previous, next) {
@@ -68,14 +72,16 @@ function dragRanges(layers, previous, next) {
 function closeView() {
   following = false;
   viewRequest = null;
-  const { layers, setup, view } = read();
+  const { job, layers, setup, view } = read();
+  const physics = view ? physicsOf(job?.setup) : setup.physics;
   return { shown: null, view: null, viewLoading: false, probe: null,
-    ...(view && setup.physics === 'drag' ? { layers: dragRanges(layers, view.ranges, null) } : {}) };
+    ...(physics !== setup.physics ? { layers: defaultLayers(setup.physics) }
+      : view && physics === 'drag' ? { layers: dragRanges(layers, view.ranges, null) } : {}) };
 }
 
 function followView(job, failed) {
   // Let the first finished run reach the screen while a finer result becomes available.
-  if (!following || viewRequest || !matchingPhysics(job)) return;
+  if (!following || viewRequest || !canShowResult(read())) return;
   const fidelity = bestView(job);
   if (fidelity && fidelity !== failed) selectView(job, fidelity);
 }
@@ -102,9 +108,10 @@ function selectView(job, fidelity) {
   views.get(key).then((data) => {
     if (viewRequest !== target) return;
     viewRequest = null;
-    const { layers, setup, view } = read();
+    const { layers, setup, view } = read(), physics = physicsOf(job.setup);
+    const current = !view && physics !== setup.physics ? defaultLayers(physics) : layers;
     write({ shown: target, view: data, viewLoading: false, probe: null,
-      ...(setup.physics === 'drag' ? { layers: dragRanges(layers, view?.ranges, data.ranges) } : {}) });
+      layers: physics === 'drag' ? dragRanges(current, view?.ranges, data.ranges) : current });
     followView(read().job);
   }).catch((e) => {
     if (viewRequest !== target) return;
@@ -119,48 +126,70 @@ export function show(fidelity) {
     write(closeView());
     return;
   }
-  const { job } = read();
-  if (matchingPhysics(job) && job.runs.some((r) => r.fidelity === fidelity && r.view)) {
+  const state = read(), { job } = state;
+  if (canShowResult(state) && job.runs.some((r) => r.fidelity === fidelity && r.view)) {
     following = fidelity === bestView(job);
     selectView(job, fidelity);
   }
 }
 
-let pollTimer, pollGeneration = 0, cancelling = false;
+const polls = new Map();
+let selection = 0, cancelling = false;
 function acceptJob(job) {
   write({ job });
   followView(job);
 }
 
-function pollJob(job, generation) {
-  clearTimeout(pollTimer);
+function stopPolling(id) {
+  clearTimeout(polls.get(id)?.timer);
+  polls.delete(id);
+}
+
+function pollJob(job, calculation) {
+  stopPolling(job.id);
   if (!active(job)) return;
+  const request = { calculation, timer: null };
+  polls.set(job.id, request);
+  const current = () => polls.get(job.id) === request;
   const poll = async () => {
-    if (generation !== pollGeneration) return;
     try {
       const next = await getPartJob(job.id);
-      if (generation !== pollGeneration) return;
-      acceptJob(next);
-      pollJob(next, generation);
-    } catch {
-      if (generation === pollGeneration) pollTimer = setTimeout(poll, 1500);
+      if (!current()) return;
+      if (read().job?.id === job.id) acceptJob(next);
+      if (!active(next)) {
+        stopPolling(job.id);
+        refreshCfdRuns(calculation);
+        return;
+      }
+      if (next.status === 'running') {
+        const { cfdRuns, open } = useProjects.getState();
+        if (calculation && open.cfd?.id === calculation && cfdRuns.some((r) => r.id === job.id && r.status === 'queued')) {
+          useProjects.setState({ cfdRuns: cfdRuns.map((r) => r.id === job.id ? { ...r, status: next.status } : r) });
+        }
+      }
+    } catch (e) {
+      if (!current()) return;
+      if (e.status === 404) {
+        stopPolling(job.id);
+        if (read().job?.id === job.id) write({ job: null, ...closeView(), error: 'Run no longer stored.' });
+        return;
+      }
     }
+    request.timer = setTimeout(poll, 1500);
   };
-  pollTimer = setTimeout(poll, 1500);
+  request.timer = setTimeout(poll, 1500);
 }
 
 let partRequest = 0;
-function putPart(part, setup) {
+function putPart(part, setup, patch) {
   const changed = setup.physics !== read().setup.physics;
-  write({ ...closeView(), part, setup, plan: null, uploading: false, partError: null,
-    ...(changed ? { layers: defaultLayers(setup.physics) } : {}) });
+  write({ ...closeView(), part, setup, savedRun: false, plan: null, uploading: false, partError: null,
+    ...(changed ? { layers: defaultLayers(setup.physics) } : {}), ...patch });
   estimate();
 }
 
-function savedSetup(part, saved) {
-  return saved?.part === part.id ? { ...DEFAULT, ...saved, physics: physicsOf(saved) }
-    : { ...DEFAULT, part: part.id, physics: read().setup.physics };
-}
+const savedSetup = (part, saved) => saved?.part === part.id ? withDefaults(saved)
+  : { ...DEFAULT_SETUP, part: part.id, physics: read().setup.physics };
 
 async function loadPart(request, fallback) {
   const current = ++partRequest;
@@ -188,31 +217,96 @@ export function loadSample() {
   return loadPart(samplePart, 'Sample part unavailable.');
 }
 
-// Ask for the sample and latest job together. An explicit CAD upload takes precedence over initialization.
 let started = false;
+async function replaceSetup(inputs, request, fallback) {
+  started = true;
+  const current = ++partRequest, picked = ++selection, setup = withDefaults(inputs);
+  putPart(null, setup, { uploading: true, job: null, error: null });
+  saveJSON(STORED, setup);
+  try {
+    const part = await request();
+    if (current !== partRequest) return false;
+    putPart(part, read().setup);
+  } catch (e) {
+    if (current !== partRequest) return false;
+    write({ uploading: false, partError: e.status === 404 ? 'CAD part no longer stored.' : message(e, fallback) });
+  }
+  return picked === selection;
+}
+
+export function loadSetup(inputs) {
+  return replaceSetup(inputs, () => getPart(inputs.part), 'Part unavailable.');
+}
+
+export function resetSetup() {
+  return replaceSetup(DEFAULT_SETUP, samplePart, 'Sample part unavailable.');
+}
+
+export async function openRun(id, { calculation = useProjects.getState().open.cfd?.id, keepSetup = false } = {}) {
+  started = true;
+  const current = partRequest, picked = ++selection;
+  const selected = () => current === partRequest && picked === selection;
+  try {
+    const job = await getPartJob(id);
+    if (!selected()) return;
+    partRequest++;
+    if (keepSetup) write({ ...closeView(), savedRun: true, error: null });
+    else {
+      const setup = withDefaults(job.setup);
+      putPart(job.part, setup, { error: null });
+      saveJSON(STORED, setup);
+    }
+    following = true;
+    acceptJob(job);
+    if (active(job)) pollJob(job, calculation);
+    else if (polls.has(id)) {
+      stopPolling(id);
+      refreshCfdRuns(calculation);
+    }
+  } catch (e) {
+    if (selected()) write({ error: e.status === 404 ? 'Run no longer stored.' : message(e, 'Run status unavailable.') });
+  }
+}
+
+// The job on the page was run before its set-up was saved: it becomes the new calculation's first run.
+export async function attachRun(calculation) {
+  const { job, setup } = read();
+  if (!job?.id || !sameSetup(job.setup, setup)) return;
+  try {
+    await attachPartJob(job.id, calculation);
+    if (polls.has(job.id)) pollJob(job, calculation);
+  } catch { /* the set-up is saved; the run stays in the job store */ }
+}
+
+// An explicit load takes precedence over the latest standalone job.
 export async function initPart() {
   if (started) return;
   started = true;
+  const calculation = useProjects.getState().open.cfd?.id;
+  if (calculation) {
+    const current = partRequest;
+    const opened = await openCalculation(calculation, false);
+    if (!opened && current === partRequest) write({ error: useProjects.getState().error });
+    return;
+  }
   const current = ++partRequest, saved = loadJSON(STORED, null);
   write({ uploading: true });
   const sample = samplePart().then((part) => ({ part }), (e) => ({ error: message(e, 'Sample part unavailable.') }));
   const latest = await latestPartJob().then((job) => ({ job }), (e) => ({ error: message(e, 'Latest run unavailable.') }));
+  if (current !== partRequest) return;
   if (latest.job) {
     const { job } = latest;
-    if (current === partRequest) {
-      const fromJob = { ...DEFAULT, ...job.setup, physics: physicsOf(job.setup) };
-      const restored = saved?.part === job.part.id && physicsOf(saved) === fromJob.physics
-        ? savedSetup(job.part, saved) : fromJob;
-      putPart(job.part, restored);
-      following = sameSetup(restored, fromJob);
-    }
+    const fromJob = withDefaults(job.setup);
+    const restored = saved?.part === job.part.id && physicsOf(saved) === fromJob.physics
+      ? savedSetup(job.part, saved) : fromJob;
+    putPart(job.part, restored);
+    following = sameSetup(restored, fromJob);
     if (!read().job) {
       acceptJob(job);
-      pollJob(job, ++pollGeneration);
+      pollJob(job);
     }
     return;
   }
-  if (current !== partRequest) return;
   const initial = saved?.part && saved.part !== 'sample'
     ? await getPart(saved.part).then((part) => ({ part }), () => sample)
     : await sample;
@@ -229,27 +323,30 @@ export function setSetup(patch) {
   if (changed) delete next.margins;
   else if (patch.margins) next.margins = { ...setup.margins, ...patch.margins };
   if (sameSetup(setup, next)) return;
-  write({ ...closeView(), setup: next, plan: null, ...(changed ? { layers: defaultLayers(next.physics) } : {}) });
+  write({ ...closeView(), setup: next, savedRun: false, plan: null, ...(changed ? { layers: defaultLayers(next.physics) } : {}) });
   if (part) saveJSON(STORED, next);
   estimate();
 }
 
 export async function run() {
-  const { part, setup, uploading, job, plan } = read();
+  const { part, setup, uploading, job, plan, savedRun } = read();
   if (!part?.closed || uploading || validSetup(setup) || active(job)) return;
-  const current = ++pollGeneration;
-  clearTimeout(pollTimer);
+  selection++;
+  const calculation = useProjects.getState().open.cfd?.id;
+  const pending = { id: null, status: 'queued', submitted: null, finished: null, error: null,
+    setup, part, plan, progress: null, runs: [], sensitivity: null };
   show(null);
-  write({ job: { id: null, status: 'queued', submitted: null, finished: null, error: null,
-    setup, part, plan, progress: null, runs: [], sensitivity: null }, error: null });
+  write({ savedRun: false, job: pending, error: null });
   following = true;
   try {
-    const next = await startPartJob(setup);
-    acceptJob(next);
-    pollJob(next, current);
+    const next = await startPartJob(setup, calculation);
+    if (read().job === pending) acceptJob(next);
+    pollJob(next, calculation);
+    await refreshCfdRuns(calculation);
   } catch (e) {
+    if (read().job !== pending) return;
     following = false;
-    write({ job, error: message(e, 'Run could not start.') });
+    write({ job, savedRun, error: message(e, 'Run could not start.') });
   }
 }
 
@@ -257,16 +354,17 @@ export async function cancel() {
   const { job } = read();
   if (!job?.id || !active(job) || cancelling) return;
   cancelling = true;
-  const generation = ++pollGeneration;
-  clearTimeout(pollTimer);
+  const { calculation } = polls.get(job.id) ?? {};
+  stopPolling(job.id);
   write({ error: null });
   try {
     const next = await cancelPartJob(job.id);
-    acceptJob(next);
-    pollJob(next, generation);
+    if (read().job?.id === job.id) acceptJob(next);
+    pollJob(next, calculation);
+    await refreshCfdRuns(calculation);
   } catch (e) {
-    write({ error: message(e, 'Run could not be cancelled.') });
-    pollJob(job, generation);
+    if (read().job?.id === job.id) write({ error: message(e, 'Run could not be cancelled.') });
+    pollJob(job, calculation);
   } finally {
     cancelling = false;
   }

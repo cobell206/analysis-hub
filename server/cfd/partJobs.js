@@ -1,5 +1,5 @@
 // The imported part's CFD queue. Each fidelity checks the mesh before solving and keeps the view and convergence
-// history after removing the solver fields. The store holds the job even after its cases age out.
+// history after removing the solver fields. The store keeps the full job, and a saved calculation keeps its summary.
 import childProcess from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -163,18 +163,28 @@ function stageCase(dir, c) {
   fs.copyFileSync(c.stl.from, path.join(dir, c.stl.to));
 }
 
-export function createPartJobs(root, store, { parts, plan = partPlan, view = writePartView, run = runCase }) {
-  const runs = path.resolve(root, 'cfd', 'runs'), jobs = new Map();
+export function createPartJobs(root, store, { parts, runs, plan = partPlan, view = writePartView, run = runCase }) {
+  const cases = path.resolve(root, 'cfd', 'runs'), jobs = new Map();
   let last = null;
-  const folder = (id, fidelity) => path.join(runs, caseName(id, fidelity));
+  const folder = (id, fidelity) => path.join(cases, caseName(id, fidelity));
   const viewDir = (id, fidelity) => {
     if (!casePattern.test(caseName(id, fidelity))) return null;
     const dir = folder(id, fidelity), view = path.join(dir, 'view');
     return stat(dir)?.isDirectory() && stat(view)?.isDirectory() ? view : null;
   };
   const result = (j) => ({ part: j.part, plan: j.plan, runs: j.runs, sensitivity: j.sensitivity });
-  const save = (j) => store?.putJob({ id: j.id, kind: 'part', status: j.status, request: { setup: j.setup }, result: result(j),
-    error: j.error, submitted: j.submitted, finished: j.finished });
+  // A job as its calculation's run: the set-up and each finished mesh's numbers (the store keeps the rest).
+  const record = (calculation, { id, status, setup, runs: all, sensitivity, error, submitted, finished }) => {
+    const meshes = all.filter((r) => r.status === 'done').map(({ fidelity, numbers }) => ({ fidelity, numbers }));
+    return runs.put(calculation, { id, kind: 'part', status, request: setup,
+      result: meshes.length ? { runs: meshes, sensitivity } : null, error, files: null, bytes: 0, submitted, finished });
+  };
+  const save = async (j) => {
+    const { id, status, setup, error, submitted, finished } = j;
+    await store?.putJob({ id, kind: 'part', status, request: { setup }, result: result(j), error, submitted, finished });
+    if (!j.calculation || !runs || status === 'running') return;
+    try { await record(j.calculation, j); } catch (e) { console.error('recording the part CFD run', e?.message ?? e); }
+  };
   const show = (j) => ({ id: j.id, status: j.status, submitted: j.submitted, finished: j.finished, error: j.error,
     setup: j.setup, part: j.part, plan: j.plan, progress: j.progress, sensitivity: j.sensitivity,
     runs: j.runs.map((r) => ({ ...r, view: r.view && Boolean(viewDir(j.id, r.fidelity)) })) });
@@ -342,7 +352,7 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
     for (const dir of dirs) {
       try { slim(dir); } catch (e) { console.error('cleaning up the part case', e.message); }
     }
-    try { prune(runs); } catch (e) { console.error('cleaning up old part cases', e.message); }
+    try { prune(cases); } catch (e) { console.error('cleaning up old part cases', e.message); }
     const end = { status, error: status === 'failed' ? a?.error : null, finished: new Date().toISOString(), progress: null };
     j.ending = true;
     await save({ ...j, ...end });
@@ -350,13 +360,14 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
     if (store) jobs.delete(j.id);
   }
 
-  async function submit(setup) {
+  async function submit(setup, calculation = null) {
     const prepared = await prepare(setup, true);
-    const j = { id: randomUUID().slice(0, 8), setup, ...prepared, status: 'queued', submitted: new Date().toISOString(),
+    const j = { id: randomUUID().slice(0, 8), setup, ...prepared, calculation: typeof calculation === 'string' && calculation ? calculation : null,
+      status: 'queued', submitted: new Date().toISOString(),
       finished: null, error: null, runs: [], sensitivity: null };
     j.progress = progress(j, levels[setup.fidelity][0], 'queued');
     jobs.set(j.id, j); last = j;
-    j.saved = Promise.resolve(save(j));
+    j.saved = save(j);
     j.work = withCfdLock(() => execute(j)).catch((e) => { j.writeError = e; console.error('saving the part job', e); });
     await j.saved;
     return show(j);
@@ -372,6 +383,16 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
     const r = await store?.job(id);
     if (r?.kind !== 'part') throw bad('No such part job.', 404);
     return show(stored(r));
+  }
+
+  // A job run before its set-up was saved becomes the new calculation's run, and stays so as it goes on.
+  async function attach(id, calculation) {
+    if (!runs || typeof calculation !== 'string' || !calculation) throw bad('Choose a saved calculation.');
+    const j = jobs.get(id);
+    if (j) j.calculation = calculation;
+    const job = await get(id);
+    await record(calculation, job);
+    return job;
   }
 
   async function latest() {
@@ -406,9 +427,10 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
     try { await fn(req, res); } catch (e) { res.status(e.status ?? 500).json({ error: e.message }); }
   };
   router.post('/plan', json, route(async (req, res) => res.json((await prepare(req.body?.setup)).plan)));
-  router.post('/part-jobs', json, route(async (req, res) => res.json(await submit(req.body?.setup))));
+  router.post('/part-jobs', json, route(async (req, res) => res.json(await submit(req.body?.setup, req.body?.calculation))));
   router.get('/part-jobs/latest', route(async (req, res) => res.json(await latest())));
   router.get('/part-jobs/:id', route(async (req, res) => res.json(await get(req.params.id))));
+  router.post('/part-jobs/:id/calculation', json, route(async (req, res) => res.json(await attach(req.params.id, req.body?.calculation))));
   router.post('/part-jobs/:id/cancel', route(async (req, res) => res.json(await cancel(req.params.id))));
   router.get('/part-jobs/:id/view/:fidelity/:file', route(async (req, res) => {
     const { id, fidelity, file } = req.params;
@@ -422,5 +444,5 @@ export function createPartJobs(root, store, { parts, plan = partPlan, view = wri
       'Content-Type': file === 'view.json' ? 'application/json' : 'application/octet-stream' } });
   }));
 
-  return { router, submit, get, latest, cancel };
+  return { router, submit, get, latest, cancel, attach };
 }
