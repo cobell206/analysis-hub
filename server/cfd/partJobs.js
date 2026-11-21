@@ -62,7 +62,7 @@ function solveResults(dir, log, result, meta) {
   const m = readMonitors(dir), last = (key) => partMonitor(m, key).at(-1)?.[1];
   const iterations = num([...log(`log.${meta.solver}`).matchAll(/^Time = (\d+)\s*$/gm)].at(-1)?.[1]);
   if (!meta.solid) {
-    const all = partDragRows(m, meta.scale), averaged = dragAveraged(all), rows = all.slice(-averaged), reference = dragReference(meta);
+    const rows = partDragRows(m, meta.scale).slice(-dragAveraged(result.settled)), reference = dragReference(meta);
     const mean = (fn) => num(rows.reduce((sum, row) => sum + fn(row), 0) / rows.length);
     const drag = mean((r) => r[1]), pressureDrag = mean((r) => r[2]), viscousDrag = mean((r) => r[3]);
     const dragSD = Math.sqrt(mean((r) => (r[1] - drag) ** 2) ?? NaN);
