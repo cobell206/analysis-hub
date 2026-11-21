@@ -118,7 +118,7 @@ export function DragConvergence({ runs }) {
   const series = dragSeries(runs, palette);
   if (!series.length) return null;
   const legend = runs.length > 1 ? series.map(({ name, color }) => ({ kind: 'line', label: name, color })) : [];
-  if (series.some(({ mean }) => mean)) legend.push({ kind: 'dash', label: '200-iteration mean', color: palette['ink-2'] });
+  if (series.some(({ mean }) => mean)) legend.push({ kind: 'dash', label: 'Mean', color: palette['ink-2'] });
   return (
     <>
       {legend.length > 0 && <Legend small label="Drag coefficient" items={legend} />}

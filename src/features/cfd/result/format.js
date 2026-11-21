@@ -105,11 +105,11 @@ export function dragBounds(traces) {
   return [lo - pad, hi + pad];
 }
 
-// The stored history is sampled, but the reported mean uses the last 200 solver iterations.
+// The stored history is sampled, but the reported mean uses the run's last solver iterations: 200 unless it says fewer.
 export function dragMeanLine(numbers, points) {
   const end = points.at(-1)?.[0] ?? numbers?.iterations;
   if (!Number.isFinite(numbers?.cd) || !Number.isFinite(end)) return null;
-  const start = Math.max(points[0]?.[0] ?? 1, end - 199);
+  const start = Math.max(points[0]?.[0] ?? 1, end - (numbers.averaged ?? 200) + 1);
   return { start, end, cd: numbers.cd };
 }
 

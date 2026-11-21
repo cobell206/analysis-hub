@@ -572,10 +572,33 @@ export function partDragRows(monitors, scale) {
     .filter((row) => row.every(Number.isFinite));
 }
 
+// Whether drag has settled, from rows [[iteration, drag]] for every iteration; the iteration it settled at, or null.
+// A smooth run has nothing to average: it has settled once the last 100 values lie within 0.2% of each other.
+// A wobbling wake is averaged: two 200-iteration means within 0.5%, and a line fitted to the last 200 that changes by
+// less than 2%, which rules out the slow drift two means can hide (one stored run read 3.5% high without it).
+const flatWindow = 100, flatRange = 0.002, meanTol = 0.005, trendTol = 0.02;
+export function dragSettledAt(rows) {
+  const n = rows.length;
+  if (n < flatWindow) return null;
+  const mean = (from, to) => { let sum = 0; for (let k = from; k < to; k++) sum += rows[k][1]; return sum / (to - from); };
+  let lo = Infinity, hi = -Infinity;
+  for (let k = n - flatWindow; k < n; k++) { lo = Math.min(lo, rows[k][1]); hi = Math.max(hi, rows[k][1]); }
+  if (hi - lo <= flatRange * Math.abs(mean(n - flatWindow, n))) return rows[n - 1][0];
+  if (n < 2 * dragWindow) return null;
+  const a = mean(n - dragWindow, n), b = mean(n - 2 * dragWindow, n - dragWindow);
+  if (!(Math.abs(a - b) <= meanTol * Math.abs(a))) return null;
+  const centre = (dragWindow - 1) / 2;
+  let sxy = 0, sxx = 0;
+  for (let k = 0; k < dragWindow; k++) { sxy += (k - centre) * (rows[n - dragWindow + k][1] - a); sxx += (k - centre) ** 2; }
+  return Math.abs(sxy / sxx) * dragWindow <= trendTol * Math.abs(a) ? rows[n - 1][0] : null;
+}
+
+// The iterations the reported drag averages: the last 200, or the later half of a run that settled sooner.
+export const dragAveraged = (rows) => Math.max(1, Math.min(dragWindow, Math.floor(rows.length / 2)));
+
 export function partSettle(meta) {
-  if (meta.solid === false) return { window: dragWindow, tol: 0.005, read(dir) {
-    const rows = partDragRows(readMonitors(dir), meta.scale);
-    return rows.length < 2 * dragWindow ? [] : rows.map(([i, total]) => [i, total]);
+  if (meta.solid === false) return { at: dragSettledAt, window: dragWindow, tol: meanTol, read(dir) {
+    return partDragRows(readMonitors(dir), meta.scale).map(([i, total]) => [i, total]);
   } };
   return { ...generalSettle, read(dir) {
     const m = readMonitors(dir);

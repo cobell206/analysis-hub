@@ -140,7 +140,8 @@ test('runs and reloads drag with fluid mesh checks, startup history, force stati
       if (meshOutput(dir, options, draft ? reports[settle ? 2 : checks++] : undefined)) return complete;
       assert.match(fs.readFileSync(path.join(dir, 'system/controlDict'), 'utf8'), /^endTime 2000;/m);
       dragOutput(dir, options, 20);
-      assert.deepEqual(settle.read(dir), []);
+      assert.equal(settle.read(dir).length, 20);
+      assert.equal(settle.at(settle.read(dir)), null);
       if (draft) {
         await sampleForecast;
         dragOutput(dir, options, 610);
@@ -208,7 +209,7 @@ test('runs and reloads drag with fluid mesh checks, startup history, force stati
     assert.deepEqual(Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key, value === null ? value : rounded(value)])),
       { cd: rounded(drag / ref), drag, pressureDrag: rounded(drag * 0.75), viscousDrag: rounded(drag * 0.25),
         cdSD: rounded(0.1 * factor / ref), area: rounded(area), dp: rounded(rho * (4 + i)),
-        massFlow: rounded(0.025 * rho), iterations: 610, settled: i === 0 ? 609 : null, minutes: 2 });
+        massFlow: rounded(0.025 * rho), iterations: 610, averaged: 200, settled: i === 0 ? 609 : null, minutes: 2 });
     assert.equal(history.cd.at(-1), 11.4 * factor / ref);
     assert.equal(history.dp.at(-1), numbers.dp);
   }
