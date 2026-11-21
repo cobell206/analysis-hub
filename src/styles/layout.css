@@ -154,18 +154,18 @@
 
 /* a tile whose numbers are being worked out again: dimmed under a spinner, both after a moment so a quick update
    doesn't flicker */
-.tile.is-busy { position: relative; }
-.tile.is-busy > :not(.tile__busy) { animation: tile-dim .2s .25s both; }
+.tile.is-stale { position: relative; }
+.tile.is-stale > :not(.tile__busy) { animation: tile-dim .2s .25s both; }
 .tile__busy { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; pointer-events: none; animation: tile-busy .2s .25s both; }
 .tile__busy-pill { display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-6); border-radius: 999px; font-size: var(--fs-small); font-weight: 600; color: var(--ink); }
-@keyframes tile-dim { to { opacity: .45; } }
+@keyframes tile-dim { to { opacity: var(--stale-opacity); } }
 @keyframes tile-busy { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .tile.is-busy > :not(.tile__busy) { animation: none; opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .tile.is-stale > :not(.tile__busy) { animation: none; opacity: var(--stale-opacity); } }
 
 /* ---- a calculator page's content (components/layout/Solved): spaced as the page's own sections; while the design
    on hand can't be solved, why not, over the last content dimmed ---- */
 .solved { display: flex; flex-direction: column; gap: var(--page-gap); transition: opacity .15s; }
-.solved.is-stale { opacity: .38; filter: saturate(.5); }
+.solved.is-stale { opacity: var(--stale-opacity); filter: saturate(.5); }
 .solve-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5) var(--space-7); padding: var(--space-6) var(--space-8); border: 1px solid var(--crit); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--crit) 9%, var(--surface)); }
 .solve-error > .status { flex: none; width: 22px; height: 22px; margin: 0; }
 .solve-error__text { flex: 1 1 320px; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; font-size: var(--fs-text); color: var(--ink-2); }
