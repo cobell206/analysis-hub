@@ -13,7 +13,6 @@ import { ProjectsPage } from './features/projects/ProjectsPage.jsx';
 import { useSettingsDrawer } from './state/settingsDrawer.js';
 import { ProposalBanner } from './features/agent/ProposalBanner.jsx';
 import { PointerCard } from './features/agent/PointerCard.jsx';
-import { usePage } from './lib/route.js';
 import { startSolver } from './state/solver.js';
 import { startLive, startPageLive } from './state/live.js';
 import { useBeam } from './state/beam.js';
@@ -21,8 +20,7 @@ import { useJoint } from './state/joint.js';
 import { restoreCfd } from './state/cfd.js';
 
 // The heat sink's solver, its link to the server and its last CFD check start the first time its page is shown
-// (the beam and fasteners pages' links to the server likewise, the first time each is). The beam, fasteners and
-// duct solver open with Settings showing where the window has room for the drawer beside the page.
+// (the beam and fasteners pages' links to the server likewise, the first time each is).
 const started = {};
 function start(page) {
   if (started[page]) return;
@@ -31,11 +29,10 @@ function start(page) {
   if (page === 'thermal') { startSolver(); startLive(); restoreCfd(); return; }
   if (page === 'beam') startPageLive(useBeam, 'beam');
   if (page === 'joint') startPageLive(useJoint, 'joint');
-  if (window.matchMedia('(min-width: 1100px)').matches) useSettingsDrawer.getState().setOpen(true);
 }
 
 export default function Pages() {
-  const page = usePage(), thermal = page === 'thermal', calculator = page !== 'projects', open = useSettingsDrawer((s) => s.open) && calculator;
+  const page = useSettingsDrawer((s) => s.page), thermal = page === 'thermal', calculator = page !== 'projects', open = useSettingsDrawer((s) => s.open) && calculator;
   useEffect(() => { start(page); }, [page]);
   return <>
     <div className={open ? 'workspace workspace--open' : 'workspace'}>
