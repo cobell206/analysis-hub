@@ -1,9 +1,9 @@
-// "i" button that shows a short explanation in a popover (native Popover API): on hover, focus or click.
+// An icon button that shows a short explanation in a popover (native Popover API): on hover, focus or click.
 // Used for section and tile subtitles so headers stay compact. label names what it explains, for screen readers.
 import { useEffect, useId, useRef } from 'react';
 import { Icon } from './Icon.jsx';
 
-export function InfoTip({ label, children }) {
+export function InfoTip({ label, children, icon = 'info' }) {
   const id = useId(), panel = useRef(null), button = useRef(null), timer = useRef(null);
 
   // place the panel under the button (or above it if there's no room), inside the window
@@ -48,7 +48,7 @@ export function InfoTip({ label, children }) {
         onFocus={show}
         onBlur={hide}
       >
-        <Icon name="info" />
+        <Icon name={icon} />
       </button>
       <div id={id} ref={panel} popover="auto" className="info__panel glass glass--strong" onMouseEnter={() => clearTimeout(timer.current)} onMouseLeave={hide}>
         <p>{children}</p>

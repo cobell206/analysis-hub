@@ -1,4 +1,4 @@
-/* The CFD page: Run beside Save, the duct view beside the result tiles, and the controls over the view. */
+/* The CFD page and Settings drawer: the run controls, the view beside the result tiles, and the CAD and mesh readouts. */
 .cfd-page { --cfd-inset: var(--space-4); font-variant-numeric: tabular-nums; }
 /* Leave room beside the solve summary for both Run and the saved calculation's controls. */
 .cfd-page .title-row { --title-row-side-min: 16rem; --title-row-actions-min: 14.5rem; }
@@ -32,7 +32,16 @@
   box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
-.cfd-file { font: 600 var(--fs-ui) var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfd-geometry { display: flex; flex-direction: column; gap: var(--space-3); }
+.cfd-file { font: 600 var(--fs-ui) var(--body); min-block-size: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfd-open { align-self: flex-start; margin-top: var(--space-3); }
+.cfd-part-settings {
+  display: flex; flex: none; flex-direction: column; gap: var(--space-6);
+  min-inline-size: 0; margin: 0; padding: 0; border: 0;
+}
+.cfd-part-settings:disabled :is(.ctl-wrap, .seg button) { opacity: var(--stale-opacity); }
+.cfd-part-settings :disabled { cursor: default; }
 .cfd-mesh .seg button { height: auto; min-height: calc(2 * var(--ctl-h)); padding-block: var(--space-3); }
 .cfd-mesh__estimate { display: block; margin-top: var(--space-1); color: var(--ink-2); font: 500 var(--fs-caption)/1.3 var(--body); font-variant-numeric: tabular-nums; }
+.cfd-settings-warning .info__button { border-color: transparent; background: var(--warn); color: var(--on-warn); }
+.cfd-settings-warning .info__panel p > span { display: block; }
