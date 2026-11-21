@@ -1,15 +1,15 @@
-// The monitored answers and mesh checks below the viewport show where each run settled.
+// Where each run settled, in tiles under the results, and the run's checks in a tile beside the view.
 import { useRef } from 'react';
 import { Chart } from '../../../components/charts/Chart.jsx';
-import { Section } from '../../../components/layout/Bento.jsx';
-import { Legend, Status } from '../../../components/ui/display.jsx';
+import { Bento, Section, Tile } from '../../../components/layout/Bento.jsx';
+import { KeyValues, Legend, Status } from '../../../components/ui/display.jsx';
 import { useElementWidth } from '../../../hooks/useElementWidth.js';
 import { usePalette } from '../../../hooks/useTheme.js';
 import { layoutChart } from '../../../lib/chartLayout.js';
 import { fmt } from '../../../lib/format.js';
 import { usePart } from '../../../state/part.js';
 import { DragConvergence } from './DragConvergence.jsx';
-import { checkFacts, convergenceRuns, FIDELITIES, finishedRuns, monitorPoints, settledLabels, settledRefs } from './format.js';
+import { checkFacts, convergenceRuns, FIDELITIES, finishedRuns, monitorPoints, resultRun, settledLabels, settledRefs } from './format.js';
 
 const temperature = [
   { field: 'Tmax', label: 'Hottest', color: 't-peak' },
@@ -62,6 +62,7 @@ function HeatPlot({ plot, fixedX, label, fontPx }) {
   );
 }
 
+// Heat: the temperature rises on two thirds and the pressure drop on the third beside them, on one iteration axis.
 function ConvergenceCharts({ runs }) {
   const palette = usePalette();
   const thermal = makePlot(temperature, runs, palette, ' K', 'K');
@@ -70,16 +71,18 @@ function ConvergenceCharts({ runs }) {
   const legend = temperature.map(({ label, color }) => ({ kind: 'line', label, color: palette[color] }));
   return (
     <>
-      <div className="cfd-convergence__keys">
-        <Legend small items={legend} label="Temperature rise" />
-        {runs.length > 1 && <Legend small label="Runs" items={runs.map(({ fidelity, dimmed }) => ({
-          kind: 'line', label: FIDELITIES[fidelity], color: traceColor(palette['ink-2'], dimmed),
-        }))} />}
-      </div>
-      <div className="cfd-convergence__charts">
+      <Tile span={8}>
+        <div className="cfd-convergence__keys">
+          <Legend small items={legend} label="Temperature rise" />
+          {runs.length > 1 && <Legend small label="Runs" items={runs.map(({ fidelity, dimmed }) => ({
+            kind: 'line', label: FIDELITIES[fidelity], color: traceColor(palette['ink-2'], dimmed),
+          }))} />}
+        </div>
         <HeatPlot plot={thermal} label="Part and outlet temperature rise by iteration" fixedX={fixedX} fontPx={palette.fs.caption} />
+      </Tile>
+      <Tile span={4} className="cfd-convergence__side">
         <HeatPlot plot={flow} label="Pressure drop by iteration" fixedX={fixedX} fontPx={palette.fs.caption} />
-      </div>
+      </Tile>
     </>
   );
 }
@@ -90,8 +93,10 @@ export function Convergence() {
   const runs = convergenceRuns(job, shown);
   if (!runs.length) return null;
   return (
-    <Section title="Convergence">
-      {job.setup?.physics === 'drag' ? <DragConvergence runs={runs} /> : <ConvergenceCharts runs={runs} />}
+    <Section id="cfd-convergence" title="Convergence">
+      <Bento>
+        {job.setup?.physics === 'drag' ? <DragConvergence runs={runs} /> : <ConvergenceCharts runs={runs} />}
+      </Bento>
     </Section>
   );
 }
@@ -99,19 +104,12 @@ export function Convergence() {
 export function Checks() {
   const job = usePart((s) => s.job);
   const shown = usePart((s) => s.shown);
-  const runs = finishedRuns(job);
-  const run = (shown?.job === job?.id && runs.find((entry) => entry.fidelity === shown?.fidelity)) || runs.at(-1);
+  const runs = finishedRuns(job), run = resultRun(job, shown, runs);
   if (!run) return null;
   return (
-    <Section title="Checks">
-      <dl className={job.setup?.physics === 'drag' ? 'cfd-checks cfd-checks--drag' : 'cfd-checks'}>
-        {checkFacts(job, run, runs).map(({ label, value, state, statusLabel }) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd><Status state={state} size="sm" label={statusLabel} />{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </Section>
+    <Tile title="Checks" className="cfd-checks">
+      <KeyValues items={checkFacts(job, run, runs).map(({ label, value, state, statusLabel }) =>
+        [label, <><Status state={state} size="sm" label={statusLabel} />{value}</>])} />
+    </Tile>
   );
 }

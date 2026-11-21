@@ -1,5 +1,5 @@
 // The CFD figures, field ranges and checks use the same rules in every panel.
-import { fmt, plural } from '../../../lib/format.js';
+import { fmt } from '../../../lib/format.js';
 import { niceTicks } from '../../../lib/view3d/colormap.js';
 
 export const FIDELITIES = { draft: 'Draft', standard: 'Standard', fine: 'Fine' };
@@ -7,6 +7,15 @@ export const FIELD_DECIMALS = { T: 1, air: 1, speed: 2, p: 2, cp: 2 };
 
 export const runOrder = (fidelity) => ({ draft: ['draft'], standard: ['draft', 'standard'], fine: ['standard', 'fine'] })[fidelity] ?? [];
 export const finishedRuns = (job) => (job?.runs ?? []).filter((run) => run.status === 'done' && run.numbers);
+
+// What a run solves, in a line: the part, the physics and the air speed (and a heat run's power).
+export const runLine = (part, setup) => [part.name, setup.physics ?? 'heat', `${setup.U} m/s`,
+  ...(setup.physics === 'drag' ? [] : [`${setup.W} W`])].join(', ');
+
+// The run a result panel reports: the one in the view, or the finest finished while the set-up is on screen.
+export function resultRun(job, shown, runs = finishedRuns(job)) {
+  return (shown?.job === job?.id && runs.find((run) => run.fidelity === shown?.fidelity)) || runs.at(-1);
+}
 
 export function bestView(job) {
   return Object.keys(FIDELITIES).findLast((fidelity) => job?.runs.some((run) => run.fidelity === fidelity && run.view));
@@ -209,12 +218,4 @@ export function checkFacts(job, run, runs = finishedRuns(job)) {
       state: mesh?.unfit === true ? 'crit' : within(geometry, 1, 3) },
     meshQuality(failed),
   ];
-}
-
-export function checkSummary(facts) {
-  const failed = facts.filter(({ state }) => state === 'crit').length;
-  const warnings = facts.filter(({ state }) => state === 'warn').length;
-  if (failed) return { state: 'crit', label: `${plural(failed, 'check')} failed` };
-  if (warnings) return { state: 'warn', label: plural(warnings, 'warning') };
-  return null;
 }

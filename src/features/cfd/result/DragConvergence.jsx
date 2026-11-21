@@ -1,5 +1,6 @@
-// The drag chart clips startup excursions at the plot frame and shows the reported averaging window.
+// The drag chart, in a tile across the row, clips startup excursions at the plot frame and shows the reported averaging window.
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Tile } from '../../../components/layout/Bento.jsx';
 import { Legend } from '../../../components/ui/display.jsx';
 import { useElementWidth } from '../../../hooks/useElementWidth.js';
 import { usePalette } from '../../../hooks/useTheme.js';
@@ -120,9 +121,9 @@ export function DragConvergence({ runs }) {
   const legend = runs.length > 1 ? series.map(({ name, color }) => ({ kind: 'line', label: name, color })) : [];
   if (series.some(({ mean }) => mean)) legend.push({ kind: 'dash', label: 'Mean', color: palette['ink-2'] });
   return (
-    <>
+    <Tile>
       {legend.length > 0 && <Legend small label="Drag coefficient" items={legend} />}
       <DragPlot series={series} refs={settledRefs(runs)} palette={palette} />
-    </>
+    </Tile>
   );
 }

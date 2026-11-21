@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  bestView, cdText, checkFacts, checkSummary, convergenceRuns, dragBounds, dragMeanLine, editedRange, etaText,
-  frontalArea, legendFields, legendTicks, monitorPoints, numberText, rangeEndText, runOrder, settledLabels, settledRefs,
+  bestView, cdText, checkFacts, convergenceRuns, dragBounds, dragMeanLine, editedRange, etaText,
+  frontalArea, legendFields, legendTicks, monitorPoints, numberText, rangeEndText, runLine, runOrder, settledLabels, settledRefs,
 } from '../src/features/cfd/result/format.js';
 
 function facts({ heat = -2, R = 2.8, dp = 4.1, coverage = 90, volume = -1, area = 0.7,
@@ -58,14 +58,6 @@ test('coverage limits, absent results and failed regional mesh checks read disti
   assert.equal(facts()['Mesh quality'].state, 'good');
 });
 
-test('the readout summary uses the same facts and shows the most severe status', () => {
-  const summary = (input) => checkSummary(Object.values(facts(input)));
-  assert.equal(summary(), null);
-  assert.deepEqual(summary({ heat: 3 }), { state: 'warn', label: '1 warning' });
-  assert.deepEqual(summary({ heat: 6, settled: null, mesh: { unfit: true } }), { state: 'crit', label: '2 checks failed' });
-  assert.deepEqual(summary({ mesh: { unfit: true } }), { state: 'crit', label: '1 check failed' });
-});
-
 test('readout figures keep small values and show missing numbers distinctly', () => {
   assert.equal(numberText(61.432, 1), '61.4');
   assert.equal(numberText(2.314, 2), '2.31');
@@ -103,6 +95,12 @@ test('the legend has four or five interior ticks and preserves close endpoints',
   assert.deepEqual(legendTicks(4, 4), []);
   assert.equal(rangeEndText(73.432, 6, 1), '73.4');
   assert.equal(rangeEndText(67.11, 0.01, 1), '67.11');
+});
+
+test('a run is named by its part, physics, air speed and, for heat, its power', () => {
+  assert.equal(runLine({ name: 'ahmed25.stl' }, { physics: 'drag', U: 40, W: 10 }), 'ahmed25.stl, drag, 40 m/s');
+  assert.equal(runLine({ name: 'sink.step' }, { physics: 'heat', U: 3, W: 10 }), 'sink.step, heat, 3 m/s, 10 W');
+  assert.equal(runLine({ name: 'sink.step' }, { U: 3, W: 10 }), 'sink.step, heat, 3 m/s, 10 W');
 });
 
 test('the progress order and sample coordinates follow the job contract', () => {
@@ -175,7 +173,6 @@ test('drag checks use fluid mesh quality, the area error and Cd change, with unm
     ['Blockage', '2.0%', 'good'], ['Drag steadiness', '1.0%', 'good'], ['Mesh sensitivity', '−3.0%', 'good'],
     ['Pressure / friction', '85.0% / 15.0%', undefined],
   ]);
-  assert.equal(checkSummary(rows), null);
   for (const [state, coverage, area, blockage, cdSD, change] of [
     ['warn', 60, 3, 5, 0.0111, 10], ['crit', 59.9, -3.01, 5.01, 0.0112, -10.01],
   ]) {
