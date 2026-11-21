@@ -34,15 +34,17 @@ export function Bento({ children, className, as: Tag = 'div', ...rest }) {
   return <Tag className={cx('bento', className)} {...rest}>{children}</Tag>;
 }
 
+const STATES = ['loading', 'empty', 'stale'];
+
 // A card in the grid. span: columns at desktop width (1–12); spanMd: at tablet width; spanXl: on a wide screen
 // (a 27" or 32" monitor; default span); rows: row span.
 // Header: title, unit (shown inline, e.g. a chart's units), hint (behind an info button; infoLabel names it when
 // the title isn't plain text) and actions. flush removes the body padding (for tables and stacks).
 // state: 'loading', 'empty', or 'stale'. Existing callers can use busy for stale results.
-export function Tile({ span = 12, spanMd, spanXl, rows, title, unit, hint, infoLabel, actions, children, className, flush, busy, state = busy ? 'stale' : undefined, as: Tag = 'div', ...rest }) {
-  const stale = state === 'stale';
+export function Tile({ span = 12, spanMd, spanXl, rows, title, unit, hint, infoLabel, actions, children, className, flush, busy, state, as: Tag = 'div', ...rest }) {
+  const shown = STATES.includes(state) ? state : busy ? 'stale' : undefined, stale = shown === 'stale';
   return (
-    <Tag className={cx('tile', `span-${span}`, spanMd && `md-span-${spanMd}`, spanXl && `xl-span-${spanXl}`, rows && `rows-${rows}`, flush && 'tile--flush', state && `is-${state}`, className)} aria-busy={stale || state === 'loading' || undefined} {...rest}>
+    <Tag className={cx('tile', `span-${span}`, spanMd && `md-span-${spanMd}`, spanXl && `xl-span-${spanXl}`, rows && `rows-${rows}`, flush && 'tile--flush', shown && `is-${shown}`, className)} aria-busy={stale || shown === 'loading' || undefined} {...rest}>
       {(title || actions) && (
         <div className="tile__head">
           <div className="tile__title">
