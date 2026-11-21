@@ -1,8 +1,8 @@
 /* The CFD page: Run beside Save, the duct view in a flush tile on two thirds, the key numbers over the checks on
    the third beside it once a run has finished (the view takes the row until then), the result controls over the view. */
 .cfd-page { --cfd-inset: var(--space-4); font-variant-numeric: tabular-nums; }
-/* Leave room beside the solve summary for both Run and the saved calculation's controls. */
-.cfd-page .title-row { --title-row-side-min: 16rem; --title-row-actions-min: 14.5rem; }
+/* CFD needs room for Run and the save buttons alongside the status. */
+.cfd-page .title-row { --title-row-side-min: 16rem; --title-row-status-side-min: 25.5rem; }
 .btn.cfd-run-button { flex: none; width: 5.25rem; padding-inline: var(--space-3); }
 #cfd-runs tbody tr { cursor: pointer; }
 .cfd-numbers .tile__title h3 { overflow-wrap: anywhere; }
