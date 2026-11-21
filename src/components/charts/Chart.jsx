@@ -18,7 +18,7 @@ import { fmt, tickFmt } from '../../lib/format.js';
 import { interp } from '../../lib/interp.js';
 
 const has = (x) => x !== null && x !== undefined;
-const EMPTY_PLOT = {};
+const EMPTY_PLOT = Object.freeze({});
 // the y axis title: the plot's own, else its units as the readout shows them ('°' reads as deg)
 const unitWord = (u) => (u || '').trim().replace(/^°$/, 'deg');
 const own = (plot, right) => (plot.series ?? []).filter((se) => !se.base && !!(se.right && plot.right) === right);
@@ -32,7 +32,7 @@ const titleColor = (plot, right) => {
   return colors.length === 1 ? colors[0] : undefined;
 };
 
-export function Chart({ plot: source, label, xLabel, xUnit = '', xZero, fixedX, fixedY, height, fill, xFmt, onScrub, cursorX, hoverX, onHoverX, gutter, onGutter, xAxis = true }) {
+export function Chart({ plot: source, label, xLabel, xUnit = '', xZero, fixedX, height, fill, xFmt, onScrub, cursorX, hoverX, onHoverX, gutter, onGutter, xAxis = true }) {
   const plot = source ?? EMPTY_PLOT;
   const wrapRef = useRef(null);
   const svgRef = useRef(null);
@@ -51,7 +51,9 @@ export function Chart({ plot: source, label, xLabel, xUnit = '', xZero, fixedX, 
 
   const yTitle = useMemo(() => yTitleOf(plot), [plot]);
   const yTitleR = useMemo(() => yTitleROf(plot), [plot]);
-  const layout = useMemo(() => (W > 0 ? layoutChart({ plot, height, fixedX, fixedY, fillH, yTitle: !!yTitle, yTitleR: !!yTitleR, fontPx: C.fs.caption, gutter, xAxis }, W) : null), [plot, W, height, fixedX, fixedY, fillH, yTitle, yTitleR, C.fs.caption, gutter, xAxis]);
+  const layout = useMemo(() => (W > 0 ? layoutChart({ plot, height, fixedX, fillH, yTitle: !!yTitle, yTitleR: !!yTitleR, fontPx: C.fs.caption, gutter, xAxis }, W) : null), [plot, W, height, fixedX, fillH, yTitle, yTitleR, C.fs.caption, gutter, xAxis]);
+  // A plot that returns after an empty state should start without the old local readout.
+  if (own !== null && (layout?.empty ?? !plot.series?.some((se) => se.pts?.length))) setOwn(null);
   const need = layout?.need;
   useEffect(() => { if (onGutter && need) onGutter(need); }, [onGutter, need]);
 
@@ -82,6 +84,14 @@ export function Chart({ plot: source, label, xLabel, xUnit = '', xZero, fixedX, 
   };
 
   const interactive = layout && !layout.empty;
+  const inputProps = interactive ? {
+    'aria-keyshortcuts': 'ArrowLeft ArrowRight',
+    tabIndex: 0,
+    onPointerMove: onMove,
+    onPointerDown: onDown,
+    onFocus: (e) => { if (e.currentTarget.matches(':focus-visible')) setHover(home()); },
+    onKeyDown: onKey,
+  } : {};
   const on = interactive && has(hx) && hx >= layout.x0 && hx <= layout.x1;
   const read = on ? plot.series.filter((se) => !se.base && se.pts) : [];
   // a unit symbol stays on each number (−2.4°); a unit word is said once after the last (174 125 lb);
@@ -104,17 +114,12 @@ export function Chart({ plot: source, label, xLabel, xUnit = '', xZero, fixedX, 
           ref={svgRef}
           role="img"
           aria-label={label}
-          aria-keyshortcuts={interactive ? 'ArrowLeft ArrowRight' : undefined}
-          tabIndex={interactive ? 0 : undefined}
           viewBox={`0 0 ${layout.W} ${layout.H}`}
           style={{ height: layout.H }}
           className={interactive && onScrub ? 'chart__svg chart__svg--scrub' : 'chart__svg'}
-          onPointerMove={interactive ? onMove : undefined}
-          onPointerDown={interactive ? onDown : undefined}
-          onPointerLeave={interactive ? () => { setHover(null); drag.current = false; } : undefined}
-          onFocus={interactive ? (e) => { if (e.currentTarget.matches(':focus-visible')) setHover(home()); } : undefined}
-          onBlur={interactive ? () => setHover(null) : undefined}
-          onKeyDown={interactive ? onKey : undefined}
+          {...inputProps}
+          onPointerLeave={() => { setHover(null); drag.current = false; }}
+          onBlur={() => setHover(null)}
         >
           <Plot layout={layout} C={C} xZero={xZero} xAxis={xAxis} xTitle={xLabel && xUnit ? `${xLabel} (${xUnit})` : xLabel || xUnit} yTitle={yTitle} yTitleR={yTitleR} />
           {on && (

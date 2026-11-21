@@ -2,18 +2,24 @@
    and New, at the end of the title row; and the panel Save opens for a design not saved yet: in the middle of the
    window, the project, the name and its button. */
 .save-bar {
-  display: flex; align-items: center; justify-content: flex-end;
+  position: relative; display: flex; align-items: center; justify-content: flex-end;
   gap: clamp(var(--space-2), calc(1cqi - var(--space-2)), var(--space-4)); font-size: var(--fs-ui); min-width: 0;
 }
-.save-bar > .btn { flex: none; }
+.save-bar > .btn, .save-bar__separator { flex: none; }
 .save-bar > .btn--sm:not(.btn--icon) { padding-inline: clamp(var(--space-3), 1cqi, var(--space-5)); }
-/* Long names and errors yield space to the controls inside the fixed title row. */
-.save-bar__project, .save-bar__name, .save-bar__error { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The buttons and separator stay readable when long names use up the row. */
+.save-bar__project, .save-bar__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .save-bar__project { color: var(--ink-2); text-decoration: none; }
 .save-bar__project:hover { color: var(--ink); text-decoration: underline; }
-.save-bar__project::after { content: "›"; margin-left: var(--space-4); color: var(--muted); display: inline-block; }
+.save-bar__separator { color: var(--muted); }
 .save-bar__name { color: var(--ink); font-weight: 600; }
 .save-bar__error, .save-panel__error { margin: 0; font-size: var(--fs-small); color: var(--crit); }
+/* Keep the error readable without shifting the section below. */
+.save-bar__error {
+  position: absolute; top: calc(100% + var(--space-2)); right: 0; z-index: 4;
+  width: max-content; max-width: min(24rem, calc(100cqi - 2 * var(--page-pad)));
+  padding: var(--space-4) var(--space-6); border-radius: var(--radius-xl); overflow-wrap: anywhere;
+}
 
 .save-panel {
   position: fixed; inset: 0; margin: auto; width: min(340px, calc(100vw - 2 * var(--space-8))); height: fit-content;
