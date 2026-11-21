@@ -46,8 +46,9 @@ export function legendFields({ surface, section, sectionField, streamlines, stre
     if (section && sectionField === 'p') fields.push('p');
     return fields;
   }
+  // (a temperature section cuts through the part too, on the part's scale)
   const fields = [];
-  if (surface) fields.push('T');
+  if (surface || (section && sectionField === 'T')) fields.push('T');
   if ((section && sectionField === 'T') || (streamlines && streamColour === 'T')) fields.push('air');
   if (section && (sectionField === 'speed' || sectionField === 'p')) fields.push(sectionField);
   return fields;

@@ -85,16 +85,15 @@ function sample(volume, point, field, Tin, cells) {
     const weight = fraction.reduce((a, v, k) => a * (corner & (1 << k) ? v : 1 - v), 1);
     if (weight === 0) continue;
     const n = i[0] + dims[0] * (i[1] + dims[1] * i[2]), j = 4 * n;
+    mask += weight * solid[n];
     if (field === 'T') x += weight * read(rgba[j + 3]);
-    else {
-      mask += weight * solid[n];
-      if (field === 'speed') {
-        x += weight * read(rgba[j]);
-        y += weight * read(rgba[j + 1]);
-        z += weight * read(rgba[j + 2]);
-      } else x += weight * read(pressure[n]);
-    }
+    else if (field === 'speed') {
+      x += weight * read(rgba[j]);
+      y += weight * read(rgba[j + 1]);
+      z += weight * read(rgba[j + 2]);
+    } else if (field === 'p') x += weight * read(pressure[n]);
   }
+  if (field === 'solid') return mask >= 127.5;
   if (field === 'T') return Tin + x;
   if (mask >= 127.5) return null;
   return field === 'speed' ? Math.hypot(x, y, z) : x;
@@ -185,9 +184,11 @@ export function sectionLayer(viewJson, volume, { axis = 'y', at = 0.5, field = '
     probe(raycaster) {
       const point = hitAt(raycaster);
       if (!point) return null;
-      const at = point.toArray();
-      const value = sample(volume, at.map((v, i) => (v - origin[i]) / spacing), field, Tin, cells);
-      return Number.isFinite(value) ? { value, at, field } : null;
+      const at = point.toArray(), grid = at.map((v, i) => (v - origin[i]) / spacing);
+      const value = sample(volume, grid, field, Tin, cells);
+      // A temperature section colours the air and the part on their own scales: a reading belongs to its cell's.
+      const scale = field === 'T' && !sample(volume, grid, 'solid', Tin, cells) ? 'air' : field;
+      return Number.isFinite(value) ? { value, at, field: scale } : null;
     },
     pointer: {
       down(raycaster) {

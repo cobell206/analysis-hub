@@ -9,10 +9,10 @@
 .cfd-numbers > .tile__head { grid-column: 1 / -1; }
 .cfd-checks .kv { grid-template-columns: minmax(0, 1fr); }
 .cfd-checks .kv dd { display: flex; align-items: center; justify-content: flex-end; white-space: normal; text-align: right; }
-/* ---- the panel over the view: the scales, the section's controls, the layer toggles; one size of type and one
-   height of control throughout ---- */
+/* ---- the panel over the view: the scales, the section's controls, the layer toggles; one width whatever it shows,
+   one size of type and one height of control throughout ---- */
 .cfd-layers {
-  display: grid; gap: var(--space-3); max-inline-size: 100%; padding: var(--space-3) var(--space-5);
+  display: grid; gap: var(--space-3); inline-size: min(100%, 360px); padding: var(--space-3) var(--space-5);
   border-radius: var(--radius-md); color: var(--ink-2); font-size: var(--fs-caption); line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
@@ -21,7 +21,7 @@
 .seg.cfd-result-seg button, .cfd-layers__toggle { height: 23px; padding-inline: var(--space-3); font-size: var(--fs-caption); }
 .cfd-layers__toggle { flex: 1 1 auto; border-radius: var(--radius-sm); background: transparent; }
 
-.cfd-legend { display: grid; grid-template-columns: max-content minmax(0, 260px); gap: var(--space-2) var(--space-6); }
+.cfd-legend { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-6); }
 .cfd-legend__scale { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
 .cfd-legend__name { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; }
 .cfd-legend__name sub { font-size: .8em; }

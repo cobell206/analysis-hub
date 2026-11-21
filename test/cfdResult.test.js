@@ -78,7 +78,8 @@ test('a typed scale endpoint preserves its opposite and rejects invalid ranges',
 
 test('the legend follows the visible layers and gives air temperature its own scale', () => {
   assert.deepEqual(legendFields({ surface: true }), ['T']);
-  assert.deepEqual(legendFields({ section: true, sectionField: 'T', streamlines: true, streamColour: 'T' }), ['air']);
+  assert.deepEqual(legendFields({ section: true, sectionField: 'T', streamlines: true, streamColour: 'T' }), ['T', 'air']);
+  assert.deepEqual(legendFields({ streamlines: true, streamColour: 'T' }), ['air']);
   assert.deepEqual(legendFields({ surface: true, section: true, sectionField: 'speed', streamlines: true, streamColour: 'T' }),
     ['T', 'air', 'speed']);
   assert.deepEqual(legendFields({ section: true, sectionField: 'p' }), ['p']);

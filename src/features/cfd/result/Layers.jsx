@@ -45,7 +45,7 @@ function RangeEnd({ field, index, range, edited, clamped, onEdit }) {
 // scale's ends.
 function ProbeMark({ field, range: [lo, hi] }) {
   const value = usePart((s) => s.probe?.field === field ? s.probe.value : null);
-  if (!Number.isFinite(value)) return null;
+  if (!Number.isFinite(value) || !(hi > lo)) return null;
   const at = clamp((value - lo) / (hi - lo), 0, 1);
   return <>
     <span className="cfd-legend__mark" style={{ left: `${100 * at}%` }} />
