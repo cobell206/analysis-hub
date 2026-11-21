@@ -126,7 +126,8 @@ async function save(dir, fields, { vertices, shells, ...metrics }, solids = shel
   return part;
 }
 
-export function createParts(root) {
+// keep(): the ids of uploads that saved work still names (async); they outlive the newest-30 rule.
+export function createParts(root, { keep } = {}) {
   const parts = path.resolve(root, 'cfd', 'runs', 'parts'), dirOf = (id) => path.join(parts, id);
   const get = (id) => {
     if (!validId(id)) return null;
@@ -147,8 +148,8 @@ export function createParts(root) {
     }
   }
 
-  function prune() {
-    const uploaded = [];
+  async function prune() {
+    const named = new Set(await keep?.()), uploaded = [];
     for (const entry of fs.readdirSync(parts, { withFileTypes: true })) {
       if (!entry.isDirectory() || !uploadId.test(entry.name)) continue;
       const part = get(entry.name), time = Date.parse(part?.created);
@@ -157,7 +158,7 @@ export function createParts(root) {
       if (metadata?.isFile()) uploaded.push({ dir, time, mtime: metadata.mtimeMs });
     }
     uploaded.sort((a, b) => b.time - a.time || b.mtime - a.mtime);
-    for (const { dir } of uploaded.slice(30)) fs.rmSync(dir, { recursive: true, force: true });
+    for (const { dir } of uploaded.slice(30)) if (!named.has(path.basename(dir))) fs.rmSync(dir, { recursive: true, force: true });
   }
 
   async function upload(name, unit, bytes) {
@@ -176,7 +177,7 @@ export function createParts(root) {
       await fsp.rm(dir, { recursive: true, force: true });
       throw e;
     }
-    try { prune(); } catch (e) { console.error('pruning CFD parts', e.message); }
+    try { await prune(); } catch (e) { console.error('pruning CFD parts', e.message); }
     return part;
   }
 

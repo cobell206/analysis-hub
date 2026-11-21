@@ -1,7 +1,7 @@
 // What users keep (in server/pg.js's database): organizations, their members, projects, the calculations in them and
 // the runs made from a calculation.
 //   an organization (a company's account, or one person's: everyone has one)  →  projects
-//   a project  →  calculations: a heat sink, a beam or a joint, each its inputs (the page's design) and the headline
+//   a project  →  calculations: a heat sink, a beam, a joint or a CFD set-up, each its inputs and the headline
 //                 results as solved when saved
 //   a calculation  →  runs: its CFD checks, each the request, the result and where its files are (kept LIMITS.days)
 // A deleted project or calculation is hidden and its name is free. It can be restored for LIMITS.days, then it
@@ -12,7 +12,7 @@
 // Errors meant for the caller carry expose and an HTTP status.
 import { randomUUID } from 'node:crypto';
 
-export const KINDS = ['heatsink', 'beam', 'joint'];
+export const KINDS = ['heatsink', 'beam', 'joint', 'cfd'];
 export const ROLES = ['owner', 'admin', 'member'];
 // how much one organization, project and calculation may hold live
 export const LIMITS = { name: 48, note: 1000, bytes: 200_000, projects: 100, calculations: 100, runs: 20, days: 30 };
@@ -342,13 +342,22 @@ export function createWorkspace(db) {
     putRun: (user, calculation, run) => db.tx(async (q) => {
       const c = await changeCalculation(q, user, calculation), finished = run.finished || null, files = run.files || null;
       const expires = files && finished ? expiresAt(finished) : null;
-      await q.run(`INSERT INTO runs (id, calculation_id, kind, status, request, result, error, files, bytes, expires_at, created_by, created_at, finished_at)
+      const written = await q.run(`INSERT INTO runs (id, calculation_id, kind, status, request, result, error, files, bytes, expires_at, created_by, created_at, finished_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, result = EXCLUDED.result, error = EXCLUDED.error, files = EXCLUDED.files, bytes = EXCLUDED.bytes, expires_at = EXCLUDED.expires_at, finished_at = EXCLUDED.finished_at
         WHERE runs.calculation_id = EXCLUDED.calculation_id`,
       [run.id, c.id, run.kind, run.status, JSON.stringify(run.request ?? {}), run.result == null ? null : JSON.stringify(run.result), run.error ?? null, files, files ? Math.round(run.bytes || 0) : 0, expires, user, run.submitted || now(), finished]);
+      // (a run id is one calculation's: the write above leaves another calculation's run alone)
+      if (!written) throw bad('That run belongs to another calculation.', 409);
       await q.run('DELETE FROM runs WHERE calculation_id = $1 AND id NOT IN (SELECT id FROM runs WHERE calculation_id = $1 ORDER BY created_at DESC LIMIT $2)', [c.id, LIMITS.runs]);
     }),
+    // The uploaded CAD parts that CFD calculations and their runs name, deleted ones included while they can be
+    // restored: the local server keeps these when it clears old uploads.
+    cfdParts: async () => {
+      const rows = await db.query(`SELECT inputs AS setup FROM calculations WHERE kind = 'cfd'
+        UNION ALL SELECT r.request FROM runs r JOIN calculations c ON c.id = r.calculation_id WHERE c.kind = 'cfd'`);
+      return [...new Set(rows.map((r) => json(r.setup)?.part).filter((id) => typeof id === 'string'))];
+    },
     // what an organization's runs keep in files now: { bytes, runs }
     storage: async (user, org) => {
       await inOrg(db, user, org);

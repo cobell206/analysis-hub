@@ -384,15 +384,17 @@ test('a failed fine run keeps the standard result and the last 40 lines of diagn
 });
 
 test('reports the lower air speed advice for a diverged drag solve', async (t) => {
-  const { jobs } = fixture(t, { async run(dir, options) {
+  const records = [];
+  const { jobs } = fixture(t, { runs: { put: async (calculation, r) => records.push([calculation, r]) }, async run(dir, options) {
     if (meshOutput(dir, options)) return complete;
     put(dir, `log.${options.solver}`, 'Time = 1\nFloating point exception\n');
     return { ok: false };
   } });
-  const j = await jobs.submit({ ...setup, physics: 'drag', fidelity: 'draft' });
+  const j = await jobs.submit({ ...setup, physics: 'drag', fidelity: 'draft' }, 'saved');
   const failed = await until(() => jobs.get(j.id), end);
   assert.equal(failed.status, 'failed');
   assert.equal(failed.error, 'The solver diverged, so try a finer mesh or a lower air speed.');
+  assert.deepEqual(records.map(([id, r]) => [id, r.status, r.error]), [['saved', 'queued', null], ['saved', 'failed', failed.error]]);
 });
 
 test('maps Docker, meshing, temperature and memory failures to plain messages', async (t) => {
@@ -419,15 +421,64 @@ test('maps Docker, meshing, temperature and memory failures to plain messages', 
 test('cancels a queued job immediately while the other CFD queue holds the lock', async (t) => {
   let release;
   const check = withCfdLock(() => new Promise((resolve) => { release = resolve; }));
-  const { jobs, rows } = fixture(t, { run: () => assert.fail('a cancelled queued job cannot start') });
+  const statuses = [];
+  const { jobs, rows } = fixture(t, { run: () => assert.fail('a cancelled queued job cannot start'),
+    runs: { put: async (id, r) => { assert.equal(id, 'saved'); statuses.push(r.status); } } });
   try {
-    const j = await jobs.submit(setup);
+    const j = await jobs.submit(setup, 'saved');
     assert.equal(j.status, 'queued');
     const cancelled = await jobs.cancel(j.id);
     assert.equal(cancelled.status, 'cancelled');
     assert.equal(rows.get(j.id).status, 'cancelled');
     assert.deepEqual(cancelled.runs, []);
+    assert.deepEqual(statuses, ['queued', 'cancelled']);
   } finally { release(); await check; }
+});
+
+test('records compact calculation runs at submit and finish, and skips standalone jobs', async (t) => {
+  const records = [];
+  const { jobs } = fixture(t, { runs: { put: async (calculation, r) => records.push([calculation, structuredClone(r)]) } });
+  const job = await jobs.submit(setup, 'saved');
+  const queued = { id: job.id, kind: 'part', status: 'queued', request: setup, result: null,
+    error: null, files: null, bytes: 0, submitted: job.submitted, finished: null };
+  assert.deepEqual(records, [['saved', queued]]);
+  const done = await until(() => jobs.get(job.id), end);
+  assert.equal(done.status, 'done');
+  assert.deepEqual(done.runs.map((r) => r.fidelity), ['draft', 'standard']);
+  assert.ok(done.sensitivity);
+  assert.deepEqual(records, [['saved', queued], ['saved', { ...queued, status: 'done', finished: done.finished,
+    result: { runs: done.runs.map(({ fidelity, numbers }) => ({ fidelity, numbers })), sensitivity: done.sensitivity } }]]);
+
+  const standalone = await jobs.submit({ ...setup, fidelity: 'draft' });
+  assert.equal((await until(() => jobs.get(standalone.id), end)).status, 'done');
+  assert.equal(records.length, 2);
+});
+
+test('a finished job is attached to a calculation saved after it ran', async (t) => {
+  const records = [];
+  const { jobs } = fixture(t, { runs: { put: async (calculation, r) => records.push([calculation, structuredClone(r)]) } });
+  const job = await jobs.submit({ ...setup, fidelity: 'draft' });
+  const done = await until(() => jobs.get(job.id), end);
+  assert.equal(records.length, 0);
+  assert.deepEqual(await jobs.attach(job.id, 'saved'), done);
+  assert.deepEqual(records, [['saved', { id: job.id, kind: 'part', status: 'done', request: { ...setup, fidelity: 'draft' },
+    result: { runs: done.runs.map(({ fidelity, numbers }) => ({ fidelity, numbers })), sensitivity: null },
+    error: null, files: null, bytes: 0, submitted: job.submitted, finished: done.finished }]]);
+  await assert.rejects(jobs.attach(job.id, ''), /saved calculation/);
+  // a run is one calculation's: a job still going under one calculation is not moved to another
+  const live = await jobs.submit({ ...setup, fidelity: 'draft' }, 'first');
+  await assert.rejects(jobs.attach(live.id, 'second'), /another calculation/);
+  assert.equal((await until(() => jobs.get(live.id), end)).status, 'done');
+  assert.deepEqual(records.slice(1).map(([calculation, r]) => [calculation, r.status]), [['first', 'queued'], ['first', 'done']]);
+  await assert.rejects(jobs.attach('missing', 'saved'), /No such part job/);
+});
+
+test('a failure to record the calculation run is logged and the job finishes', async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const { jobs } = fixture(t, { runs: { put: async () => { throw new Error('Write failed'); } } });
+  const job = await jobs.submit({ ...setup, fidelity: 'draft' }, 'saved');
+  assert.equal((await until(() => jobs.get(job.id), end)).status, 'done');
+  assert.deepEqual(log.mock.calls.map((c) => c.arguments), Array(2).fill(['recording the part CFD run', 'Write failed']));
 });
 
 test('kills the mesh check when cancelling a running job and releases the lock', async (t) => {
@@ -472,7 +523,8 @@ test('restores a completed job and clears view availability after its directory 
 });
 
 test('accepts setup JSON and serves only the named files from a job view', async (t) => {
-  const { jobs, runs, plan } = fixture(t);
+  const records = [];
+  const { jobs, runs, plan } = fixture(t, { runs: { put: async (calculation, r) => records.push([calculation, r.id]) } });
   const server = express().use('/api/cfd', jobs.router).listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
@@ -481,8 +533,9 @@ test('accepts setup JSON and serves only the named files from a job view', async
   assert.equal(await (await fetch(url + '/part-jobs/latest')).json(), null);
   assert.deepEqual(await (await post('/plan', { setup })).json(), plan);
   assert.equal((await post('/plan', { setup: { ...setup, fidelity: '__proto__' } })).status, 400);
-  const j = await (await post('/part-jobs', { setup: { ...setup, fidelity: 'draft' } })).json();
+  const j = await (await post('/part-jobs', { setup: { ...setup, fidelity: 'draft' }, calculation: 'saved' })).json();
   await until(() => jobs.get(j.id), end);
+  assert.deepEqual(records, [['saved', j.id], ['saved', j.id]]);
   const base = `/part-jobs/${j.id}/view/draft/`;
   for (const [file, bytes] of Object.entries(viewFiles)) {
     const res = await fetch(url + base + file);

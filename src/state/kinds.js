@@ -4,12 +4,14 @@
 import { useThermal } from './thermal.js';
 import { useBeam } from './beam.js';
 import { useJoint } from './joint.js';
+import { attachRun, DEFAULT_SETUP, loadSetup, openRun, resetSetup, sameSetup, usePart } from './part.js';
 import { DEFAULT_DESIGN as SINK } from '../lib/thermal/design.js';
 import { DEFAULT_DESIGN as BEAM } from '../lib/beam/design.js';
 import { DEFAULT_DESIGN as JOINT } from '../lib/joint/design.js';
 import { verdict } from '../lib/beam/optimize.js';
 import { solveJoint } from '../engine/joint/index.js';
 import { fmt } from '../lib/format.js';
+import { cdText, numberText, resultRun } from '../features/cfd/result/format.js';
 
 // (JSON has no infinity: an unloaded beam's factor is kept as nothing)
 const finite = (v) => (Number.isFinite(v) ? v : null);
@@ -17,17 +19,49 @@ const finite = (v) => (Number.isFinite(v) ? v : null);
 export const KINDS = {
   heatsink: {
     label: 'Heat sink', path: '/', store: useThermal, blank: JSON.stringify(SINK),
+    design: (s) => s.design,
+    load: (inputs) => useThermal.getState().load(inputs),
+    reset: () => useThermal.getState().reset(),
     results: () => { const { solve } = useThermal.getState(), r = solve.result, s = r?.summary; return s && solve.status === 'done' ? { Tpeak: s.Tpeak, Rth: s.Rth, dp: s.dp, mass: r.mass * 1000 } : null; },
     headline: (r) => `${fmt(r.Tpeak, 1)} °C · ${fmt(r.Rth, 3)} K/W`,
   },
   beam: {
     label: 'Beam', path: '/beam', store: useBeam, blank: JSON.stringify(BEAM),
+    design: (s) => s.design,
+    load: (inputs) => useBeam.getState().load(inputs),
+    reset: () => useBeam.getState().reset(),
     results: () => { try { const v = verdict(useBeam.getState().design); return { safety: finite(v.safety), ratio: finite(v.ratio), mass: v.mass, ok: !v.fails.length }; } catch { return null; } },
     headline: (r) => [r.safety != null && `Factor of safety ${fmt(r.safety, 2)}`, r.ratio != null && `L/${fmt(r.ratio, 0)}`].filter(Boolean).join(' · '),
   },
   joint: {
     label: 'Fasteners', path: '/joints', store: useJoint, blank: JSON.stringify(JOINT),
+    design: (s) => s.design,
+    load: (inputs) => useJoint.getState().load(inputs),
+    reset: () => useJoint.getState().reset(),
     results: () => { try { const r = solveJoint(useJoint.getState().design), g = r.governing; return g ? { ok: r.ok, governs: g.label, n: finite(g.n) } : null; } catch { return null; } },
     headline: (r) => (r.n != null ? `${r.governs} ${fmt(r.n, 2)}` : ''),
+  },
+  cfd: {
+    label: 'CFD', path: '/cfd',
+    // The part store also reads the open calculation when starting a run.
+    get store() { return usePart; },
+    get blank() { return JSON.stringify(DEFAULT_SETUP); },
+    design: (s) => s.setup,
+    async load(inputs, calculation) {
+      const loaded = await loadSetup(inputs);
+      const newest = calculation?.runs?.[0];
+      if (loaded && newest) await openRun(newest.id, calculation.id);
+    },
+    reset: resetSetup,
+    saved: (calculation) => attachRun(calculation.id),
+    results() {
+      const { job, setup } = usePart.getState();
+      const numbers = resultRun(job)?.numbers;
+      if (!numbers || !sameSetup(job.setup, setup)) return null;
+      const { physics } = setup, { cd, drag, R, Tmax } = numbers;
+      return physics === 'drag' ? { physics, cd, drag } : { physics, R, Tmax };
+    },
+    headline: (r) => r.physics === 'drag' ? `Cd ${cdText(r.cd)} · ${numberText(r.drag, 1)} N`
+      : `${numberText(r.R, 2)} K/W · ${numberText(r.Tmax, 1)} K`,
   },
 };

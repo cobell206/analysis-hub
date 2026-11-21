@@ -102,8 +102,8 @@ test('writes the PRT1 header and contiguous little-endian triangle positions', (
   assert.deepEqual(Array.from(vertices, (_, i) => buf.readFloatLE(8 + 4 * i)), [...vertices]);
 });
 
-async function api(t) {
-  const root = await temp(t), parts = createParts(root), app = express();
+async function api(t, options) {
+  const root = await temp(t), parts = createParts(root, options), app = express();
   app.use('/api/cfd/parts', parts.router);
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -149,6 +149,19 @@ test('imports, reads and downloads an STL from the Parts API', async (t) => {
   assert.equal(missing.status, 404);
   assert.deepEqual(await missing.json(), { error: 'No such part' });
   assert.deepEqual(await fs.readdir(dir), [part.id]);
+});
+
+test('an upload that saved work names outlives the newest-30 rule', async (t) => {
+  const { parts, post, dir } = await api(t, { keep: async () => ['00000000'] });
+  for (let i = 0; i < 31; i++) {
+    const id = i.toString(16).padStart(8, '0'), folder = path.join(dir, id);
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(path.join(folder, 'part.json'), JSON.stringify({ id, created: new Date(Date.UTC(2020, 0, 1, 0, 0, i)) }));
+  }
+  assert.equal((await post('?name=cube.stl', binary(cube()))).status, 200);
+  assert.equal(parts.get('00000000').id, '00000000');
+  assert.equal(parts.get('00000001'), null);
+  assert.equal((await fs.readdir(dir)).length, 31);
 });
 
 test('keeps the closed sample and the newest 30 uploads', async (t) => {

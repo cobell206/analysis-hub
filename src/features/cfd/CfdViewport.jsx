@@ -101,15 +101,16 @@ function connectViewport(viewport, currentTheme, onError) {
     viewport.invalidate();
   }
 
-  function redraw({ view, layers, setup }) {
+  function redraw({ view, layers, job }) {
     resultError = null;
     if (!view) return;
-    try { draw(view, layers, setup.physics); } catch { resultError = 'Result layers unavailable.'; }
+    try { draw(view, layers, job.setup.physics); } catch { resultError = 'Result layers unavailable.'; }
   }
 
   function sync(state, previous) {
-    const { part, setup, view, job, layers, plan } = state;
-    const newPart = part?.id !== previous?.part?.id;
+    const { setup, view, job, layers, plan } = state;
+    const part = view ? job.part : state.part, previousPart = previous?.view ? previous.job.part : previous?.part;
+    const newPart = part?.id !== previousPart?.id;
     const newView = view !== previous?.view;
     const focus = view?.json.focus, focusChanged = newView && !sameFocus(focus, previous?.view?.json.focus);
     if (newPart) {

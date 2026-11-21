@@ -1,6 +1,6 @@
 // The Projects page: the user's projects (of the organization shown, where they are in several) and the picked
 // project's calculations: what each is, its name, its headline results as saved, and when. A calculation opens on
-// its own page (a heat sink, a beam, a joint), which is where one is made and saved; here they are renamed and
+// its own page, where it is made and saved; here calculations are renamed and
 // deleted, projects are made, and deleted projects and calculations can be restored.
 import { useEffect, useState } from 'react';
 import { Bento, PageHeader, Section, Tile } from '../../components/layout/Bento.jsx';
@@ -46,8 +46,12 @@ function NewProject() {
 // One calculation. Opening it replaces what its page holds: if that is work no save has kept, it asks first.
 function Calculation({ c, isOpen }) {
   const [mode, setMode] = useState(null), k = KINDS[c.kind];
-  const open = () => { if (isOpen && !unsaved(c.kind)) navigate(k.path); else if (unsaved(c.kind)) setMode('replace'); else openCalculation(c.id); };
-  const meta = [c.results && k.headline(c.results), when(c.updatedAt), c.runs > 0 && plural(c.runs, 'CFD check')].filter(Boolean).join(' · ');
+  const open = () => {
+    if (unsaved(c.kind)) setMode('replace');
+    else if (isOpen && c.kind !== 'cfd') navigate(k.path);
+    else openCalculation(c.id);
+  };
+  const meta = [c.results && k.headline(c.results), when(c.updatedAt), c.runs > 0 && plural(c.runs, c.kind === 'cfd' ? 'run' : 'CFD check')].filter(Boolean).join(' · ');
   return (
     <li className="calc-row">
       <span className="calc-row__kind">{k.label}</span>
