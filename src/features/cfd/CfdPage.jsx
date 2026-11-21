@@ -61,10 +61,8 @@ function RunHistory() {
             const current = id === job?.id, drag = request.physics === 'drag';
             const mesh = (current && resultRun(job)) || result?.runs.at(-1);
             const answer = mesh ? drag ? `Cd ${cdText(mesh.numbers.cd)}` : `${numberText(mesh.numbers.R, 2)} K/W` : '–';
-            const open = () => openRun(id);
-            return <tr key={id} className={current ? 'is-current' : undefined} aria-current={current ? 'true' : undefined}
-              tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === 'Enter') open(); }}>
-              <th scope="row"><time dateTime={submitted}>{submittedAt.format(new Date(submitted))}</time></th>
+            return <tr key={id} className={current ? 'is-current' : undefined} aria-current={current ? 'true' : undefined} onClick={() => openRun(id)}>
+              <th scope="row"><button type="button" className="sensitivity__pick"><time dateTime={submitted}>{submittedAt.format(new Date(submitted))}</time></button></th>
               <td>{drag ? 'Drag' : 'Heat'}</td><td className="num">{request.U} m/s</td>
               <td>{FIDELITIES[mesh?.fidelity] ?? '–'}</td><td className="num">{answer}</td>
               <td>{RUN_STATUS[current ? job.status : status]}</td>

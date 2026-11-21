@@ -69,7 +69,7 @@ if (auth) {
   const { createPartJobs } = await import('./server/cfd/partJobs.js');
   const put = (calculation, run) => workspace.putRun(LOCAL_USER, calculation, run);
   const cfd = createCfdJobs(root, state, { put, dropped: (dirs) => workspace.dropFiles(dirs) });
-  const parts = createParts(root), partJobs = createPartJobs(root, state, { parts, runs: { put } });
+  const parts = createParts(root, { keep: () => workspace.cfdParts() }), partJobs = createPartJobs(root, state, { parts, runs: { put } });
   app.get('/api/health', (req, res) => res.json({ ok: true }));
   app.use('/api', ...localOnly());
   app.use('/api', projectsRouter(workspace, undefined, { tokens: createTokens(db) }));

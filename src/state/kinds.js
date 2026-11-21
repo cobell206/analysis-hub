@@ -50,7 +50,7 @@ export const KINDS = {
     async load(inputs, calculation) {
       const loaded = await loadSetup(inputs);
       const newest = calculation?.runs?.[0];
-      if (loaded && newest) await openRun(newest.id, { calculation: calculation.id, keepSetup: true });
+      if (loaded && newest) await openRun(newest.id, calculation.id);
     },
     reset: resetSetup,
     saved: (calculation) => attachRun(calculation.id),

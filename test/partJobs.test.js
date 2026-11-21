@@ -465,6 +465,11 @@ test('a finished job is attached to a calculation saved after it ran', async (t)
     result: { runs: done.runs.map(({ fidelity, numbers }) => ({ fidelity, numbers })), sensitivity: null },
     error: null, files: null, bytes: 0, submitted: job.submitted, finished: done.finished }]]);
   await assert.rejects(jobs.attach(job.id, ''), /saved calculation/);
+  // a run is one calculation's: a job still going under one calculation is not moved to another
+  const live = await jobs.submit({ ...setup, fidelity: 'draft' }, 'first');
+  await assert.rejects(jobs.attach(live.id, 'second'), /another calculation/);
+  assert.equal((await until(() => jobs.get(live.id), end)).status, 'done');
+  assert.deepEqual(records.slice(1).map(([calculation, r]) => [calculation, r.status]), [['first', 'queued'], ['first', 'done']]);
   await assert.rejects(jobs.attach('missing', 'saved'), /No such part job/);
 });
 

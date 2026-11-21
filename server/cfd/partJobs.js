@@ -385,13 +385,19 @@ export function createPartJobs(root, store, { parts, runs, plan = partPlan, view
     return show(stored(r));
   }
 
-  // A job run before its set-up was saved becomes the new calculation's run, and stays so as it goes on.
+  // A job run before its set-up was saved becomes the new calculation's run, and stays so as it goes on. A run has
+  // one calculation. A job writing its last state finishes first, so the record is of that state.
   async function attach(id, calculation) {
     if (!runs || typeof calculation !== 'string' || !calculation) throw bad('Choose a saved calculation.');
     const j = jobs.get(id);
-    if (j) j.calculation = calculation;
+    if (j?.calculation && j.calculation !== calculation) throw bad('That run belongs to another calculation.', 409);
+    if (j?.ending) await j.work;
+    else if (j) j.calculation = calculation;
     const job = await get(id);
-    await record(calculation, job);
+    try { await record(calculation, job); } catch (e) {
+      if (j && !j.ending) j.calculation = null;
+      throw e;
+    }
     return job;
   }
 

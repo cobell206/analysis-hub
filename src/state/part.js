@@ -6,7 +6,7 @@ import { attachPartJob, cancelPartJob, getPart, getPartJob, getPartView, latestP
 import { fieldRanges } from '../lib/view3d/colormap.js';
 import { parseVolume } from '../lib/view3d/layers/parse.js';
 import { bestView } from '../features/cfd/result/format.js';
-import { openCalculation, refreshCfdRuns, useProjects } from './projects.js';
+import { refreshCfdRuns, useProjects } from './projects.js';
 
 export const DEFAULT_SETUP = { part: 'sample', physics: 'heat', flow: '+x', up: '+z', mount: 'floor', U: 3, W: 10, fidelity: 'draft' };
 const STORED = 'analysis-cfd-setup';
@@ -134,7 +134,8 @@ export function show(fidelity) {
 }
 
 const polls = new Map();
-let selection = 0, cancelling = false;
+// (submitting: the job request in flight, so a save made meanwhile can wait for the job's id)
+let selection = 0, cancelling = false, submitting = null;
 function acceptJob(job) {
   write({ job });
   followView(job);
@@ -235,14 +236,16 @@ async function replaceSetup(inputs, request, fallback) {
 }
 
 export function loadSetup(inputs) {
-  return replaceSetup(inputs, () => getPart(inputs.part), 'Part unavailable.');
+  return replaceSetup(inputs, () => inputs.part === 'sample' ? samplePart() : getPart(inputs.part), 'Part unavailable.');
 }
 
 export function resetSetup() {
   return replaceSetup(DEFAULT_SETUP, samplePart, 'Sample part unavailable.');
 }
 
-export async function openRun(id, { calculation = useProjects.getState().open.cfd?.id, keepSetup = false } = {}) {
+// Show a run again. The set-up being edited stays as it is: the result is drawn on the run's own part, and the
+// numbers tile says what was run.
+export async function openRun(id, calculation = useProjects.getState().open.cfd?.id) {
   started = true;
   const current = partRequest, picked = ++selection;
   const selected = () => current === partRequest && picked === selection;
@@ -250,12 +253,7 @@ export async function openRun(id, { calculation = useProjects.getState().open.cf
     const job = await getPartJob(id);
     if (!selected()) return;
     partRequest++;
-    if (keepSetup) write({ ...closeView(), savedRun: true, error: null });
-    else {
-      const setup = withDefaults(job.setup);
-      putPart(job.part, setup, { error: null });
-      saveJSON(STORED, setup);
-    }
+    write({ ...closeView(), savedRun: true, error: null });
     following = true;
     acceptJob(job);
     if (active(job)) pollJob(job, calculation);
@@ -270,6 +268,7 @@ export async function openRun(id, { calculation = useProjects.getState().open.cf
 
 // The job on the page was run before its set-up was saved: it becomes the new calculation's first run.
 export async function attachRun(calculation) {
+  await submitting?.catch(() => {});
   const { job, setup } = read();
   if (!job?.id || !sameSetup(job.setup, setup)) return;
   try {
@@ -284,9 +283,13 @@ export async function initPart() {
   started = true;
   const calculation = useProjects.getState().open.cfd?.id;
   if (calculation) {
-    const current = partRequest;
-    const opened = await openCalculation(calculation, false);
-    if (!opened && current === partRequest) write({ error: useProjects.getState().error });
+    // The page's own draft of the calculation survives a reload, edits included; the saved copy is loaded only by
+    // opening the calculation from Projects.
+    if (!await loadSetup(read().setup)) return;
+    const picked = selection;
+    await refreshCfdRuns(calculation);
+    const newest = useProjects.getState().cfdRuns[0];
+    if (newest && picked === selection) await openRun(newest.id, calculation);
     return;
   }
   const current = ++partRequest, saved = loadJSON(STORED, null);
@@ -338,8 +341,10 @@ export async function run() {
   show(null);
   write({ savedRun: false, job: pending, error: null });
   following = true;
+  const request = startPartJob(setup, calculation);
+  submitting = request;
   try {
-    const next = await startPartJob(setup, calculation);
+    const next = await request;
     if (read().job === pending) acceptJob(next);
     pollJob(next, calculation);
     await refreshCfdRuns(calculation);
@@ -347,6 +352,8 @@ export async function run() {
     if (read().job !== pending) return;
     following = false;
     write({ job, savedRun, error: message(e, 'Run could not start.') });
+  } finally {
+    if (submitting === request) submitting = null;
   }
 }
 

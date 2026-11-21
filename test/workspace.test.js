@@ -102,6 +102,12 @@ test('a CFD calculation keeps its set-up and part runs', async () => {
   const saved = await ws.calculation(user, calculation.id);
   assert.equal(saved.kind, 'cfd');
   assert.deepEqual(saved.inputs, inputs);
+  // the uploads its set-up and its runs name are kept, a deleted calculation's too while it can be restored
+  await ws.putRun(user, calculation.id, { ...newer, id: 'part-drag-3', request: { ...inputs, part: '0000abcd' }, submitted: '2026-01-01T00:03:00.000Z' });
+  assert.deepEqual((await ws.cfdParts()).sort(), ['0000abcd', 'sample']);
+  await ws.removeCalculation(user, calculation.id);
+  assert.deepEqual((await ws.cfdParts()).sort(), ['0000abcd', 'sample']);
+  await ws.restoreCalculation(user, calculation.id);
   assert.deepEqual(saved.runs, [{ ...newer, expiresAt: null }, { ...older, expiresAt: null }]);
 });
 
@@ -116,7 +122,7 @@ test('runs: written as submitted and as finished, the newest kept, their files c
   assert.deepEqual([runs[0].status, runs[0].result, runs[0].bytes, runs[0].finished, runs[0].expiresAt], ['done', { dT: 3 }, 2.6e7, at(5), new Date(Date.parse(at(5)) + LIMITS.days * 864e5).toISOString()]);
   // a run's id in another calculation writes nothing over it
   const d = await ws.createCalculation('rae', p.id, { kind: 'heatsink', name: 'Pins', inputs: {} });
-  await ws.putRun('rae', d.id, { id: 'run-0', kind: 'cfd', status: 'failed', submitted: at(1) });
+  await fails(ws.putRun('rae', d.id, { id: 'run-0', kind: 'cfd', status: 'failed', submitted: at(1) }), 409);
   assert.equal((await ws.calculation('rae', c.id)).runs[0].status, 'done');
   for (let i = 1; i <= LIMITS.runs + 2; i++) await ws.putRun('rae', c.id, { id: `run-${i}`, kind: 'cfd', status: 'done', files: `/runs/job-${i}`, bytes: 1000, submitted: at(10 + i), finished: at(11 + i) });
   runs = (await ws.calculation('rae', c.id)).runs;

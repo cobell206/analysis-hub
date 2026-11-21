@@ -221,10 +221,11 @@ test('a saved calculation submits its id and refreshes runs even while an older 
   await loadSetup(setup);
   await run();
   assert.equal(useProjects.getState().cfdRuns[0].status, 'queued');
+  // an older run is shown again without replacing the set-up being edited
   await openRun(previous.id);
   assert.deepEqual(usePart.getState().job, previous);
-  assert.deepEqual(usePart.getState().part, previousPart);
-  assert.deepEqual(usePart.getState().setup, previous.setup);
+  assert.deepEqual(usePart.getState().part, part);
+  assert.deepEqual(usePart.getState().setup, setup);
 
   status = 'running';
   t.mock.timers.tick(1500);
@@ -237,6 +238,53 @@ test('a saved calculation submits its id and refreshes runs even while an older 
   assert.equal(usePart.getState().job.id, previous.id);
   await openRun('missing');
   assert.equal(usePart.getState().error, 'Run no longer stored.');
+});
+
+test('a save made while a run is being submitted attaches the run once it has an id', async (t) => {
+  const { attachRun, loadSetup, run } = await import('../src/state/part.js?attach');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const part = { id: 'current', closed: true }, setup = { ...DEFAULT_SETUP, part: part.id };
+  const job = { id: 'fresh', part, setup, status: 'queued', runs: [] }, attached = [];
+  let submit;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === '/api/cfd/parts/current') return Response.json(part);
+    if (url === '/api/cfd/part-jobs') return new Promise((resolve) => { submit = () => resolve(Response.json(job)); });
+    if (url === '/api/cfd/part-jobs/fresh/calculation') { attached.push(JSON.parse(options.body)); return Response.json(job); }
+    assert.fail(url);
+  });
+  await loadSetup(setup);
+  const running = run(), saving = attachRun('duct');
+  await setImmediate();
+  assert.deepEqual(attached, []);
+  submit();
+  await Promise.all([running, saving]);
+  assert.deepEqual(attached, [{ calculation: 'duct' }]);
+});
+
+test('a reload keeps the open calculation\'s edited set-up and shows its newest run', async (t) => {
+  const edited = { ...DEFAULT_SETUP, part: 'cad', physics: 'drag', U: 9 }, writes = [];
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (key) => key === 'analysis-cfd-setup' ? JSON.stringify(edited) : null, setItem: (key, value) => writes.push([key, value]) } });
+  t.after(() => {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  useProjects.setState({ open: { cfd: { id: 'duct' } }, cfdRuns: [] });
+  t.after(() => useProjects.setState({ open: {}, cfdRuns: [] }));
+  const part = { id: 'cad', closed: true }, job = { id: 'ran', part, setup: { ...edited, U: 3 }, status: 'done', runs: [] };
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === '/api/cfd/parts/cad') return Response.json(part);
+    if (url === '/api/calculations/duct') return Response.json({ runs: [{ id: 'ran', status: 'done' }] });
+    if (url === '/api/cfd/part-jobs/ran') return Response.json(job);
+    assert.fail(url);
+  });
+  const { initPart, usePart } = await import('../src/state/part.js?reload');
+  await initPart();
+  assert.deepEqual(usePart.getState().setup, edited);
+  assert.deepEqual(usePart.getState().job, job);
+  assert.ok(writes.every(([key, value]) => key !== 'analysis-cfd-setup' || JSON.parse(value).U === 9));
 });
 
 test('Projects opens the saved CFD setup and newest run, then resets to a blank sample', async (t) => {

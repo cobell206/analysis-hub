@@ -142,10 +142,10 @@ export const saveOpen = (kind) => guard(async () => {
   }
   if (kind === 'cfd') await refreshCfdRuns(o.id);
 });
-export const openCalculation = (id, showPage = true) => guard(async () => {
+export const openCalculation = (id) => guard(async () => {
   const c = await call(`/api/calculations/${id}`), k = KINDS[c.kind];
   if (c.kind === 'cfd') {
-    if (!showPage && get().open.cfd?.id !== id) return;
+    // (its part is fetched: linked first, so the page is this calculation's while it loads)
     link(c.kind, c);
     await k.load(c.inputs, c);
     if (get().open.cfd?.id !== id) return;
@@ -153,7 +153,7 @@ export const openCalculation = (id, showPage = true) => guard(async () => {
     k.load(c.inputs);
     link(c.kind, c);
   }
-  if (showPage) navigate(k.path);
+  navigate(k.path);
 });
 // a kind's page back to a new design, no one's yet
 export const startNew = (kind) => { KINDS[kind].reset(); unlink((o) => o === get().open[kind]); };
