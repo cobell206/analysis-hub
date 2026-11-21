@@ -357,28 +357,37 @@ test('drag warns about blockage and coarsens meshes that would exceed their budg
   }
 });
 
-test('drag settles early when flat, on agreeing means when it wobbles, and never on a drift', () => {
+test('drag settles early when flat, on agreeing means with no trend when it wobbles, and reports only what was checked', () => {
   const rows = (n, f) => Array.from({ length: n }, (_, k) => [k + 1, f(k + 1)]);
   const start = (i) => 10 * Math.exp(-i / 15), wobble = (i) => 0.02 * Math.sin(i / 7);
+  const settles = (f, from = 1) => { for (let n = from; ; n++) { const at = dragSettledAt(rows(n, f)); if (at !== null) return at; } };
   // a smooth run is flat within 0.2% over its last 100 iterations long before two 200-iteration means exist
   const smooth = (i) => 1 + start(i);
-  let at = null;
-  for (let n = 1; at === null; n++) at = dragSettledAt(rows(n, smooth));
+  let at = settles(smooth);
   assert.ok(at > 200 && at < 260, `settled at ${at}`);
-  assert.equal(dragAveraged(rows(at, smooth)), Math.floor(at / 2));
+  assert.equal(dragAveraged(at), 100);
   // a 2% wobble is never flat: it waits for two 200-iteration means
   const wake = (i) => 1 + start(i) + wobble(i);
   assert.equal(dragSettledAt(rows(399, wake)), null);
-  at = null;
-  for (let n = 400; at === null; n++) at = dragSettledAt(rows(n, wake));
+  at = settles(wake, 400);
   assert.ok(at >= 400 && at < 520, `settled at ${at}`);
-  assert.equal(dragAveraged(rows(at, wake)), 200);
+  assert.equal(dragAveraged(at), 200);
   // a hump whose two means agree while the last 200 iterations still fall by 5%
   const hump = (i) => 1 + wobble(i) + 0.05 * (1 - Math.abs(i - 200) / 200);
   const [a, b] = [[0, 200], [200, 400]].map(([i, j]) => rows(400, hump).slice(i, j).reduce((sum, r) => sum + r[1], 0) / 200);
   assert.ok(Math.abs(a - b) < 0.005 * b);
   assert.equal(dragSettledAt(rows(400, hump)), null);
-  assert.equal(dragSettledAt(rows(99, () => 1)), null);
-  assert.equal(dragSettledAt(rows(100, () => 1)), 100);
-  assert.equal(dragAveraged([]), 1);
+  // a start-up plateau is not an answer: nothing settles in the first 200 iterations
+  assert.equal(dragSettledAt(rows(199, () => 1)), null);
+  assert.equal(dragSettledAt(rows(200, () => 1)), 200);
+  assert.equal(dragSettledAt(rows(150, (i) => i <= 50 ? 2 : 1)), null);
+  // a ramp that ends in a flat tail settles on the tail, and the reported mean is the tail's, not the ramp's
+  const ramp = (i) => 1 + 0.01 * Math.max(0, 201 - i);
+  at = settles(ramp);
+  assert.equal(at, 300);
+  const reported = rows(at, ramp).slice(-dragAveraged(at)).reduce((sum, r) => sum + r[1], 0) / dragAveraged(at);
+  assert.ok(Math.abs(reported - 1) < 1e-3, `reported ${reported}`);
+  // a run that never settled, or settled on its means, averages 200
+  assert.equal(dragAveraged(null), 200);
+  assert.equal(dragAveraged(400), 200);
 });

@@ -573,18 +573,21 @@ export function partDragRows(monitors, scale) {
 }
 
 // Whether drag has settled, from rows [[iteration, drag]] for every iteration; the iteration it settled at, or null.
-// A smooth run has nothing to average: it has settled once the last 100 values lie within 0.2% of each other.
-// A wobbling wake is averaged: two 200-iteration means within 0.5%, and a line fitted to the last 200 that changes by
-// less than 2%, which rules out the slow drift two means can hide (one stored run read 3.5% high without it).
+// A smooth run has nothing to average: until iteration 400 it has settled once 200 iterations have run and the last
+// 100 values lie within 0.2% of each other (so it may still be moving by up to 0.2% per 100 iterations).
+// A wobbling wake is averaged, from iteration 400: two 200-iteration means within 0.5%, and a line fitted to the last
+// 200 that changes by less than 2%, which rules out the slow drift two means can hide (one stored run read 3.5% high
+// without it).
 const flatWindow = 100, flatRange = 0.002, meanTol = 0.005, trendTol = 0.02;
 export function dragSettledAt(rows) {
   const n = rows.length;
-  if (n < flatWindow) return null;
+  if (n < 2 * flatWindow) return null;
   const mean = (from, to) => { let sum = 0; for (let k = from; k < to; k++) sum += rows[k][1]; return sum / (to - from); };
-  let lo = Infinity, hi = -Infinity;
-  for (let k = n - flatWindow; k < n; k++) { lo = Math.min(lo, rows[k][1]); hi = Math.max(hi, rows[k][1]); }
-  if (hi - lo <= flatRange * Math.abs(mean(n - flatWindow, n))) return rows[n - 1][0];
-  if (n < 2 * dragWindow) return null;
+  if (n < 2 * dragWindow) {
+    let lo = Infinity, hi = -Infinity;
+    for (let k = n - flatWindow; k < n; k++) { lo = Math.min(lo, rows[k][1]); hi = Math.max(hi, rows[k][1]); }
+    return hi - lo <= flatRange * Math.abs(mean(n - flatWindow, n)) ? rows[n - 1][0] : null;
+  }
   const a = mean(n - dragWindow, n), b = mean(n - 2 * dragWindow, n - dragWindow);
   if (!(Math.abs(a - b) <= meanTol * Math.abs(a))) return null;
   const centre = (dragWindow - 1) / 2;
@@ -593,10 +596,12 @@ export function dragSettledAt(rows) {
   return Math.abs(sxy / sxx) * dragWindow <= trendTol * Math.abs(a) ? rows[n - 1][0] : null;
 }
 
-// The iterations the reported drag averages: the last 200, or the later half of a run that settled sooner.
-export const dragAveraged = (rows) => Math.max(1, Math.min(dragWindow, Math.floor(rows.length / 2)));
+// How many of the last iterations the reported drag averages, given the iteration the run settled at (if it did):
+// the window its settling was judged over, so the mean never reaches back into what was not checked.
+export const dragAveraged = (settled) => Number.isFinite(settled) && settled < 2 * dragWindow ? flatWindow : dragWindow;
 
 export function partSettle(meta) {
+  // (at decides the stop; window and tol are only for the progress forecast)
   if (meta.solid === false) return { at: dragSettledAt, window: dragWindow, tol: meanTol, read(dir) {
     return partDragRows(readMonitors(dir), meta.scale).map(([i, total]) => [i, total]);
   } };
