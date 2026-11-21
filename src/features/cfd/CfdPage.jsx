@@ -75,7 +75,8 @@ function StageMessage({ children, error }) {
   return <div className="cfd-message glass glass--strong" role={error ? 'alert' : 'status'}>{children}</div>;
 }
 
-function CfdStage() {
+// (exported for its markup test)
+export function CfdStage() {
   const error = usePart((s) => s.error);
   const [part, partError, uploading, loadingResult] = usePart(useShallow((s) =>
     [s.part, s.partError, s.uploading, s.viewLoading && !s.view]));

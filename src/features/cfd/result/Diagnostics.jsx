@@ -8,9 +8,9 @@ import { useElementWidth } from '../../../hooks/useElementWidth.js';
 import { usePalette } from '../../../hooks/useTheme.js';
 import { layoutChart } from '../../../lib/chartLayout.js';
 import { fmt } from '../../../lib/format.js';
-import { DEFAULT_SETUP, usePart } from '../../../state/part.js';
+import { usePart } from '../../../state/part.js';
 import { DragConvergence } from './DragConvergence.jsx';
-import { checkFacts, convergenceRuns, FIDELITIES, monitorPoints, settledLabels, settledRefs } from './format.js';
+import { checkFacts, convergenceFrame, FIDELITIES, monitorPoints, settledLabels, settledRefs } from './format.js';
 
 const temperature = [
   { field: 'Tmax', label: 'Hottest', color: 't-peak' },
@@ -92,11 +92,8 @@ function ConvergenceCharts({ runs, state }) {
 }
 
 export function Convergence() {
-  const [job, shown, physics] = usePart(useShallow((s) => [s.job, s.shown, s.setup.physics]));
-  const matchingJob = (job?.setup?.physics ?? DEFAULT_SETUP.physics) === physics ? job : null;
-  const runs = convergenceRuns(matchingJob, shown);
-  const active = matchingJob?.status === 'queued' || matchingJob?.status === 'running';
-  const state = runs.length ? undefined : active ? 'loading' : 'empty';
+  const [job, shown, setup, savedRun] = usePart(useShallow((s) => [s.job, s.shown, s.setup, s.savedRun]));
+  const { physics, runs, state } = convergenceFrame({ job, shown, setup, savedRun });
   return (
     <Section id="cfd-convergence" title="Convergence">
       <Bento>
