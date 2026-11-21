@@ -10,7 +10,7 @@ release.
 |---|---|
 | `Dockerfile` | `analysis/openfoam-build`: Ubuntu 24.04 with the toolchain, system OpenMPI and Scotch. No OpenFOAM in the image. |
 | `build.sh` | Clones `develop` into the Docker volume `openfoam-develop` (`/opt/OpenFOAM/OpenFOAM-develop`) and builds it at a ref: `develop`, a commit, `analysis/integration`, or `mr/<n>`. Incremental. |
-| `branches.sh` | Our two changes as branches on `origin/develop`, their merge `analysis/integration` (what the app runs), and the patches exported to `patches/`. |
+| `branches.sh` | Our changes as branches on `origin/develop`, their merge `analysis/integration` (what the app runs), and the patches exported to `patches/`. |
 | `contrib/` | The changes themselves, applied by `contrib/apply.py`. |
 | `resolve-copyright.py` | Resolves merge conflicts that are only copyright lines (both contributors kept). |
 | `mrtest.sh` | A second tree (`OpenFOAM-mrtest`, a git worktree) with upstream merge requests merged onto `analysis/integration`, so testing them never disturbs the app's build. |
@@ -32,7 +32,8 @@ docker run --rm -v openfoam-develop:/opt/OpenFOAM -v "$PWD":/scripts analysis/op
 ```
 
 To move to a newer `develop`: rerun `branches.sh` (it rebuilds the branches on `origin/develop`), then
-`build.sh analysis/integration`.
+`build.sh analysis/integration`. To rebuild after changing something in `contrib/` without moving `develop`, pass
+`-e NOFETCH=1` to the same command.
 
 ## Our changes
 
@@ -44,6 +45,12 @@ To move to a newer `develop`: rerun `branches.sh` (it rebuilds the branches on `
    half sink its cross-flow velocity residual levels off at 1.1·10⁻⁵ (SIMPLE reaches 4·10⁻⁷), so an inconsistency
    remains. Inert unless `consistent yes` is set; the app doesn't set it.
 
-Before submitting either: the new file's copyright line names its contributor (`CONTRIBUTOR-NAME`), and commits
+3. **`analysis/limited-grad`**: `cellLimited` gradients find each cell's limiter in one pass over the cells, where
+   upstream divides once per face and component. Results are identical: forces and residuals match upstream's to
+   every printed digit for the minmod (`k` 1 and 0.5), Venkatakrishnan and cubic limiters, on vector and scalar
+   fields, serial and on two processes. An iteration of the 1.38M-cell drag case takes 7% less time (1.467 s to
+   1.364 s). The GPU offload path (`FOAM_OFFLOAD`) keeps upstream's code.
+
+Before submitting any: the new file's copyright line names its contributor (`CONTRIBUTOR-NAME`), and commits
 here carry a placeholder author (`laptop-analysis`); re-author them (`git commit --amend --reset-author`) under the
 account that submits.

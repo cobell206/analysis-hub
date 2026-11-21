@@ -1,7 +1,7 @@
 #!/bin/bash
 # Clone (once) and build OpenFOAM at a ref: a branch (develop), a commit, or a merge request (mr/910 fetches
 # refs/merge-requests/910/head). Incremental: wmake rebuilds what the checkout changed. System OpenMPI and Scotch.
-# Run in the analysis/openfoam-build image with the openfoam-develop volume at /opt/OpenFOAM.
+# Run in the analysis/openfoam-build image with the openfoam-develop volume at /opt/OpenFOAM. NOFETCH=1 skips the fetch.
 set -e
 REF=${1:-develop}
 cd /opt/OpenFOAM
@@ -9,7 +9,7 @@ if [ ! -d OpenFOAM-develop/.git ]; then
   git clone --filter=blob:none --branch develop https://gitlab.com/openfoam/core/openfoam.git OpenFOAM-develop
 fi
 cd OpenFOAM-develop
-git fetch --quiet origin develop
+[ -n "$NOFETCH" ] || git fetch --quiet origin develop
 case "$REF" in
   mr/*) n=${REF#mr/}; git fetch --quiet origin "refs/merge-requests/$n/head:mr-$n" && git checkout --quiet "mr-$n" ;;
   *) git checkout --quiet "$REF" && { git symbolic-ref -q HEAD >/dev/null && git merge --quiet --ff-only "origin/$REF" 2>/dev/null || true; } ;;
