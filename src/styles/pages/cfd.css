@@ -23,10 +23,8 @@
   border-radius: var(--radius-md); color: var(--ink-2); font-size: var(--fs-ui); pointer-events: none;
 }
 .cfd-overlay { position: absolute; display: grid; gap: var(--space-4); pointer-events: none; }
-.cfd-overlay--status, .cfd-overlay--probe { top: var(--cfd-inset); left: var(--cfd-inset); max-width: calc(100% - 2 * var(--cfd-inset)); }
-/* the layer controls in the corner with the scales beside them, or over them where the view is too narrow for both */
-.cfd-overlay--bottom { inset: auto var(--cfd-inset) var(--cfd-inset); display: flex; flex-flow: row-reverse wrap-reverse; align-items: end; }
-.cfd-overlay--bottom > * { max-inline-size: 100%; }
+.cfd-overlay--status { top: var(--cfd-inset); left: var(--cfd-inset); max-width: calc(100% - 2 * var(--cfd-inset)); }
+.cfd-overlay--bottom { inset: auto var(--cfd-inset) var(--cfd-inset); justify-items: end; }
 .cfd-alert, .cfd-overlay--bottom > * { pointer-events: auto; min-width: 0; }
 .cfd-alert { padding: var(--space-3) var(--space-5); border-radius: var(--radius-md); overflow-wrap: anywhere; }
 .workspace:not(:has(#cfd-convergence)) .cfd-nav [href="#cfd-convergence"] { display: none; }

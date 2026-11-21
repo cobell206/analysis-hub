@@ -18,19 +18,6 @@ function preview(part, setup) {
   try { return placement(part.bounds, setup); } catch { return null; }
 }
 
-function observeInsets(viewport, stage) {
-  const status = stage.querySelector('.cfd-overlay--status'), bottom = stage.querySelector('.cfd-overlay--bottom');
-  const resize = () => {
-    const frame = stage.getBoundingClientRect(), upper = status.getBoundingClientRect(), lower = bottom.getBoundingClientRect();
-    viewport.setInsets({ top: upper.height ? upper.bottom - frame.top : 0,
-      bottom: lower.height ? frame.bottom - lower.top : 0, left: lower.left - frame.left, right: frame.right - lower.right });
-  };
-  const observer = new ResizeObserver(resize);
-  for (const element of [stage, status, bottom]) observer.observe(element);
-  resize();
-  return () => observer.disconnect();
-}
-
 function connectViewport(viewport, currentTheme, onError) {
   const store = usePart.getState, canvas = viewport.renderer.domElement;
   const drawn = {};
@@ -197,10 +184,9 @@ export function CfdViewport() {
       setRenderError('3D view unavailable.');
       return;
     }
-    const stopObserving = observeInsets(instance, element.parentElement);
     const connected = connectViewport(instance, initialTheme, setRenderError);
     connection.current = connected;
-    return () => { stopObserving(); connected.dispose(); connection.current = null; };
+    return () => { connected.dispose(); connection.current = null; };
   }, []);
   useEffect(() => { connection.current?.setTheme(theme()); }, [palette]);
 

@@ -273,7 +273,10 @@ test('section nearest mode chooses voxels, decodes signed half-floats and masks 
   layer.set({ field: 'speed' });
   assert.equal(layer.probe(throughSolid), null);
   layer.set({ field: 'T' });
-  assert.equal(layer.probe(throughSolid).value, 39);
+  assert.deepEqual([layer.probe(throughSolid).value, layer.probe(throughSolid).field], [39, 'T']);
+  // on a temperature section, a reading in the air goes on the air's scale
+  layer.set({ at: 0.25 });
+  assert.equal(layer.probe(ray([-0.4, 0, 2], [0, 0, -1])).field, 'air');
   layer.set({ cells: false });
   assert.equal(uniforms.solid.value.minFilter, LinearFilter);
   layer.dispose();
