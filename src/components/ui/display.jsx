@@ -38,8 +38,10 @@ export function Note({ children, id, className }) {
   return <p className={cx('note', className)} id={id}>{children}</p>;
 }
 
+// A value that isn't there yet: a dash at least n digits wide (n: the width of the number it stands for), which a
+// loading tile draws as a bar. The dash is text, so a screen reader has something to read.
 export function Ph({ n = 5 }) {
-  return <span className="ph" style={{ '--ph': n }} />;
+  return <span className="ph" style={{ '--ph': n }}>–</span>;
 }
 
 // Key number tile: label, big value, optional status and detail line.

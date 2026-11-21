@@ -2,11 +2,9 @@
 import { TitleStatus } from '../../../components/layout/Bento.jsx';
 import { Icon } from '../../../components/ui/Icon.jsx';
 import { Status } from '../../../components/ui/display.jsx';
-import { clamp, fmt } from '../../../lib/format.js';
+import { clamp } from '../../../lib/format.js';
 import { canShowResult, show, usePart } from '../../../state/part.js';
-import { bestView, etaText, FIDELITIES, runOrder } from './format.js';
-
-const STAGES = { queued: 'Queued', meshing: 'Meshing', solving: 'Solving', fields: 'Writing fields' };
+import { bestView, runStatusDetails } from './format.js';
 
 function ProgressRing({ iteration, of, text }) {
   if (!text) return <Icon name="spinner" className="icon-spin" />;
@@ -20,26 +18,17 @@ function ProgressRing({ iteration, of, text }) {
   );
 }
 
-// Failed: why. Queued or running: the stage with its iteration count, which mesh of how many, and the time left.
 export function RunStatus() {
   const job = usePart((s) => s.job);
   const plan = usePart((s) => s.plan);
-  if (job?.status === 'failed') return <TitleStatus icon={<Status state="crit" size="sm" label="Run failed" />} text={job.error || 'Run failed'} />;
-  if (job?.status !== 'queued' && job?.status !== 'running') return null;
+  const status = runStatusDetails(job, plan);
+  if (!status) return null;
+  const { text, label, count, mesh, eta } = status;
+  if (job.status === 'failed') return <TitleStatus icon={<Status state="crit" size="sm" label="Run failed" />} text={text} />;
 
-  const progress = job.progress, stage = progress?.stage ?? 'queued';
-  const order = runOrder(job.setup?.fidelity), fidelity = progress?.fidelity ?? order[0];
-  const current = FIDELITIES[fidelity], index = order.indexOf(fidelity);
-  const mesh = current && order.length > 1 ? `${current}${index >= 0 ? ` ${index + 1}/${order.length}` : ''}` : null;
-  const minutes = (job.plan ?? plan)?.levels?.[fidelity]?.minutes;
-  const seconds = stage === 'fields' ? null : progress?.etaSeconds ?? (Number.isFinite(minutes) ? minutes * 60 : null);
-  const eta = etaText(seconds);
-  const { iteration, of } = progress ?? {};
-  const count = stage === 'solving' && Number.isFinite(of) && of > 0 && Number.isFinite(iteration)
-    ? `${fmt(iteration, 0)} / ${fmt(of, 0)}` : null;
-  const label = STAGES[stage];
+  const { iteration, of } = job.progress ?? {};
   return (
-    <TitleStatus icon={<ProgressRing iteration={iteration} of={of} text={count} />} text={[label, count, mesh, eta].filter(Boolean).join(' ')}>
+    <TitleStatus icon={<ProgressRing iteration={iteration} of={of} text={count} />} text={text}>
       <span className="cfd-run-stage">{label}{count && <span aria-hidden="true"> {count}</span>}</span>
       {mesh && ` ${mesh}`}
       {eta && ` ${eta}`}
