@@ -83,7 +83,7 @@ test('CFD settings keep their rows and enable setup controls without CAD', (t) =
     const geometry = html.match(/<h3>Geometry<\/h3>.*?<\/section>/)?.[0];
     assert.ok(geometry);
     assert.match(geometry, /class="cfd-file"><span class="ph"/);
-    for (const label of ['Triangles', 'L × W × H']) {
+    for (const label of ['Triangles', 'L × W × H', 'Surface']) {
       assert.ok(geometry.includes(`<dt>${label}</dt><dd><span class="ph"`));
     }
     const mesh = html.match(/<h3>Mesh<\/h3>.*?<\/section>/)?.[0];
@@ -120,7 +120,7 @@ test('the optional Heat group follows Mesh in CFD settings', (t) => {
 test('CFD settings retain the current CAD, estimates and unique warnings while replacing the part', (t) => {
   const initial = usePart.getInitialState(), before = { ...initial };
   t.after(() => Object.assign(initial, before));
-  const part = { id: 'body', name: 'body.stl', triangles: 12, bounds: { lo: [0, 0, 0], hi: [40, 20, 10] },
+  const part = { id: 'body', name: 'body.stl', triangles: 12, closed: false, bounds: { lo: [0, 0, 0], hi: [40, 20, 10] },
     problems: ['Open surface', 'Zero volume', 'Open surface'] };
   const plan = { place: { dimensions: [40, 20, 10], margins: { up: 40, down: 80, side: 10, top: 5 } },
     levels: {
@@ -136,6 +136,7 @@ test('CFD settings retain the current CAD, estimates and unique warnings while r
     const html = renderToStaticMarkup(createElement(CfdSettings));
     assert.match(html, /title="body\.stl">body\.stl<\/div>/);
     assert.match(html, /<dt>Triangles<\/dt><dd>12<\/dd>.*?<dt>L × W × H<\/dt><dd>40 × 20 × 10 mm<\/dd>/);
+    assert.match(html, /<dt>Surface<\/dt><dd><span class="cfd-surface"><span class="status status--crit status--sm"[^>]*>.*?<\/span>Needs repair<\/span><\/dd>/);
     const fieldset = html.match(/<fieldset[^>]+>/)?.[0];
     assert.ok(fieldset);
     assert.doesNotMatch(fieldset, / disabled=/);

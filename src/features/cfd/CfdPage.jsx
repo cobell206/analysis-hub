@@ -34,7 +34,7 @@ function RunButton() {
   const part = usePart((s) => s.part), uploading = usePart((s) => s.uploading), setup = usePart((s) => s.setup);
   const active = usePart((s) => s.job?.status === 'queued' || s.job?.status === 'running');
   const canCancel = usePart((s) => Boolean(s.job?.id));
-  const reason = uploading ? 'Loading CAD' : !part ? 'No CAD part' : !part.closed ? 'The part is open' : validSetup(setup);
+  const reason = uploading ? 'Loading CAD' : !part ? 'No CAD part' : !part.closed ? 'Surface needs repair' : validSetup(setup);
   return <Button className="cfd-run-button" size="sm" variant={active ? undefined : 'primary'} icon={active ? 'close' : 'play'}
     disabled={active ? !canCancel : Boolean(reason)} title={active ? undefined : reason || undefined} onClick={active ? cancel : run}>
     {active ? 'Cancel' : 'Run'}

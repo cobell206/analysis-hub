@@ -34,6 +34,8 @@
 
 .cfd-geometry { display: flex; flex-direction: column; gap: var(--space-3); }
 .cfd-file { font: 600 var(--fs-ui) var(--body); min-block-size: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* top-aligned so the status mark does not make this row taller than its placeholder */
+.cfd-surface { display: inline-flex; align-items: center; vertical-align: top; }
 .cfd-open { align-self: flex-start; margin-top: var(--space-3); }
 .cfd-part-settings {
   display: flex; flex: none; flex-direction: column; gap: var(--space-6);

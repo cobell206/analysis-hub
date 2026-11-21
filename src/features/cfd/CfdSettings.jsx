@@ -1,7 +1,7 @@
 // The CFD set-up in the Settings drawer, with readout rows sized before the CAD and mesh estimate arrive.
 import { useId, useRef } from 'react';
 import { Button } from '../../components/ui/Button.jsx';
-import { KeyValues, Ph } from '../../components/ui/display.jsx';
+import { KeyValues, Ph, Status } from '../../components/ui/display.jsx';
 import { Field, NumberField, SelectField } from '../../components/ui/fields.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { Segmented } from '../../components/ui/Segmented.jsx';
@@ -42,6 +42,7 @@ function Geometry({ part, dimensions, uploading }) {
       <KeyValues items={[
         ['Triangles', part && integer.format(part.triangles)],
         ['L × W × H', extent ?? <Ph n={15} />],
+        ['Surface', part && <SurfaceState closed={part.closed} />],
       ]} />
     </div>
     <input ref={file} type="file" accept=".step,.stp,.stl" hidden onChange={(e) => {
@@ -51,6 +52,11 @@ function Geometry({ part, dimensions, uploading }) {
     }} />
     <Button className="cfd-open" icon="upload" disabled={uploading} onClick={() => file.current.click()}>Open CAD</Button>
   </SettingGroup>;
+}
+
+// The one part problem that blocks a run, as a row that is always present; its detail is in the group's warnings.
+function SurfaceState({ closed }) {
+  return <span className="cfd-surface"><Status state={closed ? 'good' : 'crit'} size="sm" />{closed ? 'Closed' : 'Needs repair'}</span>;
 }
 
 function warningTip(label, warnings) {
