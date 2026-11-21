@@ -6,7 +6,7 @@
 import { useMemo } from 'react';
 import { Chart } from '../../components/charts/Chart.jsx';
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
-import { Bento, PageHeader, Section, SectionRow, Tile } from '../../components/layout/Bento.jsx';
+import { Bento, Section, SectionRow, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Legend, Stat, Status, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
@@ -148,18 +148,13 @@ function LoadChart({ result: r }) {
   );
 }
 
-// The line beside the title: which joint, and what is being solved.
-function SolveLine({ design }) {
+function JointTitle({ design }) {
   const U = useUnits(), b = design.bolt, p = design.pin;
   const what = design.kind === 'bolt'
     ? `${b.thread === 'custom' ? `${U.length(b.custom.d)} thread` : b.thread} × ${U.length(b.length)}, ${b.fastening === 'tapped' ? 'tapped hole' : 'nut'}${b.pattern?.on ? ', the most loaded of a pattern' : b.count > 1 ? `, one of ${b.count}` : ''}`
     : `${U.length(p.d)} ${p.kind === 'spring' ? 'spring pin' : 'pin'}, ${p.shear} shear`;
-  return (
-    <div className="solve-line">
-      <Segmented label="Joint" value={design.kind} onChange={(v) => useJoint.getState().set('kind', v)} options={KINDS.map((k) => ({ value: k.value, label: k.short }))} />
-      <span className="solve-line__what">{what}</span>
-    </div>
-  );
+  const kind = <Segmented label="Joint" value={design.kind} onChange={(v) => useJoint.getState().set('kind', v)} options={KINDS.map((k) => ({ value: k.value, label: k.short }))} />;
+  return <TitleRow title="Fasteners" hint={PAGE_HINT} what={what} whatControl={kind} actions={<SaveBar kind="joint" />} />;
 }
 
 // The page under its header, for a design that solved.
@@ -205,11 +200,7 @@ export function JointPage() {
   return (
     <div className="page">
       <main className="page__body">
-        <div className="thermal-head">
-          <PageHeader title="Fasteners" hint={PAGE_HINT} />
-          <SolveLine design={design} />
-          <SaveBar kind="joint" />
-        </div>
+        <JointTitle design={design} />
         {/* a design that can't be solved leaves the last one that could on screen, under why (components/layout/Solved) */}
         <Solved what="joint" design={design} result={solved.result} error={solved.error} onReset={() => useJoint.getState().reset()}>
           {(s) => <JointContent design={s.design} result={s.result} />}

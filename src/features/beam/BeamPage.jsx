@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
-import { Bento, PageHeader, Section, SectionRow, Tile } from '../../components/layout/Bento.jsx';
+import { Bento, Section, SectionRow, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Stat, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
@@ -112,15 +112,11 @@ function BeamNumbers({ result, design }) {
   );
 }
 
-// The line beside the title: what is being solved.
-function SolveLine({ design }) {
+function BeamTitle({ design }) {
   const U = useUnits();
   const support = SUPPORTS.find((s) => s.value === design.support)?.label, shape = SHAPES.find((s) => s.value === design.section.shape)?.label;
-  return (
-    <div className="solve-line">
-      <span className="solve-line__what">{`${support}, ${U.length(design.L)}, ${standardName(design.section) || shape.replace(/^[A-Z](?=[a-z])/, (ch) => ch.toLowerCase())}`}</span>
-    </div>
-  );
+  const what = `${support}, ${U.length(design.L)}, ${standardName(design.section) || shape.replace(/^[A-Z](?=[a-z])/, (ch) => ch.toLowerCase())}`;
+  return <TitleRow title="Beam" hint={PAGE_HINT} what={what} actions={<SaveBar kind="beam" />} />;
 }
 
 // The page under its header, for a design that solved.
@@ -168,11 +164,7 @@ export function BeamPage() {
   return (
     <div className="page">
       <main className="page__body">
-        <div className="thermal-head">
-          <PageHeader title="Beam" hint={PAGE_HINT} />
-          <SolveLine design={design} />
-          <SaveBar kind="beam" />
-        </div>
+        <BeamTitle design={design} />
         {/* a design that can't be solved leaves the last one that could on screen, under why (components/layout/Solved) */}
         <Solved what="beam" design={design} result={solved.result} error={solved.error} onReset={() => useBeam.getState().reset()}>
           {(s) => <BeamContent design={s.design} result={s.result} />}
