@@ -1,4 +1,4 @@
-// Display components: status icon, a line led by one, swatch, legend, note, stat tile, key / value list.
+// Display components: status icon, status note, swatch, legend, note, value placeholder, stat tile, key / value list.
 import { Icon } from './Icon.jsx';
 import { cx } from '../../lib/format.js';
 
@@ -38,12 +38,16 @@ export function Note({ children, id, className }) {
   return <p className={cx('note', className)} id={id}>{children}</p>;
 }
 
+export function Ph({ n = 5 }) {
+  return <span className="ph" style={{ '--ph': n }} />;
+}
+
 // Key number tile: label, big value, optional status and detail line.
 export function Stat({ label, value, sub, state }) {
   return (
     <div className="stat">
       <span className="stat__label">{label}</span>
-      <span className="stat__value"><Status state={state} />{value}</span>
+      <span className="stat__value"><Status state={state} />{value ?? <Ph />}</span>
       {sub && <span className="stat__sub">{sub}</span>}
     </div>
   );
@@ -54,7 +58,7 @@ export function KeyValues({ items, className }) {
   return (
     <dl className={cx('kv', className)}>
       {items.map(([k, v, color]) => (
-        <div key={k}><dt>{color && <Swatch color={color} />}{k}</dt><dd>{v}</dd></div>
+        <div key={k}><dt>{color && <Swatch color={color} />}{k}</dt><dd>{v ?? <Ph />}</dd></div>
       ))}
     </dl>
   );

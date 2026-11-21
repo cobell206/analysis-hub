@@ -28,6 +28,7 @@
   --field: color-mix(in srgb, var(--bg) 60%, var(--surface));
   --focus: color-mix(in srgb, var(--accent) 45%, transparent);
   --on-status: #fff; --on-warn: #0b0b0b;                /* text on a pass / fail badge, and on a warn badge */
+  --stale-opacity: .45;
 
   /* type: one family per role, and the sizes the app uses. Canvas and SVG drawings read --body and the sizes too
      (hooks/useTheme), so a change here changes every label. Weights stay with each rule. */
