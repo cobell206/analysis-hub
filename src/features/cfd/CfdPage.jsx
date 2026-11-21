@@ -72,7 +72,7 @@ function RunHistory() {
 }
 
 function StageMessage({ children, error }) {
-  return <div className="cfd-message glass glass--strong" role={error ? 'alert' : 'status'} title={error}>{children}</div>;
+  return <div className="cfd-message glass glass--strong" role={error ? 'alert' : 'status'}>{children}</div>;
 }
 
 function CfdStage() {
@@ -80,14 +80,14 @@ function CfdStage() {
   const [part, partError, uploading, loadingResult] = usePart(useShallow((s) =>
     [s.part, s.partError, s.uploading, s.viewLoading && !s.view]));
   const [renderError, setRenderError] = useState(null);
-  const message = renderError || (partError ? 'CAD unavailable'
-    : uploading ? 'Loading CAD…' : loadingResult ? 'Loading result…' : !part ? 'No CAD part' : null);
+  const problem = renderError || partError;
+  const message = problem || (uploading ? 'Loading CAD…' : loadingResult ? 'Loading result…' : !part ? 'No CAD part' : null);
   return (
     <Tile flush span={8} className="cfd-stage">
       <Suspense fallback={message ? null : <StageMessage>Loading CAD…</StageMessage>}>
         <CfdViewport onError={setRenderError} />
       </Suspense>
-      {message && <StageMessage error={renderError || partError}>{message}</StageMessage>}
+      {message && <StageMessage error={problem}>{message}</StageMessage>}
       <div className="cfd-overlay cfd-overlay--status">
         <ResultOpen />
         {error && <div className="cfd-alert glass glass--strong" role="alert"><StatusNote as="div" state="crit">{error}</StatusNote></div>}
