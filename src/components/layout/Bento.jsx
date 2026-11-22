@@ -4,9 +4,9 @@ import { InfoTip } from '../ui/InfoTip.jsx';
 import { cx } from '../../lib/format.js';
 
 // The title and solve summary sit in their own columns so progress and actions can change independently.
-export function TitleRow({ title, hint, what, whatControl, status, actions }) {
+export function TitleRow({ title, hint, what, whatControl, status, actions, className }) {
   return (
-    <header className="title-row">
+    <header className={cx('title-row', className)}>
       <div className="title-row__title">
         <h1>{title}</h1>
         {hint && <InfoTip label={title}>{hint}</InfoTip>}
@@ -23,8 +23,8 @@ export function TitleRow({ title, hint, what, whatControl, status, actions }) {
   );
 }
 
-export function TitleStatus({ icon, text, children }) {
-  return <span className="title-row__status-content" title={text}>
+export function TitleStatus({ icon, text, children, tabIndex }) {
+  return <span className="title-row__status-content" title={text} tabIndex={tabIndex}>
     {icon}
     <span className="title-row__status-text">{children ?? text}</span>
   </span>;

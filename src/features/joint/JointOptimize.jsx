@@ -3,7 +3,7 @@
 // (components/calc/Ranking), as the Beam page's best section is.
 import { useMemo } from 'react';
 import { Ranking } from '../../components/calc/Ranking.jsx';
-import { NUT_FACTORS, SCATTER, partNames } from '../../lib/joint/design.js';
+import { NUT_FACTORS, SCATTER, partNames, requiredSafety } from '../../lib/joint/design.js';
 import { GRADES } from '../../lib/joint/grades.js';
 import { designChanges } from '../../lib/joint/optimize.js';
 import { threadNamed } from '../../lib/joint/threads.js';
@@ -32,18 +32,19 @@ function nameOf(c, design, U) {
 
 const factor = (n) => (Number.isFinite(n) ? num(n) : '–');
 
-export function JointOptimize({ design }) {
+export function JointOptimize({ design, result, stale }) {
   const U = useUnits(), bolt = design.kind === 'bolt';
-  const { now, passing, failing } = useMemo(() => designChanges(design), [design]);
+  const ranked = useMemo(() => result && designChanges(design), [design, result]);
+  const { now, passing, failing } = ranked ?? {};
   const named = (list) => list.map((c) => ({ ...c, name: nameOf(c, design, U) }));
-  return <Ranking title="Design changes" unit="one at a time" nameLabel="Change" none="No single change meets every check."
-    hint={`Each row is one change to this joint, the rest as it stands, solved again. ${bolt ? `Factor on loads: the least of the checks on the applied loads, which need ${+now.required.toFixed(2)}. Factor at preload: the least of yield while tightening, bolt tension and bearing, which the preload drives and need 1.` : 'Safety factor: the least of the checks.'} A change that moves no check is left out.`}
+  return <Ranking title="Design changes" unit="one at a time" nameLabel="Change" none="No single change meets every check." state={result ? undefined : 'empty'}
+    hint={`Each row is one change to this joint, the rest as it stands, solved again. ${bolt ? `Factor on loads: the least of the checks on the applied loads, which need ${+(now?.required ?? requiredSafety(design)).toFixed(2)}. Factor at preload: the least of yield while tightening, bolt tension and bearing, which the preload drives and need 1.` : 'Safety factor: the least of the checks.'} A change that moves no check is left out.`}
     columns={[
       { key: 'n', label: bolt ? 'Factor on loads' : 'Safety factor', text: (r) => factor(r.n), fails: 'load' },
       { key: 'governs', label: 'Governs', text: (r) => r.governs },
       ...(bolt ? [{ key: 'preload', label: 'Factor at preload', text: (r) => factor(r.preload), fails: 'preload' }] : []),
     ]}
-    bar={{ key: 'n', value: (r) => (Number.isFinite(r.n) ? r.n : 0) }} passing={named(passing)} failing={named(failing)}
-    current={{ name: 'As designed', ...now }} inUse={null} shown={{ passing: 24, failing: 24 }}
-    onUse={(r) => useJoint.getState().set(r.path, r.value)} />;
+    bar={{ key: 'n', value: (r) => (Number.isFinite(r.n) ? r.n : 0) }} passing={passing && named(passing)} failing={failing && named(failing)}
+    current={now && { name: 'As designed', ...now }} inUse={null} shown={{ passing: 24, failing: 24 }}
+    onUse={stale ? undefined : (r) => useJoint.getState().set(r.path, r.value)} />;
 }

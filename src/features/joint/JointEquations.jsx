@@ -4,6 +4,7 @@
 import { HandCalc } from '../../components/calc/HandCalc.jsx';
 import { frac, mi, mn, mo, numberText, par, pow, row, sub } from '../../components/ui/math.jsx';
 import { IN, LBF, PSI } from '../../lib/beam/units.js';
+import { partNames } from '../../lib/joint/design.js';
 import { num, useUnits } from './format.js';
 
 // The consistent units the numbers are in, by the page's system: [unit, the design's units in one of it]
@@ -33,58 +34,63 @@ const SYMBOLS = Object.fromEntries(Object.entries(SYM).map(([k, v]) => [k, v[0]]
 // result as the page writes it]
 function Calc({ title, hint, given, stored, lines }) {
   const U = useUnits(), base = BASE[U.system] || BASE.si;
-  const values = Object.fromEntries(Object.entries(stored).map(([k, v]) => [k, v / base[SYM[k][2]][1]]));
-  return <HandCalc title={title} hint={hint} units={`${base.force[0]}, ${base.length[0]}, ${base.stress[0]}`} symbols={SYMBOLS} values={values}
-    given={given.map((k) => [SYM[k][1], `${numberText(values[k])} ${base[SYM[k][2]][0]}`.trim()])}
+  const values = stored && Object.fromEntries(Object.entries(stored).map(([k, v]) => [k, v / base[SYM[k][2]][1]]));
+  return <HandCalc title={title} hint={hint} state={stored ? undefined : 'empty'} units={`${base.force[0]}, ${base.length[0]}, ${base.stress[0]}`} symbols={SYMBOLS} values={values}
+    given={given.map((k) => [SYM[k][1], values && `${numberText(values[k])} ${base[SYM[k][2]][0]}`.trim()])}
     lines={lines.filter(Boolean).map(([name, lhs, formula, value]) => ({ name, lhs, formula, value }))} />;
 }
 
 function BoltEquations({ design, result: r }) {
-  const U = useUnits(), tg = design.bolt.tighten, th = r.thread, gr = r.grade, k = r.stiffness, p = r.preload, q = r.torque, geo = r.geometry;
-  const Pe = r.load.axial, V = r.load.shear, check = (id) => r.checks.find((c) => c.id === id), n = (id) => num(check(id).n);
-  const stored = {
+  const U = useUnits(), b = design.bolt, tg = b.tighten;
+  const { thread: th, grade: gr, stiffness: k, preload: p, torque: q, geometry: geo } = r ?? {};
+  const Pe = r?.load.axial ?? b.load.axial, V = r?.load.shear ?? Math.abs(b.load.shear);
+  const strip = r ? r.strip : b.fastening === 'tapped';
+  const check = (id) => r?.checks.find((c) => c.id === id), n = (id) => r && num(check(id).n);
+  const stored = r && {
     d: th.d, p: th.P, At: th.At, Ad: th.Ad, Sp: gr.Sp, E: gr.E * 1000, ld: geo.ld, lt: geo.lt, K: q.K, f: p.share, s: tg.scatter / 100, mu: design.bolt.muSlip,
     kb: k.kb, km: k.km, C: k.C, T: q.total * 1000, Fi: p.nominal, Fmax: p.max, Fmin: p.min, Fb: r.force.bolt, Pe, V,
     // in a tapped hole: the weaker thread's tensile strength and its shear area for each unit of engagement
     ...(r.strip ? { Su: r.strip.Su, As: r.strip.area, Le: geo.engagement } : {}),
   };
-  const given = ['d', 'p', 'At', 'Ad', 'Sp', 'E', 'ld', 'lt', 'K', tg.by === 'proof' ? 'f' : tg.by === 'torque' ? 'T' : 'Fi', 's', 'km', ...(Pe > 0 ? ['Pe'] : []), ...(V > 0 ? ['V', 'mu'] : []), ...(r.strip ? ['Su', 'As', 'Le'] : [])];
+  const given = ['d', 'p', 'At', 'Ad', 'Sp', 'E', 'ld', 'lt', 'K', tg.by === 'proof' ? 'f' : tg.by === 'torque' ? 'T' : 'Fi', 's', 'km', ...(Pe > 0 ? ['Pe'] : []), ...(V > 0 ? ['V', 'mu'] : []), ...(strip ? ['Su', 'As', 'Le'] : [])];
   const lines = [
-    tg.by === 'proof' && ['Preload', SYMBOLS.Fi, ({ s, x }) => x(s('f'), s('Sp'), s('At')), U.force(p.nominal)],
-    tg.by === 'torque' && ['Preload', SYMBOLS.Fi, ({ s, x }) => frac(s('T'), x(s('K'), s('d'))), U.force(p.nominal)],
-    tg.by !== 'torque' && ['Tightening torque', SYMBOLS.T, ({ s, x }) => x(s('K'), s('d'), s('Fi')), U.torque(q.total)],
-    ['Torque that stretches the bolt', sub('T', 'p'), ({ s, x }) => frac(x(s('Fi'), s('p')), x(mn(2), pi)), `${U.torque(q.pitch, q.total)}, ${num(100 * q.pitch / q.total)} %`],
-    ['Highest preload', SYMBOLS.Fmax, ({ s, x }) => x(par(mn(1), plus, s('s')), s('Fi')), U.force(p.max)],
-    ['Lowest preload', SYMBOLS.Fmin, ({ s, x }) => x(par(mn(1), minus, s('s')), s('Fi')), U.force(p.min)],
-    ['Bolt stiffness', SYMBOLS.kb, ({ s, x }) => frac(x(s('Ad'), s('At'), s('E')), row(x(s('Ad'), s('lt')), plus, x(s('At'), s('ld')))), U.stiffness(k.kb)],
-    ['Bolt\'s share of an axial load', SYMBOLS.C, ({ s }) => frac(s('kb'), row(s('kb'), plus, s('km'))), num(k.C)],
-    ['Largest bolt force', SYMBOLS.Fb, ({ s, x }) => row(s('Fmax'), plus, x(s('C'), s('Pe'))), U.force(r.force.bolt)],
+    tg.by === 'proof' && ['Preload', SYMBOLS.Fi, ({ s, x }) => x(s('f'), s('Sp'), s('At')), p && U.force(p.nominal)],
+    tg.by === 'torque' && ['Preload', SYMBOLS.Fi, ({ s, x }) => frac(s('T'), x(s('K'), s('d'))), p && U.force(p.nominal)],
+    tg.by !== 'torque' && ['Tightening torque', SYMBOLS.T, ({ s, x }) => x(s('K'), s('d'), s('Fi')), q && U.torque(q.total)],
+    ['Torque that stretches the bolt', sub('T', 'p'), ({ s, x }) => frac(x(s('Fi'), s('p')), x(mn(2), pi)), q && `${U.torque(q.pitch, q.total)}, ${num(100 * q.pitch / q.total)} %`],
+    ['Highest preload', SYMBOLS.Fmax, ({ s, x }) => x(par(mn(1), plus, s('s')), s('Fi')), p && U.force(p.max)],
+    ['Lowest preload', SYMBOLS.Fmin, ({ s, x }) => x(par(mn(1), minus, s('s')), s('Fi')), p && U.force(p.min)],
+    ['Bolt stiffness', SYMBOLS.kb, ({ s, x }) => frac(x(s('Ad'), s('At'), s('E')), row(x(s('Ad'), s('lt')), plus, x(s('At'), s('ld')))), k && U.stiffness(k.kb)],
+    ['Bolt\'s share of an axial load', SYMBOLS.C, ({ s }) => frac(s('kb'), row(s('kb'), plus, s('km'))), k && num(k.C)],
+    ['Largest bolt force', SYMBOLS.Fb, ({ s, x }) => row(s('Fmax'), plus, x(s('C'), s('Pe'))), r && U.force(r.force.bolt)],
     ['Factor of safety, bolt tension', sub('n', 'p'), ({ s, x }) => frac(x(s('Sp'), s('At')), s('Fb')), n('tension')],
-    check('overload') && ['Load factor', sub('n', 'L'), ({ s, x }) => frac(row(x(s('Sp'), s('At')), minus, s('Fmax')), x(s('C'), s('Pe'))), n('overload')],
-    check('separation') && ['Factor of safety, separation', sub('n', '0'), ({ s, x }) => frac(s('Fmin'), x(par(mn(1), minus, s('C')), s('Pe'))), n('separation')],
-    check('slip') && ['Factor of safety, slip', sub('n', 's'), ({ s, x }) => frac(x(s('mu'), par(s('Fmin'), minus, x(par(mn(1), minus, s('C')), s('Pe')))), s('V')), n('slip')],
-    r.strip && [`Stripping load, the ${r.strip.mode === 'internal' ? 'hole\'s' : 'screw\'s'} threads`, SYMBOLS.Fs, ({ s, x }) => x(mn('0.6'), s('Su'), s('As'), s('Le')), U.force(check('strip').capacity)],
+    (r ? check('overload') : Pe > 0) && ['Load factor', sub('n', 'L'), ({ s, x }) => frac(row(x(s('Sp'), s('At')), minus, s('Fmax')), x(s('C'), s('Pe'))), n('overload')],
+    (r ? check('separation') : Pe > 0) && ['Factor of safety, separation', sub('n', '0'), ({ s, x }) => frac(s('Fmin'), x(par(mn(1), minus, s('C')), s('Pe'))), n('separation')],
+    (r ? check('slip') : V > 0) && ['Factor of safety, slip', sub('n', 's'), ({ s, x }) => frac(x(s('mu'), par(s('Fmin'), minus, x(par(mn(1), minus, s('C')), s('Pe')))), s('V')), n('slip')],
+    strip && [r ? `Stripping load, the ${r.strip.mode === 'internal' ? 'hole\'s' : 'screw\'s'} threads` : 'Stripping load',
+      SYMBOLS.Fs, ({ s, x }) => x(mn('0.6'), s('Su'), s('As'), s('Le')), r && U.force(check('strip').capacity)],
   ];
   return <Calc title="Bolted joint" given={given} stored={stored} lines={lines}
     hint="Shigley's Mechanical Engineering Design, chapter 8. p is the thread's pitch, At its tensile stress area and Ad the shank's area; ld and lt are the unthreaded and threaded lengths in the grip; s is the preload's scatter; km is the members' stiffness, from the frusta of the 30° pressure cone in series; P and V are one bolt's axial and transverse loads; as is the weaker thread's shear area for each unit of engagement Le." />;
 }
 
 function PinEquations({ design, result: r }) {
-  const U = useUnits(), p = design.pin, double = p.shear === 'double', check = (id) => r.checks.find((c) => c.id === id), q = p.inner, part = r.parts.inner, name = part.name;
-  const phi = 55 * p.d / r.pin.hole * Math.PI / 180, solid = !r.pin.spring, bending = check('pinBending');
-  const stored = {
-    F: r.load, d: p.d, dh: r.pin.hole, t: q.t, w: q.w, a: q.e - r.pin.hole / 2, te: p.outer.t, g: p.gap, cos: Math.cos(phi), Av: part.shearArea,
+  const U = useUnits(), p = design.pin, double = p.shear === 'double', check = (id) => r?.checks.find((c) => c.id === id), q = p.inner;
+  const part = r?.parts.inner, name = partNames(p).inner, solid = p.kind !== 'spring', bending = solid && double;
+  const demand = (id) => r && U.stress(check(id).demand);
+  const stored = r && {
+    F: r.load, d: p.d, dh: r.pin.hole, t: q.t, w: q.w, a: q.e - r.pin.hole / 2, te: p.outer.t, g: p.gap, cos: Math.cos(55 * p.d / r.pin.hole * Math.PI / 180), Av: part.shearArea,
     ...(bending ? { M: r.moment } : {}),
   };
   const given = ['F', 'd', 'dh', 't', 'w', 'a', ...(double ? ['te', 'g'] : []), 'cos'];
   const lines = [
-    solid && [`Pin shear, ${double ? 'two planes' : 'one plane'}`, SYMBOLS.tau, ({ s, x }) => frac(x(mn(double ? 2 : 4), s('F')), x(pi, pow(s('d'), 2))), U.stress(check('pinShear').demand)],
-    bending && ['Pin moment', SYMBOLS.M, ({ s, x }) => x(frac(s('F'), mn(2)), par(frac(s('te'), mn(2)), plus, s('g'), plus, frac(s('t'), mn(4)))), U.moment(r.moment)],
-    bending && ['Pin bending stress', SYMBOLS.sigma, ({ s, x }) => frac(x(mn(32), s('M')), x(pi, pow(s('d'), 3))), U.stress(bending.demand)],
-    [`${name}: bearing stress`, sub('σ', 'b'), ({ s, x }) => frac(s('F'), x(s('d'), s('t'))), U.stress(check('bearingInner').demand)],
-    [`${name}: tension at the hole`, sub('σ', 't'), ({ s, x }) => frac(s('F'), x(par(s('w'), minus, s('dh')), s('t'))), U.stress(check('tensionInner').demand)],
-    [`${name}: tear-out area`, SYMBOLS.Av, ({ s, x }) => x(mn(2), s('t'), par(s('a'), plus, x(frac(s('d'), mn(2)), par(mn(1), minus, s('cos'))))), U.smallArea(part.shearArea)],
-    [`${name}: tear-out stress`, SYMBOLS.tau, ({ s }) => frac(s('F'), s('Av')), U.stress(check('tearoutInner').demand)],
+    solid && [`Pin shear, ${double ? 'two planes' : 'one plane'}`, SYMBOLS.tau, ({ s, x }) => frac(x(mn(double ? 2 : 4), s('F')), x(pi, pow(s('d'), 2))), demand('pinShear')],
+    bending && ['Pin moment', SYMBOLS.M, ({ s, x }) => x(frac(s('F'), mn(2)), par(frac(s('te'), mn(2)), plus, s('g'), plus, frac(s('t'), mn(4)))), r && U.moment(r.moment)],
+    bending && ['Pin bending stress', SYMBOLS.sigma, ({ s, x }) => frac(x(mn(32), s('M')), x(pi, pow(s('d'), 3))), demand('pinBending')],
+    [`${name}: bearing stress`, sub('σ', 'b'), ({ s, x }) => frac(s('F'), x(s('d'), s('t'))), demand('bearingInner')],
+    [`${name}: tension at the hole`, sub('σ', 't'), ({ s, x }) => frac(s('F'), x(par(s('w'), minus, s('dh')), s('t'))), demand('tensionInner')],
+    [`${name}: tear-out area`, SYMBOLS.Av, ({ s, x }) => x(mn(2), s('t'), par(s('a'), plus, x(frac(s('d'), mn(2)), par(mn(1), minus, s('cos'))))), part && U.smallArea(part.shearArea)],
+    [`${name}: tear-out stress`, SYMBOLS.tau, ({ s }) => frac(s('F'), s('Av')), demand('tearoutInner')],
   ];
   return <Calc title={`Pinned joint, ${double ? 'double' : 'single'} shear`} given={given} stored={stored} lines={lines}
     hint={`t, w and a are the ${name.toLowerCase()}'s thickness, its width and the distance from the hole's edge to its end; dh is the hole${double ? '; te is each ear\'s thickness and g the gap' : ''}; φ = 55°·d / dh sets where the tear-out planes leave the hole (ASME BTH-1). The other part is checked the same way under the load it carries.`} />;

@@ -10,27 +10,32 @@
 //                 drawn twice (ui/math draw), with symbols and with values. A line with rhs in place of formula
 //                 is a relation with no numbers to put in; one without value has no result. A falsy line is left out.
 //   symbols       each symbol's MathML by its key; values: each symbol's number, in the consistent units
+//   state         an empty calculation keeps the symbolic formulas and reserves their readouts with dashes
 import { Bento, Tile } from '../layout/Bento.jsx';
+import { Ph } from '../ui/display.jsx';
 import { draw } from '../ui/math.jsx';
 
 const Equals = ({ n }) => <math className={`calc__eq calc__eq--${n}`} display="inline"><mo>=</mo></math>;
 
-export function HandCalc({ title, hint, units, given = [], lines, symbols, values }) {
+export function HandCalc({ title, hint, units, given = [], lines, symbols, values, state }) {
+  const empty = state === 'empty';
   return (
     <Bento>
-      <Tile className="calc" title={title} unit={units ? `in ${units}` : undefined} hint={hint}>
+      <Tile className="calc" title={title} unit={units ? `in ${units}` : undefined} hint={hint} state={state}>
         {given.length > 0 && <dl className="calc__given">
-          {given.map(([symbol, text], i) => <div key={i}><dt>{symbol}</dt><dd>{text}</dd></div>)}
+          {given.map(([symbol, text], i) => <div key={i}><dt>{symbol}</dt><dd>{text ?? <Ph />}</dd></div>)}
         </dl>}
-        <div className="calc__lines" role="list">
+        <div className="calc__lines" role="list" aria-label="Equations" tabIndex={0}>
           {lines.filter(Boolean).map((l, i) => (
             <div className="calc__line" role="listitem" key={`${i} ${l.name}`}>
               <span className="calc__name">{l.name}</span>
               <math className="calc__lhs" display="inline" displaystyle="true">{l.lhs}</math>
               <Equals n={1} />
               <math className="calc__math" display="inline" displaystyle="true">{l.formula ? draw(l.formula, symbols) : l.rhs}</math>
-              {l.formula && <><Equals n={2} /><math className="calc__numbers" display="inline" displaystyle="true">{draw(l.formula, symbols, values)}</math></>}
-              {l.value && <><Equals n={3} /><span className="calc__value">{l.value}</span></>}
+              {l.formula && <><Equals n={2} />{empty
+                ? <span className="calc__numbers"><Ph /></span>
+                : <math className="calc__numbers" display="inline" displaystyle="true">{draw(l.formula, symbols, values)}</math>}</>}
+              {(l.value || (empty && l.formula)) && <><Equals n={3} /><span className="calc__value">{l.value ?? <Ph />}</span></>}
             </div>
           ))}
         </div>

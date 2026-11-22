@@ -8,7 +8,7 @@
 import { HandCalc } from '../../components/calc/HandCalc.jsx';
 import { frac, mi, mn, mo, numberText, par, pow, row, sqrt, sub } from '../../components/ui/math.jsx';
 import { standardCase } from '../../lib/beam/cases.js';
-import { SUPPORTS } from '../../lib/beam/design.js';
+import { SUPPORTS, materialOf } from '../../lib/beam/design.js';
 import { IN, LBF, PSI } from '../../lib/beam/units.js';
 import { num, useUnits } from './format.js';
 
@@ -93,27 +93,29 @@ const GIVEN = {
 };
 
 export function BeamEquations({ design, result }) {
-  const U = useUnits(), c = standardCase(design, result.summary.EI), sec = result.section, m = result.max, s = result.summary, mat = result.material;
+  const U = useUnits(), { section: sec, max: m, summary: s, material: mat } = result ?? {};
+  const c = result && standardCase(design, s.EI);
   const base = BASE[U.system] || BASE.si, to = (kind, v) => v / base[kind][1];
   const support = SUPPORTS.find((x) => x.value === design.support)?.label || 'Beam';
   const title = c ? `${support}, ${c.id.endsWith('udl') ? 'uniformly distributed load' : 'concentrated load'}` : 'General loading';
   // every symbol's number, in the consistent units (the solver's own are N, mm and MPa; E is kept in GPa)
-  const stored = { ...(c ? { P: c.P, w: c.w, L: c.L, a: c.a, b: c.b } : {}), E: mat.E * 1000, I: sec.I, c: Math.max(sec.cTop, sec.cBot), Qt: sec.qb, Sy: mat.Sy };
-  const given = Object.keys(GIVEN).filter((k) => stored[k] !== undefined && (k !== 'Sy' || mat.Sy > 0));
-  const values = {
+  const stored = result && { ...(c ? { P: c.P, w: c.w, L: c.L, a: c.a, b: c.b } : {}), E: mat.E * 1000, I: sec.I, c: Math.max(sec.cTop, sec.cBot), Qt: sec.qb, Sy: mat.Sy };
+  const strength = (mat ?? materialOf(design))?.Sy > 0;
+  const given = Object.keys(GIVEN).filter((k) => (result ? stored[k] !== undefined : ['E', 'I', 'c', 'Qt', 'Sy'].includes(k)) && (k !== 'Sy' || strength));
+  const values = result && {
     ...Object.fromEntries(given.map((k) => [k, to(GIVEN[k][1], stored[k])])),
     M: to('moment', Math.abs(m.M.value)), V: to('force', Math.abs(m.V.value)), sigma: to('stress', m.sigma.value), tau: to('stress', m.tau.value),
   };
-  const shear = s.governs === 'shear';
+  const shear = s?.governs === 'shear';
   const lines = [
     ...(c ? CASES[c.id](c).map(([lhs, formula, key, write, name]) => ({ name: name || NAMES[key], lhs, formula, value: U[write](c.values[key]) }))
       : GENERAL.map(([name, lhs, rhs]) => ({ name, lhs, rhs }))),
-    { name: 'Maximum bending stress', lhs: SYMBOLS.sigma, formula: ({ s: v, x }) => frac(x(v('M'), v('c')), v('I')), value: U.stress(m.sigma.value) },
-    { name: 'Maximum shear stress', lhs: SYMBOLS.tau, formula: ({ s: v, x }) => frac(x(v('V'), v('Qt')), v('I')), value: U.stress(m.tau.value) },
-    Number.isFinite(s.safety) && { name: `Factor of safety, ${shear ? 'shear' : 'bending'}`, lhs: mi('n'), value: num(s.safety),
+    { name: 'Maximum bending stress', lhs: SYMBOLS.sigma, formula: ({ s: v, x }) => frac(x(v('M'), v('c')), v('I')), value: m && U.stress(m.sigma.value) },
+    { name: 'Maximum shear stress', lhs: SYMBOLS.tau, formula: ({ s: v, x }) => frac(x(v('V'), v('Qt')), v('I')), value: m && U.stress(m.tau.value) },
+    (result ? Number.isFinite(s.safety) : strength) && { name: result ? `Factor of safety, ${shear ? 'shear' : 'bending'}` : 'Factor of safety', lhs: mi('n'), value: s && num(s.safety),
       formula: shear ? ({ s: v, x }) => frac(v('Sy'), x(sqrt(mn(3)), v('tau'))) : ({ s: v }) => frac(v('Sy'), v('sigma')) },
   ];
-  return <HandCalc title={title} units={`${base.force[0]}, ${base.length[0]}, ${base.stress[0]}`} symbols={SYMBOLS} values={values} lines={lines}
-    given={given.map((k) => [GIVEN[k][0], `${numberText(values[k])} ${base[GIVEN[k][1]][0]}`])}
+  return <HandCalc title={title} state={result ? undefined : 'empty'} units={`${base.force[0]}, ${base.length[0]}, ${base.stress[0]}`} symbols={SYMBOLS} values={values} lines={lines}
+    given={given.map((k) => [GIVEN[k][0], values && `${numberText(values[k])} ${base[GIVEN[k][1]][0]}`])}
     hint={c ? 'The closed-form solution for this load case: Roark, Table 8.1; AISC Manual, Table 3-23. a is the load\'s distance from the left end, b the rest of the span.' : 'With several loads there is no single formula: the solver integrates the first three relations along the beam, exactly, from the reactions the stiffness method gives. The stresses follow from the largest moment and shear force.'} />;
 }

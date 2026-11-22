@@ -1,5 +1,5 @@
 // The beam as a free-body diagram: the beam, its supports, each load with its size above it (a couple's below) and
-// each reaction below.
+// each reaction below. The beam and its supports can be drawn before there is a result.
 // Drawn on the plots' own x scale (left and right: the plots' margins), so a load sits over its mark in the shear and
 // moment diagrams under it. Moving the pointer along it moves the crosshair the plots share.
 import { useRef } from 'react';
@@ -39,13 +39,15 @@ export function BeamDiagram({ design, result, left, right, hoverX, onHoverX }) {
   const ref = useRef(null), W = useElementWidth(ref), C = usePalette(), U = useUnits();
   const L = design.L, pw = Math.max(1, W - left - right), X = (x) => left + x / L * pw;
   const y0 = TOP, y1 = TOP + BAR, load = C['t-peak'], hold = C['ink-2'], react = C['t-fluid'];
-  const dist = design.loads.filter((l) => l.kind === 'dist'), wMax = Math.max(1e-12, ...dist.flatMap((l) => [Math.abs(l.w0), Math.abs(l.w1)]));
+  const loads = result ? design.loads : [];
+  const dist = loads.filter((l) => l.kind === 'dist' && (l.w0 || l.w1)), wMax = Math.max(1e-12, ...dist.flatMap((l) => [Math.abs(l.w0), Math.abs(l.w1)]));
   const move = (e) => { const r = ref.current.getBoundingClientRect(); onHoverX(Math.max(0, Math.min(L, (e.clientX - r.left - left) / pw * L))); };
   // a label kept inside the drawing
   const anchor = (px) => (px < 60 ? 'start' : px > W - 60 ? 'end' : 'middle');
   return (
-    <div className="beam-diagram" ref={ref}>
-      {W > 0 && <svg role="img" aria-label="The beam, its supports, loads and reactions" viewBox={`0 0 ${W} ${H}`} style={{ height: H }} onPointerMove={move} onPointerLeave={() => onHoverX(null)}>
+    <div className="beam-diagram" ref={ref} style={{ minHeight: H }}>
+      {W > 0 && Number.isFinite(L) && L > 0 && <svg role="img" aria-label={result ? 'The beam, its supports, loads and reactions' : 'The beam and its supports'} viewBox={`0 0 ${W} ${H}`} style={{ height: H }}
+        onPointerMove={onHoverX ? move : undefined} onPointerLeave={onHoverX ? () => onHoverX(null) : undefined}>
         {/* distributed loads: their shape over the beam, an arrow at each end and between */}
         {dist.map((l) => {
           const h0 = 6 + 22 * Math.abs(l.w0) / wMax, h1 = 6 + 22 * Math.abs(l.w1) / wMax, xa = X(l.x0), xb = X(l.x1), n = Math.max(1, Math.round((xb - xa) / 44));
@@ -61,7 +63,7 @@ export function BeamDiagram({ design, result, left, right, hoverX, onHoverX }) {
         {/* the beam */}
         <rect x={X(0)} y={y0} width={pw} height={BAR} rx="2" fill={C.ink} fillOpacity="0.85" />
         {/* supports: a pin is a triangle on the ground, a fixed end a wall */}
-        {supportsOf(design).map((s, i) => {
+        {supportsOf(design).filter((s) => s.x >= 0 && s.x <= L).map((s, i) => {
           const x = X(s.x);
           if (s.kind === 'fixed') {
             const out = s.x > L / 2 ? 1 : -1;
@@ -76,13 +78,13 @@ export function BeamDiagram({ design, result, left, right, hoverX, onHoverX }) {
           </g>;
         })}
         {/* point loads and couples */}
-        {design.loads.filter((l) => l.kind === 'point' && l.P).map((l) => (
+        {loads.filter((l) => l.kind === 'point' && l.P).map((l) => (
           <g key={l.id}>
             <Arrow x={X(l.x)} y0={l.P > 0 ? y0 - ARROW : y0 - 1} y1={l.P > 0 ? y0 - 1 : y0 - ARROW} color={load} />
             <text className="beam-diagram__label" x={X(l.x)} y={y0 - ARROW - 6} textAnchor={anchor(X(l.x))} fill={load}>{U.force(Math.abs(l.P))}</text>
           </g>
         ))}
-        {design.loads.filter((l) => l.kind === 'moment' && l.M).map((l) => (
+        {loads.filter((l) => l.kind === 'moment' && l.M).map((l) => (
           <g key={l.id}>
             <Couple x={X(l.x)} y={y0 + BAR / 2} cw={l.M > 0} color={load} />
             <text className="beam-diagram__label" x={X(l.x)} y={y1 + 28} textAnchor={anchor(X(l.x))} fill={load}>{U.moment(Math.abs(l.M) * 1000)}</text>

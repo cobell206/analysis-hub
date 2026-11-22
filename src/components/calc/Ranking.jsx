@@ -16,15 +16,17 @@
 //   onUse     (row) => puts it in the design
 //   shown     how many of each to show: { passing, failing }
 //   busy      the ranking is being worked out again (as a Tile's)
+//   state     an empty ranking keeps its controls and table headings; without onUse, a candidate cannot be applied
 //   children  what goes between the tile's head and the table (a search's settings, its progress); no passing
 //             (null): no table yet, children alone
 import { Bento, Tile } from '../layout/Bento.jsx';
 import { Button } from '../ui/Button.jsx';
-import { Status } from '../ui/display.jsx';
+import { Ph, Status } from '../ui/display.jsx';
 import { Segmented } from '../ui/Segmented.jsx';
 import { Table } from '../ui/Table.jsx';
 
-export function Ranking({ title, unit, hint, pickers = [], nameLabel, columns, bar, passing, failing = [], current, inUse, firstTag, none, onUse, shown = { passing: 6, failing: 3 }, busy, children }) {
+export function Ranking({ title, unit, hint, pickers = [], nameLabel, columns, bar, passing, failing = [], current, inUse, firstTag, none, onUse, shown = { passing: 6, failing: 3 }, busy, state, children }) {
+  const empty = state === 'empty';
   const pass = (passing || []).slice(0, shown.passing), fail = failing.slice(0, shown.failing);
   // the design's own row, whenever the one in use isn't among those shown (not the catalog's, past the few shown, or
   // of a series not picked)
@@ -42,22 +44,23 @@ export function Ranking({ title, unit, hint, pickers = [], nameLabel, columns, b
       {columns.map((c) => (
         <td key={c.key} className="num">{withBar(r, c.key, <span>{c.fails && r.fails.includes(c.fails) && <Status state="crit" size="sm" label="Not adequate" />}{c.text(r)}</span>)}</td>
       ))}
-      <td className="ranking__use">{use && <Button size="sm" onClick={() => onUse(r)}>Use</Button>}</td>
+      <td className="ranking__use">{use && <Button size="sm" disabled={!onUse} onClick={() => onUse?.(r)}>Use</Button>}</td>
     </tr>
   );
   const rows = (list, first) => list.map((r, i) => line(r, { key: r.name, tag: r.name === inUse ? 'in use' : first && i === 0 ? firstTag : null, use: r.name !== inUse }));
   const span = columns.length + 2;
   return (
     <Bento>
-      <Tile className="ranking" title={title} unit={unit} hint={hint} busy={busy}
+      <Tile className="ranking" title={title} unit={unit} hint={hint} busy={busy} state={state}
         actions={pickers.length > 0 && <div className="ranking__pickers">{pickers.map((p) => <Segmented key={p.label} label={p.label} value={p.value} onChange={p.onChange} options={p.options} />)}</div>}>
         {children}
-        {passing && <Table className="ranking__table">
+        {(passing || empty) && <Table className="ranking__table">
           <thead><tr><th>{nameLabel}</th>{columns.map((c) => <th key={c.key} className="num">{c.label}</th>)}<th /></tr></thead>
           <tbody>
             {own.map((r) => line(r, { key: 'current', use: false, tag: inUse ? 'in use' : null }))}
             {rows(pass, true)}
-            {!pass.length && <tr><td colSpan={span} className="ranking__none">{none}</td></tr>}
+            {empty ? <tr><th scope="row"><Ph /></th>{columns.map((c) => <td key={c.key} className="num"><Ph /></td>)}<td /></tr>
+              : !pass.length && <tr><td colSpan={span} className="ranking__none">{none}</td></tr>}
           </tbody>
           {fail.length > 0 && <tbody className="ranking__failing">
             <tr><th colSpan={span} scope="rowgroup">Not adequate</th></tr>

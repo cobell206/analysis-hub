@@ -1,35 +1,22 @@
-// What a calculator page shows under its header. While the design on hand solves, its content. While it doesn't
-// (a bolt too short for its members, a beam with no supports), why not, over the content of the last design that
-// did, dimmed and out of reach: a page that goes blank in the middle of an edit says nothing about what to change.
-// With no design solved yet (one saved in a state that can't be), the reason alone, and a way back to the default.
-//   what      the thing solved, as the message names it: "beam", "joint"
-//   design, result, error   the design on hand, and its result or why there is none
-//   onReset   puts the default design back
-//   children  ({ design, result }) => the content
+// Keep a calculator's last solved design and result together so an invalid edit leaves its readouts in place.
+// The title describes the current design. On first failure, the body uses that design to build its empty frame.
 import { useState } from 'react';
-import { Button } from '../ui/Button.jsx';
+import { TitleStatus } from './Bento.jsx';
+import { IconButton } from '../ui/Button.jsx';
 import { Status } from '../ui/display.jsx';
-import { useSettingsDrawer } from '../../state/settingsDrawer.js';
+import { cx } from '../../lib/format.js';
 
-export function Solved({ what, design, result, error, onReset, children }) {
-  // the last design that solved, kept as it was (state adjusted while rendering: no effect, no extra paint)
+export function Solved({ design, result, error, onReset, title, children }) {
   const [last, setLast] = useState(null);
-  if (result && last?.result !== result) setLast({ design, result });
-  const shown = result ? { design, result } : last, open = useSettingsDrawer((s) => s.open);
+  if (result && (last?.design !== design || last?.result !== result)) setLast({ design, result });
+  const shown = result ? { design, result } : last;
+  const state = result ? undefined : shown ? 'stale' : 'empty';
   return <>
-    {error && (
-      <div className="solve-error" role="alert">
-        <Status state="crit" label="Can't solve" />
-        <div className="solve-error__text">
-          <strong>{`This ${what} can't be solved`}</strong>
-          <span>{error}</span>
-        </div>
-        <div className="solve-error__actions">
-          {!open && <Button icon="settings" onClick={() => useSettingsDrawer.getState().setOpen(true)}>Settings</Button>}
-          {!shown && onReset && <Button icon="reset" onClick={onReset}>Start over</Button>}
-        </div>
-      </div>
-    )}
-    {shown && <div className={result ? 'solved' : 'solved is-stale'} inert={!result || undefined}>{children(shown)}</div>}
+    {title({
+      className: 'title-row--solved',
+      status: error && <TitleStatus icon={<Status state="crit" label="Can't solve" />} tabIndex={0}>{error}</TitleStatus>,
+      reset: <span className="title-row__reset">{error && onReset && <IconButton size="sm" icon="reset" label="Reset" onClick={onReset} />}</span>,
+    })}
+    <div className={cx('solved', state && `is-${state}`)}>{children({ design, ...shown, state })}</div>
   </>;
 }
