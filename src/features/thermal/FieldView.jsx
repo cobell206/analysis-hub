@@ -48,20 +48,24 @@ const PAD = { x: 24, y: 64 };
 // What the open-sink check's flow depends on (server/cfd/duct.js): the base's footprint, the fins and the coolant. The
 // check solves the flow only, so the heat (power, sources, material, the load over time) doesn't change its lines.
 const flowKey = (d) => JSON.stringify([d.base.L, d.base.W, d.fin, d.coolant]);
-// The open-sink CFD check's 3D streamlines, when the check ran on this design's flow
-function useCfdFlow() {
-  const design = useThermal((s) => s.design), { job, forDesign } = useCfd();
+// The open-sink CFD check's 3D streamlines, when the check ran on the flow of the design whose field is drawn (the
+// last solved design's while a new one is on its way: its lines go over its own mesh, not the next design's)
+function useCfdFlow(design) {
+  const { job, forDesign } = useCfd();
   const v = job?.status === 'done' && job.result?.kind === 'duct' ? job.result.visual : null;
   const same = useMemo(() => !!forDesign && flowKey(JSON.parse(forDesign)) === flowKey(design), [forDesign, design]);
   return v?.lines3d?.length && same ? v : null;
 }
 const CFD_VIEWS = [{ value: 'lines', label: 'Streamlines', title: 'The CFD\'s streamlines in 3D, over the solver\'s temperatures' }, { value: 'planes', label: 'Planes', title: 'The air\'s speed on a plane from the side and one from above' }];
 
-export function FieldView({ result, design, state }) {
+// fieldDesign: the design the result is for; transient: the current load runs over time, so playback picks the moment
+export function FieldView({ result, design, fieldDesign = design, transient, state }) {
   const C = usePalette();
   const { placing, slice, cfdView } = useThermal((s) => s.field);
   const setField = (p) => useThermal.getState().setField(p);
-  const pick = useThermal((s) => s.pick), t = useThermal((s) => s.pb.t), cfdBusy = useCfdBusy(), flow = useCfdFlow();
+  const pick = useThermal((s) => s.pick), played = useThermal((s) => s.pb.t), cfdBusy = useCfdBusy(), flow = useCfdFlow(fieldDesign);
+  // with a steady load there is no playback dock, so a run kept from before shows where it settled
+  const t = transient ? played : null;
   // cfd: the CFD view; lines: an open sink's streamlines in the 3D drawing; otherwise the CFD's pictures in place of the
   // drawing (kept mounted, hidden, so its handlers stay)
   const chosen = useThermal((s) => s.show), cfd = chosen === 'cfd', lines = cfd && !!flow && cfdView !== 'planes';

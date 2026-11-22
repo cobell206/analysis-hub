@@ -26,10 +26,10 @@ const dpDelta = (x, at) => { const v = dpOut(x, at), u = dpUnit(at); return `${f
 const gDelta = (kg) => `${fmt(kg * 1000, Math.abs(kg) < 0.01 ? 1 : 0, true).replace(/^0(\.0+)?$/, '0')} g`;
 const gkDelta = (v) => fmt(v, Math.abs(v) < 1 ? 2 : 1, true).replace(/^[+−]?0(\.0+)?$/, '0');
 
-export function Sensitivity({ solve, design }) {
+export function Sensitivity({ solve, design, failed }) {
   const rows = solve.sensitivity, pick = useThermal((s) => s.sensPick), r = solve.result;
-  // busy: the design's steady solve, or this table's, still to come
-  const steady = solve.status !== 'error' && !solve.steady, stale = steady || solve.sensitivityId !== solve.id;
+  // busy: the design's steady solve, or this table's, still to come (neither is, for a design that cannot be solved)
+  const stale = !failed && (!solve.steady || solve.sensitivityId !== solve.id);
   const list = Array.isArray(rows) ? rows : null;
   const max = list ? Math.max(0, ...list.map((x) => (x.verdict === 'better' ? x.gain : 0))) : 0;
   // the row the curve is for: the one picked, else the top one

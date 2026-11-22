@@ -14,7 +14,9 @@ import { useThermal } from '../../state/thermal.js';
 // fin's tips, the base's mean and hottest across the width.
 export function AxialProfile({ result, design, transient, state }) {
   const C = usePalette();
-  const t = useThermal((s) => s.pb.t), pick = useThermal((s) => s.pick);
+  const played = useThermal((s) => s.pb.t), pick = useThermal((s) => s.pick);
+  // with a steady load there is no playback dock, so a run kept from before shows where it settled
+  const t = transient ? played : null;
   const m = result?.mesh, field = useMemo(() => result && fieldAt(result, t), [result, t]);
   const pins = isPin(m?.type ?? design.fin.type), part = pins ? 'Pin column' : 'Fin';
   const fin = m && followed(m, field, pick);

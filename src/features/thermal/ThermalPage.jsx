@@ -44,7 +44,7 @@ function Results({ solve, design, transient, state, runState }) {
   return (
     <Section id="th-field" title="Results" hint={FIELD_HINT}>
       <Bento className="results">
-        <FieldView result={field} design={design} state={fieldState} />
+        <FieldView result={field} design={design} fieldDesign={fieldRun?.design ?? resultDesign} transient={transient} state={fieldState} />
         <KeyNumbers result={result} design={resultDesign} state={state} />
         <AxialProfile result={field} design={design} transient={transient} state={fieldState} />
         {transient && <TimeTile run={run} design={design} state={runState} />}
@@ -76,11 +76,11 @@ export function ThermalPage() {
         <ThermalTitle solve={solve} design={design} failed={!ok} />
         <Results solve={solve} design={design} transient={transient} state={state} runState={runState} />
         {r && <>
-          <Sensitivity solve={solve} design={design} />
+          <Sensitivity solve={solve} design={design} failed={!ok} />
           <SectionRow>
             <Section id="th-fin-types" title="Fin types" className="section-row__wide">
               <Bento>
-                <FinTypes compare={solve.compare} busy={(ok && !solve.steady) || solve.compareId !== solve.id} design={design} result={r} />
+                <FinTypes compare={solve.compare} busy={ok && (!solve.steady || solve.compareId !== solve.id)} design={design} result={r} />
               </Bento>
             </Section>
             <Section id="th-optimization" title="Optimization" className="section-row__narrow">
