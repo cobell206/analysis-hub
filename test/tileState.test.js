@@ -31,7 +31,7 @@ const { KeyNumbers } = await import('../src/features/cfd/result/KeyNumbers.jsx')
 const { ResultOpen } = await import('../src/features/cfd/result/RunStatus.jsx');
 
 test('tile marks its state and keeps its contents', () => {
-  for (const state of [undefined, 'loading', 'empty', 'stale']) {
+  for (const state of [undefined, 'loading', 'empty', 'stale', 'held']) {
     const html = renderToStaticMarkup(createElement(Tile, { state, title: 'Results' }, 'Readout'));
     assert.ok(html.startsWith(`<div class="tile span-12${state ? ` is-${state}` : ''}"`));
     assert.equal(html.includes('aria-busy="true"'), state === 'loading' || state === 'stale');
@@ -45,7 +45,7 @@ test('busy aliases stale when tile state is omitted', () => {
   const render = (props) => renderToStaticMarkup(createElement(Tile, props));
   assert.equal(render({ busy: true }), render({ state: 'stale' }));
   assert.equal(render({ busy: true, state: 'empty' }), render({ state: 'empty' }));
-  // a state that is not one of the three is ignored, not turned into a class
+  // a state that is not one of the four is ignored, not turned into a class
   assert.equal(render({ state: 'Loading' }), render({}));
   assert.equal(render({ busy: true, state: 'busy' }), render({ state: 'stale' }));
   assert.equal(render({ busy: false }), render({}));

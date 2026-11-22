@@ -10,7 +10,7 @@ import { fmt } from '../../lib/format.js';
 // The probes on mesh m: [{ n, cell, where }], those whose part the mesh has.
 export function useProbes(m) {
   const probes = useThermal((s) => s.probes);
-  return useMemo(() => probes.map((pr) => {
+  return useMemo(() => (m ? probes : []).map((pr) => {
     const cell = cellNear(m, pr.src, pr.p);
     return cell && { n: pr.n, cell, where: cellWhere(m, cell) };
   }).filter(Boolean), [probes, m]);

@@ -8,7 +8,7 @@ import { Status } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
 import { useThermal } from '../../state/thermal.js';
 import { FIN_TYPES, FLUIDS } from '../../lib/thermal/design.js';
-import { fmt } from '../../lib/format.js';
+import { cx, fmt } from '../../lib/format.js';
 import { FieldView } from './FieldView.jsx';
 import { OperatingPoint } from './OperatingPoint.jsx';
 import { AxialProfile } from './ProfileCharts.jsx';
@@ -35,46 +35,52 @@ const FIELD_HINT = 'The 3D view: drag to orbit, ctrl-scroll to zoom, shift-drag 
 // The results: the temperature field in 3D on two thirds, the key numbers over the operating point on the third
 // beside it, then the axial temperature profile on two thirds and the transient run (when the load runs one) on the
 // third; a tablet: the field, then the rest two to a row (styles/pages/thermal.css .results).
-// busy: the steady result is being worked out again; running: the transient run is (each tile under a spinner)
-function Results({ result, design, busy, running }) {
-  const run = result.series.t.length > 0;
+function Results({ solve, design, transient, state, runState }) {
+  const { result, run } = solve;
+  const resultDesign = solve.resultDesign ?? design;
+  // Playback still points to the previous run while the worker has sent only the new steady field.
+  const fieldRun = transient && result?.pending ? run : null;
+  const field = fieldRun?.result ?? result, fieldState = state === 'held' ? 'held' : fieldRun ? 'stale' : state;
   return (
     <Section id="th-field" title="Results" hint={FIELD_HINT}>
       <Bento className="results">
-        <FieldView result={result} design={design} busy={busy} />
-        <KeyNumbers result={result} design={design} busy={busy} />
-        <AxialProfile result={result} busy={busy} />
-        {run && <TimeTile result={result} design={design} busy={running} />}
-        <OperatingPoint result={result} design={design} busy={busy} />
+        <FieldView result={field} design={design} fieldDesign={fieldRun?.design ?? resultDesign} transient={transient} state={fieldState} />
+        <KeyNumbers result={result} design={resultDesign} state={state} />
+        <AxialProfile result={field} design={design} transient={transient} state={fieldState} />
+        {transient && <TimeTile run={run} design={design} state={runState} />}
+        <OperatingPoint result={result} design={resultDesign} state={state} />
       </Bento>
     </Section>
   );
 }
 
-function ThermalTitle({ solve, design }) {
+function ThermalTitle({ solve, design, failed }) {
   const ft = FIN_TYPES.find((t) => t.value === design.fin.type);
   // Heat is with the key numbers; the solve's size and timings are in Settings.
   const what = `${ft.label}, ${FLUIDS[design.coolant.fluid].label.toLowerCase()} at ${fmt(design.coolant.Tin, 0)} °C`;
   let status = null;
-  if (solve.status === 'error') status = <TitleStatus icon={<Status state="crit" size="sm" label="Can't solve" />} text={solve.error} />;
-  else if (solve.status !== 'done') status = <TitleStatus icon={<Icon name="spinner" className="icon-spin" />} text="Solving…" />;
+  if (failed) status = <TitleStatus icon={<Status state="crit" size="sm" label="Can't solve" />} text={solve.error} />;
+  else if (solve.status !== 'done' || solve.resultDesign !== design) status = <TitleStatus icon={<Icon name="spinner" className="icon-spin" />} text="Solving…" />;
   return <TitleRow title="Thermal" hint={PAGE_HINT} what={what} status={status} actions={<SaveBar kind="heatsink" />} />;
 }
 
 export function ThermalPage() {
   const solve = useThermal((s) => s.solve), design = useThermal((s) => s.design);
-  const r = solve.result, ok = solve.status !== 'error';
+  const { result: r, run } = solve, ok = solve.status !== 'error' || solve.errorDesign !== design, transient = design.load.kind !== 'steady';
+  // held: the design on hand cannot be solved, so the last values stay, dimmed, with nothing being worked out
+  const state = r ? (!ok ? 'held' : !solve.steady || solve.resultDesign !== design ? 'stale' : undefined) : ok ? 'loading' : 'empty';
+  const runState = run ? (!ok ? 'held' : state === 'stale' || run.design !== design || r?.pending ? 'stale' : undefined) : ok ? 'loading' : 'empty';
   return (
-    <div className="page">
+    <div className={cx('page', 'thermal-page', transient && 'page--dock')}>
       <main className="page__body">
-        <ThermalTitle solve={solve} design={design} />
+        <ThermalTitle solve={solve} design={design} failed={!ok} />
+        <Results solve={solve} design={design} transient={transient} state={state} runState={runState} />
         {r && <>
-          <Results result={r} design={design} busy={ok && !solve.steady} running={ok && solve.status === 'solving'} />
-          <Sensitivity solve={solve} design={design} />
+          <Sensitivity solve={solve} design={design} failed={!ok} />
           <SectionRow>
             <Section id="th-fin-types" title="Fin types" className="section-row__wide">
               <Bento>
-                <FinTypes compare={solve.compare} busy={(ok && !solve.steady) || solve.compareId !== solve.id} design={design} result={r} />
+                <FinTypes compare={solve.compare} busy={ok && (!solve.steady || solve.compareId !== solve.id)} design={design} result={r} />
               </Bento>
             </Section>
             <Section id="th-optimization" title="Optimization" className="section-row__narrow">
@@ -83,7 +89,7 @@ export function ThermalPage() {
           </SectionRow>
         </>}
       </main>
-      <ThermalDock result={r} />
+      {transient && <ThermalDock run={run} state={runState} />}
     </div>
   );
 }
