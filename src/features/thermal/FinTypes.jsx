@@ -37,7 +37,9 @@ export function FinTypes({ solve, design, state }) {
   const own = s && { ...s, mass: result.mass, limit: solve.resultDesign?.limit ?? design.limit };
   const baseline = compareBase ?? own, at = baseline?.dp, unit = dpUnit(at);
   const dpShown = flowIsSet(design);
-  const tileState = state === 'stale' || (compare && solve.compareId !== solve.id) ? 'stale' : compare ? undefined : state === 'empty' ? 'empty' : 'loading';
+  // (held: the design cannot be solved, so the last comparison stays dimmed and none is on its way)
+  const tileState = state === 'held' ? (compare ? 'held' : 'empty')
+    : state === 'stale' || (compare && solve.compareId !== solve.id) ? 'stale' : compare ? undefined : state === 'empty' ? 'empty' : 'loading';
   const back = before && !same(design.fin, before) && (
     <Button size="sm" icon="undo" title={`Back to ${label(before.type).toLowerCase()}, ${sizes(before)}`} onClick={st.restoreFin}>Back to {label(before.type).toLowerCase()}</Button>
   );

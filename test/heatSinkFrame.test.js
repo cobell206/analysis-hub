@@ -259,6 +259,11 @@ test('Sensitivity and Fin types retain previous values while their replacements 
     assert.match(fins, /is-stale alt-fins"/);
     assert.match(fins, /8\.3<\/span>/);
   }
+  // a design that cannot be solved holds both, dimmed, with nothing announced as updating
+  const unsolvable = page(edit, { ...data, status: 'error', errorDesign: edit, error: 'The fins touch: fewer fins or thinner ones.' });
+  for (const id of ['th-sensitivity', 'th-fin-types']) assert.doesNotMatch(section(unsolvable, id), /is-stale|Updating|aria-busy/);
+  assert.match(section(unsolvable, 'th-sensitivity'), /is-held sensitivity".*is-held sensitivity__curve"/);
+  assert.match(section(unsolvable, 'th-fin-types'), /is-held alt-fins"/);
   const refocus = section(page(step, data, sensitivity[1].path), 'th-sensitivity');
   assert.doesNotMatch(refocus, /is-stale sensitivity"/);
   assert.match(refocus, /is-stale sensitivity__curve"/);

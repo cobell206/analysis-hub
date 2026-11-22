@@ -38,8 +38,10 @@ export function Sensitivity({ solve, design, state }) {
   const current = !state && solve.sensitivityId === id;
   const tableError = !state && solve.sensitivityError?.id === id ? solve.sensitivityError?.text : null;
   const curveError = !state && solve.curveError?.id === id && solve.curveError?.path === chosen?.path ? solve.curveError.text : null;
-  const tableState = sensitivity ? (current && !tableError ? undefined : 'stale') : state === 'empty' || tableError ? 'empty' : 'loading';
-  const curveState = curve ? (current && curve.path === chosen?.path && solve.curveId === id && !curveError ? undefined : 'stale') : state === 'empty' || tableError || curveError ? 'empty' : 'loading';
+  // (held: the design cannot be solved, so the last rows and curve stay dimmed and none are on their way)
+  const kept = state === 'held' ? 'held' : 'stale', idle = state === 'empty' || state === 'held';
+  const tableState = sensitivity ? (current && !tableError ? undefined : kept) : idle || tableError ? 'empty' : 'loading';
+  const curveState = curve ? (current && curve.path === chosen?.path && solve.curveId === id && !curveError ? undefined : kept) : idle || tableError || curveError ? 'empty' : 'loading';
   // the pressure drop: shown while the flow is set; on a fan or pump curve the temperatures already carry it
   const dpShown = flowIsSet(design);
   const { line, below, above } = useMemo(() => trimmed(curve?.points ?? []), [curve]);
