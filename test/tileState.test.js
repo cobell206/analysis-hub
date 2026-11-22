@@ -81,6 +81,22 @@ test('Projects reserves both tiles and shows three placeholder rows before the f
   assert.doesNotMatch(html, /<h2>Deleted|No projects|No calculations/);
 });
 
+test('the new-project form is keyed by the organisation, so a typed name is not carried into the next', () => {
+  // (the frame has no hooks, so its element tree can be read directly)
+  const form = (org) => {
+    const found = [], walk = (node) => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node?.props) return;
+      if (node.type?.name === 'NewProject') found.push(node);
+      walk(node.props.children);
+    };
+    walk(ProjectsFrame({ ...useProjects.getInitialState(), projectsLoading: false, projects: [first], org }));
+    assert.equal(found.length, 1);
+    return found[0];
+  };
+  assert.deepEqual([form('a').key, form('b').key], ['a', 'b']);
+});
+
 test('Projects enables the new-project field as soon as the list is ready', () => {
   const html = renderProjects({ projects: [first], selected: first.id, projectLoading: true });
   assert.match(html, /class="tile span-4 md-span-12 project-list"/);

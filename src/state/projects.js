@@ -70,6 +70,11 @@ const showProject = async (id, lists = {}) => {
   try {
     const project = await call(`/api/projects/${id}`);
     if (read === projectRead && org === get().org && id === get().selected) set({ project, projectLoading: false });
+  } catch (e) {
+    // A read that failed has nothing to show for the project picked: another project's calculations go with the
+    // loading flag, so they are not left on screen under its name. The picked project's own last rows stay.
+    if (read === projectRead) set((s) => ({ projectLoading: false, project: s.project?.id === id ? s.project : null }));
+    throw e;
   } finally {
     if (read === projectRead && get().projectLoading) set({ projectLoading: false });
   }
@@ -83,13 +88,18 @@ const refreshProjects = async () => {
     const orgs = await call('/api/orgs');
     if (read !== projectsRead) return;
     const org = orgs.some((o) => o.id === get().org) ? get().org : orgs[0].id, query = `?org=${encodeURIComponent(org)}`;
-    const [live, removed] = await Promise.allSettled([call(`/api/projects${query}`), call(`/api/deleted${query}`)]);
+    // The deleted list is read alongside and put in place when it arrives: the two live tiles do not wait for it.
+    // (it settles to its error, if any, so a failure of the live list first leaves no rejection unhandled)
+    const removed = call(`/api/deleted${query}`).then(
+      (value) => { if (read === projectsRead) set({ deleted: { ...value, readAt: Date.now() } }); },
+      (reason) => { if (read === projectsRead) set({ deleted: null }); return reason; });
+    const projects = await call(`/api/projects${query}`);
     if (read !== projectsRead) return;
-    if (live.status === 'rejected') throw live.reason;
-    const projects = live.value, deleted = removed.status === 'fulfilled' ? { ...removed.value, readAt: Date.now() } : null;
     const selected = projects.some((p) => p.id === get().selected) ? get().selected : projects[0]?.id || null;
-    await showProject(selected, { orgs, org, projects, previousProjects: null, projectsLoading: false, deleted });
-    if (read === projectsRead && removed.status === 'rejected') throw removed.reason;
+    const [shown, deletedError] = await Promise.allSettled([
+      showProject(selected, { orgs, org, projects, previousProjects: null, projectsLoading: false }), removed]);
+    if (shown.status === 'rejected') throw shown.reason;
+    if (read === projectsRead && deletedError.value) throw deletedError.value;
   } finally {
     // A read that failed has nothing to put in place of the previous rows: they go, with the project they belong to,
     // so one organisation's rows are never left on screen under another's name.

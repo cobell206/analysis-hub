@@ -197,7 +197,8 @@ export function ProjectsFrame({ orgs, org, projects, previousProjects, projectsL
                 ))}
               </ul> : shownProjects && <p className="project__empty">No projects</p>}
             </div>
-            <NewProject disabled={!projects} />
+            {/* keyed by the organization: a name typed for one is not carried into the next */}
+            <NewProject key={org} disabled={!projects} />
           </Tile>
           <Project key={project?.id} project={project} open={open} loading={loadingProject} stale={staleProject} inactive={inactiveProject} />
         </Bento>
