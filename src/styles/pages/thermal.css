@@ -73,9 +73,6 @@
 /* ---- the sensitivity: the better way for each setting, a bar for how much it cools the hottest source; a row picks
    the setting the charts beside it show over a wider range. Narrower than its columns need, a table scrolls
    sideways in its wrap ---- */
-@container workspace (min-width: 1100px) {
-  #th-sensitivity .bento:not(:has(> .sensitivity__curve)) > .sensitivity { grid-column: span 12; }
-}
 #th-sensitivity tr.is-current > * { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .sensitivity .table { min-width: 560px; }
 .sensitivity .table thead th:first-child { width: 30%; }
@@ -87,19 +84,20 @@
 .sensitivity__gain .status { margin: 0; }
 .sensitivity__track { flex: 1; max-width: 120px; height: 8px; display: flex; justify-content: flex-end; }
 .sensitivity__bar { height: 100%; min-width: 2px; border-radius: var(--radius-xs); background: var(--accent); }
-.table--readout td.sensitivity__none, p.sensitivity__none, .sensitivity__zero { font-weight: 400; color: var(--muted); }
-p.sensitivity__none { margin: 0; padding: var(--tile-pad); }
+.table--readout td.sensitivity__none { font-weight: 400; color: var(--muted); }
+.sensitivity__notice { margin: 0; padding: var(--space-4) var(--tile-pad); overflow-wrap: anywhere; }
 .sensitivity tbody tr { cursor: pointer; }
 .sensitivity tbody tr:not(.is-current):hover > *, .alt-fins__row:hover > * { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .alt-fins__row { cursor: pointer; }
-/* the table as tall as its row (set by the charts beside it), scrolling under its header when its rows run longer */
-.sensitivity .table-wrap { flex: 1 1 auto; height: 0; min-height: 320px; overflow: auto; }
+/* The plan reserves the table's height when stacked. Beside the charts it stretches and scrolls inside its row. */
+.sensitivity .table-wrap { flex: 1 1 auto; height: 0; min-height: min(320px, calc((var(--tweak-rows) + 1) * var(--ctl-h-sm))); overflow: auto; }
 .sensitivity thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 
 /* ---- the fin types against this design: each type's icon, name and sizes, then the change in each number ---- */
 .alt-fins .table { min-width: 480px; }
 .alt-fins .table thead th:first-child { width: 40%; }
 .alt-fins tr.is-current > * { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.alt-fins td.sensitivity__none { white-space: normal; overflow-wrap: anywhere; }
 .alt-fins__name { display: flex; align-items: center; gap: var(--space-5); min-width: 0; }
 .alt-fins__name .fin-type__icon { width: 30px; flex: none; }
 .alt-fins__name > span { display: flex; flex-direction: column; min-width: 0; }

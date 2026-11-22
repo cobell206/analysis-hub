@@ -7,11 +7,11 @@
 import { useMemo } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
 import { Bento, Section, Tile } from '../../components/layout/Bento.jsx';
-import { Note } from '../../components/ui/display.jsx';
+import { Note, Ph } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
 import { Table } from '../../components/ui/Table.jsx';
 import { usePalette } from '../../hooks/useTheme.js';
-import { STEP } from '../../lib/thermal/sensitivity.js';
+import { STEP, tweakable } from '../../lib/thermal/sensitivity.js';
 import { useThermal } from '../../state/thermal.js';
 import { flowIsSet } from '../../lib/thermal/design.js';
 import { fmt } from '../../lib/format.js';
@@ -26,33 +26,40 @@ const dpDelta = (x, at) => { const v = dpOut(x, at), u = dpUnit(at); return `${f
 const gDelta = (kg) => `${fmt(kg * 1000, Math.abs(kg) < 0.01 ? 1 : 0, true).replace(/^0(\.0+)?$/, '0')} g`;
 const gkDelta = (v) => fmt(v, Math.abs(v) < 1 ? 2 : 1, true).replace(/^[+−]?0(\.0+)?$/, '0');
 
-export function Sensitivity({ solve, design }) {
-  const rows = solve.sensitivity, pick = useThermal((s) => s.sensPick), r = solve.result;
-  // busy: the design's steady solve, or this table's, still to come
-  const steady = solve.status !== 'error' && !solve.steady, stale = steady || solve.sensitivityId !== solve.id;
-  const list = Array.isArray(rows) ? rows : null;
-  const max = list ? Math.max(0, ...list.map((x) => (x.verdict === 'better' ? x.gain : 0))) : 0;
-  // the row the curve is for: the one picked, else the top one
-  const chosen = list ? (list.some((x) => x.path === pick) ? pick : list[0]?.path) : null;
+export function Sensitivity({ solve, design, state }) {
+  const { sensitivity, curve, id } = solve, pick = useThermal((s) => s.sensPick);
+  // The worker ranks these same tweak paths. Keep the rank of any results on screen and fill the rest from the plan.
+  const plan = tweakable(design), known = new Set(plan.map(([path]) => path));
+  const ranked = (sensitivity ?? []).filter(({ path }) => known.has(path));
+  const answered = new Set(ranked.map(({ path }) => path));
+  const rows = [...ranked, ...plan.filter(([path]) => !answered.has(path)).map(([path, label, unit]) => ({ path, label, unit }))];
+  const max = Math.max(0, ...ranked.map((x) => (x.verdict === 'better' ? x.gain : 0)));
+  const chosen = rows.find(({ path }) => path === pick) ?? rows[0];
+  const current = !state && solve.sensitivityId === id;
+  const tableError = !state && solve.sensitivityError?.id === id ? solve.sensitivityError?.text : null;
+  const curveError = !state && solve.curveError?.id === id && solve.curveError?.path === chosen?.path ? solve.curveError.text : null;
+  const tableState = sensitivity ? (current && !tableError ? undefined : 'stale') : state === 'empty' || tableError ? 'empty' : 'loading';
+  const curveState = curve ? (current && curve.path === chosen?.path && solve.curveId === id && !curveError ? undefined : 'stale') : state === 'empty' || tableError || curveError ? 'empty' : 'loading';
   // the pressure drop: shown while the flow is set; on a fan or pump curve the temperatures already carry it
-  const curve = solve.curve, dpShown = flowIsSet(design);
+  const dpShown = flowIsSet(design);
+  const { line, below, above } = useMemo(() => trimmed(curve?.points ?? []), [curve]);
+  const ends = [below, above].filter(Boolean);
   return (
     <Section id="th-sensitivity" title="Sensitivity" hint={HINT}>
       <Bento>
-        <Tile span={8} flush className="sensitivity" busy={stale}>
-          {rows?.error
-            ? <p className="sensitivity__none">Couldn't move the settings: {rows.error}</p>
-            : (
-              <Table variant="readout" aria-label="Each setting moved either way">
-                <thead><tr><th scope="col">Parameter</th><th scope="col">Step</th><th scope="col">ΔT peak source</th>{dpShown && <th scope="col">Δp</th>}<th scope="col">Δ mass</th><th scope="col">Δ W/(K·kg)</th></tr></thead>
-                <tbody>
-                  {!rows && <tr><th scope="row">…</th><td colSpan={dpShown ? 5 : 4} /></tr>}
-                  {list?.map((x) => <Row key={x.path} r={x} on={x.path === chosen} max={max} dp={dpShown ? r.summary.dp : null} />)}
-                </tbody>
-              </Table>
-            )}
+        <Tile span={8} flush className="sensitivity" state={tableState} style={{ '--tweak-rows': plan.length }}>
+          <div className="table-wrap">
+            {(tableError || curveError) && <Note className="sensitivity__notice">{tableError || curveError}</Note>}
+            <Table variant="readout" wrap={false} aria-label="Each setting moved either way">
+              <thead><tr><th scope="col">Parameter</th><th scope="col">Step</th><th scope="col">ΔT peak source</th>{dpShown && <th scope="col">Δp</th>}<th scope="col">Δ mass</th><th scope="col">Δ W/(K·kg)</th></tr></thead>
+              <tbody>
+                {rows.map((row) => <Row key={row.path} r={row} on={row.path === chosen?.path} max={max} dp={dpShown ? solve.sensitivityDp ?? 0 : null} />)}
+              </tbody>
+            </Table>
+            {!curveState && ends.map(({ value, why }) => <Note key={value} className="sensitivity__notice">{val(value, curve.unit)} · {why}</Note>)}
+          </div>
         </Tile>
-        {curve && !curve.error && <Curves curve={curve} design={design} busy={stale || curve.path !== chosen || solve.curveId !== solve.id} />}
+        <Curves line={line} parameter={curve ?? chosen} dpShown={dpShown} limit={solve.curveLimit ?? design.limit} state={curveState} />
       </Bento>
     </Section>
   );
@@ -62,7 +69,7 @@ export function Sensitivity({ solve, design }) {
 // the button for the keyboard (a click on it reaches the row). dp: the design's pressure drop, null to leave its column
 // out.
 function Row({ r, on, max, dp }) {
-  const s = r.sides.find((x) => x.dir === r.better);
+  const s = r.sides?.find((x) => x.dir === r.better);
   return (
     <tr className={on ? 'is-current' : undefined} onClick={() => useThermal.getState().setSensPick(r.path)}>
       <th scope="row"><button type="button" className="sensitivity__pick" aria-pressed={on}>{r.label}</button></th>
@@ -83,10 +90,12 @@ function Row({ r, on, max, dp }) {
         {dp !== null && <td><Delta text={dpDelta(s.delta.dp, dp)} v={s.delta.dp} /></td>}
         <td><Delta text={gDelta(s.delta.mass)} v={s.delta.mass} /></td>
         <td><Delta text={gkDelta(s.delta.perMass)} v={s.delta.perMass} better={1} /></td>
-      </> : <>
+      </> : r.sides ? <>
         <td>{val(r.value, r.unit)}</td>
         <td className="sensitivity__none">{r.verdict === 'best' ? 'Best as is' : 'At a limit'}</td>
         <td colSpan={dp !== null ? 3 : 2} />
+      </> : <>
+        <td><Ph /></td><td><Ph /></td>{dp !== null && <td><Ph /></td>}<td><Ph /></td><td><Ph /></td>
       </>}
     </tr>
   );
@@ -100,34 +109,29 @@ function trimmed(points) {
 }
 
 // The picked setting from half to double: the hottest source, the pressure drop, the mass and the conductance per
-// kilogram on one x axis, this
-// design a dot on each, the limit drawn when it is near the curve.
-function Curves({ curve, design, busy }) {
+// kilogram on one x axis, with this design a dot on each and the limit drawn when it is near the curve.
+function Curves({ line, parameter, dpShown, limit, state }) {
   const C = usePalette();
-  const { label, unit, value } = curve;
+  const { label, unit, value } = parameter ?? {};
   const plots = useMemo(() => {
-    const { line } = trimmed(curve.points);
     const at = (f) => line.map((p) => [p.value, p.why ? NaN : f(p)]);
     const own = line.find((p) => p.value === value);
     const mark = (f) => (own ? [{ x: value, y: f(own), color: C.accent }] : []);
     const ok = line.filter((p) => !p.why), T = ok.map((p) => p.Tpeak), lo = Math.min(...T), hi = Math.max(...T);
-    const limitShown = design.limit <= hi + 0.5 * Math.max(hi - lo, 1);
-    const top = Math.max(...ok.map((p) => p.dp)), du = dpUnit(top);
+    const limitShown = ok.length && limit <= hi + 0.5 * Math.max(hi - lo, 1);
+    const top = Math.max(0, ...ok.map((p) => p.dp)), du = dpUnit(top);
     const Tf = (p) => p.Tpeak, Pf = (p) => dpOut(p.dp, top), Mf = (p) => p.mass * 1000, Gf = (p) => p.perMass;
     return [
       { key: 'T', name: 'Peak source temperature', height: 110, plot: { dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 1, series: [{ name: 'Peak source temperature', color: C['t-peak'], pts: at(Tf) }], marks: mark(Tf),
-        limits: limitShown ? [{ y: design.limit, side: 'above', state: 'crit', label: `Limit ${design.limit} °C` }] : [] } },
-      flowIsSet(design) && { key: 'P', name: 'Pressure drop', height: 80, plot: { dec: du === 'kPa' ? 2 : 1, sfx: ` ${du}`, yUnit: du, zero: true, minSpan: 1, series: [{ name: 'Pressure drop', color: C['t-fluid'], pts: at(Pf) }], marks: mark(Pf) } },
+        limits: limitShown ? [{ y: limit, side: 'above', state: 'crit', label: `Limit ${limit} °C` }] : [] } },
+      dpShown && { key: 'P', name: 'Pressure drop', height: 80, plot: { dec: du === 'kPa' ? 2 : 1, sfx: ` ${du}`, yUnit: du, zero: true, minSpan: 1, series: [{ name: 'Pressure drop', color: C['t-fluid'], pts: at(Pf) }], marks: mark(Pf) } },
       { key: 'M', name: 'Mass', height: 80, plot: { dec: 0, sfx: ' g', yUnit: 'g', zero: true, minSpan: 1, series: [{ name: 'Mass', color: C['t-base'], pts: at(Mf) }], marks: mark(Mf) } },
       { key: 'G', name: 'Conductance per mass', height: 80, plot: { dec: 1, sfx: ' W/(K·kg)', yUnit: 'W/(K·kg)', minSpan: 0.5, series: [{ name: 'Conductance per mass', color: C['t-fin'], pts: at(Gf) }], marks: mark(Gf) } },
     ].filter(Boolean);
-  }, [curve, value, design, C]);
-  const { below, above } = trimmed(curve.points);
-  const ends = [below, above].filter(Boolean).map((p) => `At ${val(p.value, unit)}, ${p.why}.`).join(' ');
+  }, [line, value, dpShown, limit, C]);
   return (
-    <Tile span={4} className="sensitivity__curve" busy={busy}>
-      <ChartStack plots={plots} label={`The hottest source, pressure drop, mass and conductance per mass against ${label.toLowerCase()}`} xLabel={label} xUnit={unit} />
-      {ends && <Note>{ends}</Note>}
+    <Tile span={4} className="sensitivity__curve" state={state}>
+      <ChartStack plots={plots} label="Sensitivity curves" xLabel={label} xUnit={unit} />
     </Tile>
   );
 }

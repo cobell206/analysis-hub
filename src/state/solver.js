@@ -40,9 +40,27 @@ export function startSolver() {
     }
     if (data.id !== seq || sentDesign !== design) return;
     if (data.error) { useThermal.setState((s) => ({ solve: { ...s.solve, status: 'error', error: data.error, errorDesign: design } })); return; }
-    if (data.compare) { useThermal.setState((s) => ({ solve: { ...s.solve, compare: data.compare, compareId: data.id } })); return; }
-    if (data.sensitivity) { useThermal.setState((s) => ({ solve: { ...s.solve, sensitivity: data.sensitivity, sensitivityId: data.id } })); return; }
-    if (data.curve) { useThermal.setState((s) => ({ solve: { ...s.solve, curve: data.curve, curveId: data.id } })); return; }
+    if (data.compare) {
+      useThermal.setState((s) => {
+        const { summary: { Tpeak, Rth, dp }, mass } = s.solve.result;
+        return { solve: { ...s.solve, compare: data.compare, compareId: data.id, compareBase: { Tpeak, Rth, dp, mass, limit: design.limit } } };
+      });
+      return;
+    }
+    if (data.sensitivity) {
+      const { sensitivity, id } = data;
+      useThermal.setState((s) => ({ solve: { ...s.solve, ...(sensitivity.error
+        ? { sensitivityError: { id, text: sensitivity.error } }
+        : { sensitivity, sensitivityId: id, sensitivityDp: s.solve.result.summary.dp, sensitivityError: null }) } }));
+      return;
+    }
+    if (data.curve) {
+      const { curve, id } = data;
+      useThermal.setState((s) => ({ solve: { ...s.solve, ...(curve.error
+        ? { curveError: { id, path: curve.path, text: curve.error } }
+        : { curve, curveId: id, curveLimit: design.limit, curveError: null }) } }));
+      return;
+    }
     const incoming = data.result;
     useThermal.setState((s) => {
       const previous = s.solve.run?.result;

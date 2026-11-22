@@ -12,6 +12,7 @@ import { StatusNote } from '../../components/ui/display.jsx';
 import { NumberInput, Switch } from '../../components/ui/fields.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
 import { GOALS, LIMITED, candidates, defaultLimits, problem } from '../../lib/thermal/optimize.js';
+import { sinkMass } from '../../lib/thermal/geometry.js';
 import { applyChanges } from '../../lib/thermal/settings.js';
 import { fmt } from '../../lib/format.js';
 import { useThermal } from '../../state/thermal.js';
@@ -36,12 +37,16 @@ function progressText(j) {
   return /confirm/.test(p.phase || '') ? 'Confirming the best on the normal grid…' : `Searching: ${p.solves ?? 0} of up to ${p.budget ?? '…'} designs, ${fmt(p.seconds ?? 0, 0)} s`;
 }
 
-export function ThermalOptimize({ design, result }) {
-  const s = result.summary, now = useMemo(() => ({ Tpeak: s.Tpeak, dp: s.dp, mass: result.mass * 1000 }), [s, result.mass]);
+export function ThermalOptimize({ design, result, state }) {
+  const mass = useMemo(() => sinkMass(design) * 1000, [design]);
+  const now = useMemo(() => ({ Tpeak: result?.summary.Tpeak, dp: result?.summary.dp, mass: result ? result.mass * 1000 : mass }), [result, mass]);
   const all = useMemo(() => candidates(design), [design]);
   const [goal, setGoal] = useState('Tpeak'), [picked, setPicked] = useState(null), [edited, setEdited] = useState({}), [robust, setRobust] = useState(false);
   const paths = (picked ?? all.filter((c) => c.sized).map((c) => c.path)).filter((p) => all.some((c) => c.path === p));
-  const defaults = defaultLimits(goal, design, now), limits = { ...defaults, ...edited[goal] };
+  const edits = edited[goal], defaults = defaultLimits(goal, design, { dp: now.dp, mass });
+  const autoPressure = goal !== 'dp' && edits?.dp === undefined;
+  const limits = { ...defaults, ...edits };
+  const pressureWaiting = autoPressure && (!result || (state === 'stale' && Number.isFinite(limits.dp)));
   const setLimit = (q, v) => setEdited((e) => ({ ...e, [goal]: { ...e[goal], [q]: v } }));
   const toggle = (p) => setPicked(paths.includes(p) ? paths.filter((x) => x !== p) : [...paths, p]);
   const { job, ran, error, run, cancel } = useThermalOptimize(), running = isRunning(job);
@@ -76,20 +81,21 @@ export function ThermalOptimize({ design, result }) {
       <div className="opt-setup__row">
         <span className="opt-setup__label">Limits</span>
         <div className="opt-limits">
-          {LIMITED.filter(([q]) => q !== goal).map(([q, label]) => (
-            <div key={q} className="opt-limit">
-              <Switch checked={Number.isFinite(limits[q])} onChange={(on) => setLimit(q, on ? defaults[q] ?? +(now[q]).toPrecision(3) : null)}>{`${label} at most`}</Switch>
-              {Number.isFinite(limits[q]) && <NumberInput size="sm" width={92} label={`${label} at most`} unit={units[q]} value={q === 'dp' ? +(limits[q] / dk).toPrecision(4) : limits[q]}
+          {LIMITED.filter(([q]) => q !== goal).map(([q, label]) => {
+            const value = limits[q], hasValue = Number.isFinite(value), enabled = hasValue || (q === 'dp' && autoPressure && !result);
+            return <div key={q} className="opt-limit">
+              <Switch checked={enabled} onChange={(on) => setLimit(q, on ? defaults[q] ?? (Number.isFinite(now[q]) ? +(now[q]).toPrecision(3) : undefined) : null)}>{`${label} at most`}</Switch>
+              {enabled && <NumberInput size="sm" width={92} label={`${label} at most`} unit={units[q]} placeholder="–" value={q === 'dp' && hasValue ? +(value / dk).toPrecision(4) : value}
                 onCommit={(v) => { if (!(v > 0)) return 'Enter a number above zero.'; setLimit(q, q === 'dp' ? v * dk : v); return ''; }} />}
-            </div>
-          ))}
+            </div>;
+          })}
           <div className="opt-limit"><Switch checked={robust} onChange={setRobust}>Allow for the solver's error</Switch></div>
         </div>
       </div>
       <div className="opt-setup__run">
         {running
           ? <><span className="opt-progress" aria-live="polite"><Icon name="spinner" className="icon-spin" />{progressText(job)}</span><Button size="sm" onClick={cancel}>Stop</Button></>
-          : <Button variant="primary" icon="play" disabled={!paths.length} onClick={start}>{`Find the ${GOALS[goal].label.toLowerCase()} design`}</Button>}
+          : <Button variant="primary" icon="play" disabled={!paths.length || pressureWaiting} onClick={start}>{`Find the ${GOALS[goal].label.toLowerCase()} design`}</Button>}
         {!paths.length && <span className="opt-progress">Pick a setting to change.</span>}
       </div>
       {(error || job?.status === 'failed') && <StatusNote state="crit" label="Couldn't optimize">{error || job.error}</StatusNote>}
@@ -102,7 +108,7 @@ export function ThermalOptimize({ design, result }) {
   );
 
   return <Ranking title={g.title} unit={shown ? `${shown.alts.length ? `the best and ${shown.alts.length} as good` : 'the best'}, ${res.evaluations.solves} designs solved` : 'each setting from half to double'} hint={HINT}
-    pickers={[{ label: 'Goal', value: goal, onChange: setGoal, options: GOAL_OPTIONS }]} busy={running && !!shown}
+    pickers={[{ label: 'Goal', value: goal, onChange: setGoal, options: GOAL_OPTIONS }]} busy={(running && !!shown) || (state === 'stale' && (pressureWaiting || !!shown))}
     nameLabel="Design" firstTag="best" none="No design met every limit: loosen one, or let more settings change."
     columns={shown ? [
       ...shown.vars.map((v) => ({ key: v.path, label: v.unit ? `${v.label}, ${v.unit}` : v.label, text: (r) => (r.values[v.path] === undefined ? '–' : `${+(+r.values[v.path]).toPrecision(3)}`) })),

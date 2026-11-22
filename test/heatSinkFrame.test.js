@@ -26,7 +26,8 @@ register(new URL(`data:text/javascript,${encodeURIComponent(`
 `)}`));
 
 const { ThermalPage } = await import('../src/features/thermal/ThermalPage.jsx');
-const { DEFAULT_DESIGN } = await import('../src/lib/thermal/design.js');
+const { DEFAULT_DESIGN, FIN_TYPES } = await import('../src/lib/thermal/design.js');
+const { tweakable } = await import('../src/lib/thermal/sensitivity.js');
 const { startSolver } = await import('../src/state/solver.js');
 const { useThermal } = await import('../src/state/thermal.js');
 
@@ -176,4 +177,107 @@ test('worker replies preserve the previous run and ignore replies for a replaced
   assert.equal(store.getState().solve.resultDesign, steady);
   assert.equal(store.getState().solve.run, null);
   assert.deepEqual(store.getState().pb, { t: null, playing: false, speed: 60 });
+});
+
+const compare = [{ current: true, type: 'plate', ok: true, Tpeak: 52, Rth: 0.45, dp: 8, mass: 0.3 }, ...FIN_TYPES.map(({ value: type }, i) => ({
+  type, ok: true, Tpeak: 52 - i, Rth: 0.45 - 0.02 * i, dp: 8 + i, mass: 0.3 - 0.02 * i,
+}))];
+
+const rowsFor = (design) => tweakable(design).map(([path, label, unit]) => ({
+  path, label, unit, value: 10, better: 1, verdict: 'better', gain: 2,
+  sides: [{ dir: 1, value: 11, delta: { Tpeak: -2, dp: 1, mass: 0.01, perMass: 1 } }],
+})).reverse();
+
+const curveFor = ({ path, label, unit }) => ({
+  path, label, unit, value: 10,
+  points: [{ value: 10, Tpeak: 52, dp: 8, mass: 0.3, perMass: 7.4 }, { value: 11, Tpeak: 50, dp: 9, mass: 0.31, perMass: 8.4 }],
+});
+
+const rowButtons = (html) => [...html.matchAll(/<button [^>]*class="sensitivity__pick"[^>]*>(.*?)<\/button>/g)].map(([, name]) => name);
+const rowCount = (html) => (html.match(/<th scope="row">/g) ?? []).length;
+const plotHeights = (html) => [...html.matchAll(/viewBox="0 0 400 (\d+)"/g)].map(([, height]) => +height);
+const phCount = (html) => (html.match(/class="ph"/g) ?? []).length;
+
+test('Sensitivity mounts design rows and fixed-height axes before its two replies', () => {
+  const fan = { ...step, coolant: { ...step.coolant, spec: 'fan', duct: 'open' } };
+  for (const design of [step, fan]) {
+    const sensitivity = rowsFor(design), curve = curveFor(sensitivity[0]), dp = design === step;
+    const pending = fresh(design, result, { sensitivity, sensitivityId: 1, sensitivityDp: 8 });
+    const renders = [page(design, { status: 'solving', result: null }), page(design, pending), page(design, { ...pending, curve, curveId: 1 })];
+    const [loading, tableReady, ready] = renders.map((html) => section(html, 'th-sensitivity'));
+    const names = tweakable(design).map(([, label]) => label).sort();
+    for (const html of [loading, tableReady, ready]) {
+      assert.deepEqual(rowButtons(html).sort(), names);
+      assert.match(html, /span-8 tile--flush [^"]*sensitivity"/);
+      assert.match(html, /span-4 [^"]*sensitivity__curve"/);
+      assert.equal(html.includes('>Δp</th>'), dp);
+      assert.deepEqual(plotHeights(html), dp ? [142, 112, 112, 146] : [142, 112, 146]);
+    }
+    assert.equal(phCount(loading), names.length * (dp ? 5 : 4));
+    assert.match(loading, /is-loading sensitivity".*is-loading sensitivity__curve"/);
+    assert.doesNotMatch(chartMarkup(loading), /<path /);
+    assert.match(tableReady, /is-loading sensitivity__curve"/);
+    assert.match(chartMarkup(ready), /<path /);
+    assert.doesNotMatch(ready, /is-loading|is-stale/);
+  }
+});
+
+test('Fin types keep their rows and Optimization mounts the same controls from first paint', () => {
+  for (const design of [step, { ...step, fin: { ...step.fin, N: 18 } }]) {
+    const renders = [page(design, { status: 'idle', result: null }), page(design, fresh(design)), page(design, fresh(design, result, { compare, compareId: 1 }))];
+    const expected = FIN_TYPES.filter(({ value }) => value !== 'plate' || design !== step).map(({ label }) => label).sort();
+    for (const html of renders) {
+      const fins = section(html, 'th-fin-types'), opt = section(html, 'th-optimization');
+      assert.deepEqual(rowButtons(fins).sort(), expected);
+      assert.equal(rowCount(fins), expected.length + 1);
+      assert.match(opt, /class="opt-setup"/);
+      assert.deepEqual([...opt.matchAll(/<input [^>]*aria-label="([^"]+ at most)"/g)].map(([, label]) => label), ['Pressure drop at most', 'Mass at most']);
+    }
+    const [loading, pending, ready] = renders.map((html) => section(html, 'th-fin-types'));
+    assert.equal(phCount(loading), 4 * (expected.length + 1));
+    assert.equal(phCount(pending), 4 * expected.length);
+    assert.equal(phCount(ready), 0);
+    const [optLoading, optReady] = renders.slice(0, 2).map((html) => section(html, 'th-optimization'));
+    assert.match(optLoading, /<input [^>]*placeholder="–"[^>]*aria-label="Pressure drop at most" value=""/);
+    assert.match(optLoading, /<button [^>]*disabled=""[^>]*>[^<]*<svg.*?<\/svg>Find the coolest design<\/button>/);
+    assert.doesNotMatch(optReady, /<button [^>]*disabled=""[^>]*>[^<]*<svg.*?<\/svg>Find the coolest design<\/button>/);
+  }
+});
+
+test('Sensitivity and Fin types retain previous values while their replacements are pending', () => {
+  const sensitivity = rowsFor(step), curve = curveFor(sensitivity[0]);
+  const data = { ...fresh(step), sensitivity, sensitivityId: 1, sensitivityDp: 8, curve, curveId: 1, compare, compareId: 1,
+    compareBase: { ...result.summary, mass: result.mass, limit: step.limit } };
+  const edit = { ...step, base: { ...step.base, L: 105 } };
+  const newer = { ...result, summary: { ...result.summary, Rth: 0.2 } };
+  for (const solve of [data, { ...data, ...fresh(edit, newer, { id: 2 }) }]) {
+    const html = page(edit, solve), sens = section(html, 'th-sensitivity'), fins = section(html, 'th-fin-types');
+    assert.match(sens, /is-stale sensitivity".*is-stale sensitivity__curve"/);
+    assert.equal(phCount(sens), 0);
+    assert.match(fins, /is-stale alt-fins"/);
+    assert.match(fins, /8\.3<\/span>/);
+  }
+  const refocus = section(page(step, data, sensitivity[1].path), 'th-sensitivity');
+  assert.doesNotMatch(refocus, /is-stale sensitivity"/);
+  assert.match(refocus, /is-stale sensitivity__curve"/);
+  const curveError = { id: 1, path: sensitivity[1].path, text: 'The range has no valid values.' };
+  assert.match(section(page(step, { ...data, curveError }, curveError.path), 'th-sensitivity'), /class="note sensitivity__notice">The range has no valid values\./);
+});
+
+test('a failed table reply leaves the planned rows and axes in place with its error text', () => {
+  const failed = fresh(step, result, { sensitivityError: { id: 1, text: 'The coarse solve failed.' } });
+  const html = section(page(step, failed), 'th-sensitivity');
+  assert.match(html, /is-empty sensitivity".*is-empty sensitivity__curve"/);
+  assert.match(html, /class="note sensitivity__notice">The coarse solve failed\.<\/p>/);
+  assert.equal(rowCount(html), tweakable(step).length);
+  assert.deepEqual(plotHeights(html), [142, 112, 112, 146]);
+});
+
+test('failed first solves keep both sections with empty values and axes', () => {
+  const html = page(step, { status: 'error', errorDesign: step, result: null, error: 'No heat' });
+  const sens = section(html, 'th-sensitivity'), fins = section(html, 'th-fin-types');
+  assert.match(sens, /is-empty sensitivity".*is-empty sensitivity__curve"/);
+  assert.match(fins, /is-empty alt-fins"/);
+  assert.ok(phCount(sens) > 0 && phCount(fins) > 0);
+  assert.deepEqual(plotHeights(sens), [142, 112, 112, 146]);
 });
