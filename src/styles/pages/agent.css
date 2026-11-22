@@ -1,7 +1,8 @@
 /* An agent's cards (features/agent): its pointer (PointerCard) over its proposal (ProposalBanner), floating at the top
-   of the workspace, each until the user answers. */
+   of the workspace, each until the user answers. They start below the title row's first line, so they never cover
+   its actions (Save, the Settings gear) while the page is at the top. */
 .agent-cards {
-  position: fixed; top: calc(var(--nav-h) + var(--space-10)); left: calc(50% + var(--rail-w) / 2); transform: translateX(-50%); z-index: 60; width: min(520px, calc(100vw - var(--rail-w) - 2 * var(--page-pad)));
+  position: fixed; top: calc(var(--nav-h) + var(--page-pad) + var(--ctl-h) + var(--space-6)); left: calc(50% + var(--rail-w) / 2); transform: translateX(-50%); z-index: 60; width: min(520px, calc(100vw - var(--rail-w) - 2 * var(--page-pad)));
   display: flex; flex-direction: column; gap: var(--space-5); pointer-events: none;
 }
 @media (min-width: 1100px) { :root:has(.workspace--open) .agent-cards { left: calc(50% + (var(--rail-w) - var(--drawer-w, 420px)) / 2); } }
