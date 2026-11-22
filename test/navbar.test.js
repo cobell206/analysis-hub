@@ -1,0 +1,53 @@
+// The navbar: a link for each page with the page on screen marked, the theme button, and nothing else to follow.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+// Use Vite's JSX transform so Node can import the same components as the app.
+register(new URL(`data:text/javascript,${encodeURIComponent(`
+  import { readFile } from 'node:fs/promises';
+  import { fileURLToPath } from 'node:url';
+  import { transformWithOxc } from ${JSON.stringify(import.meta.resolve('vite'))};
+
+  export async function load(url, context, nextLoad) {
+    if (!url.endsWith('.jsx')) return nextLoad(url, context);
+    const file = fileURLToPath(url);
+    const { code } = await transformWithOxc(await readFile(file, 'utf8'), file, { jsx: { runtime: 'automatic' } });
+    return { format: 'module', source: code, shortCircuit: true };
+  }
+`)}`));
+
+const { Navbar } = await import('../src/components/layout/Navbar.jsx');
+const { PAGES } = await import('../src/lib/route.js');
+const { Icon } = await import('../src/components/ui/Icon.jsx');
+
+const links = (html) => [...html.matchAll(/<a [^>]*>/g)].map(([tag]) => tag);
+
+test('the navbar links every page, each with an icon and its name', () => {
+  const html = renderToStaticMarkup(createElement(Navbar, { page: 'beam' }));
+  assert.deepEqual(links(html).map((tag) => tag.match(/href="([^"]*)"/)[1]), PAGES.map((p) => p.path));
+  for (const p of PAGES) {
+    assert.ok(html.includes(`<span>${p.label}</span>`), p.label);
+    // a page whose icon is missing from Icon.jsx would draw an empty picture
+    assert.notEqual(renderToStaticMarkup(createElement(Icon, { name: p.icon })), renderToStaticMarkup(createElement(Icon, { name: 'no such icon' })), p.icon);
+  }
+});
+
+test('the navbar marks the page on screen and no other', () => {
+  for (const page of PAGES) {
+    const current = links(renderToStaticMarkup(createElement(Navbar, { page: page.value }))).filter((tag) => tag.includes('aria-current="page"'));
+    assert.equal(current.length, 1);
+    assert.ok(current[0].includes(`href="${page.path}"`));
+  }
+});
+
+test('the navbar has no section links and one theme button that names the choice and the next', () => {
+  const html = renderToStaticMarkup(createElement(Navbar, { page: 'thermal' }));
+  assert.ok(!html.includes('href="#'));
+  const buttons = [...html.matchAll(/<button [^>]*>/g)];
+  assert.equal(buttons.length, 1);
+  // (dark until the user picks: hooks/useTheme.js)
+  assert.match(buttons[0][0], /aria-label="Color theme: dark\. Change to match system"/);
+});

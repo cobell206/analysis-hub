@@ -36,9 +36,9 @@
   --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --fs-tag: 10px;      /* status badges */
-  --fs-caption: 11px;  /* chart ticks, small tags, deltas under a value */
+  --fs-caption: 11px;  /* chart ticks, small tags, deltas under a value, the navbar's labels */
   --fs-small: 12px;    /* table headers, units, field labels, small buttons, drawing labels */
-  --fs-ui: 13px;       /* controls, row labels, compact tables, navigation */
+  --fs-ui: 13px;       /* controls, row labels, compact tables */
   --fs-text: 14px;     /* tables and running notes */
   --fs-body: 15px;     /* body text, readouts, card names */
   --fs-title: 18px;    /* setting group titles, the brand */
@@ -63,7 +63,8 @@
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, .18);          /* an agent's cards */
 
   /* layout */
-  --nav-h: 52px;                  /* the navbar's height: sections scroll to just under it */
+  --rail-w: 76px;                 /* the navbar, a rail at the window's left edge */
+  --nav-h: 0px;                   /* what the navbar covers at the top of the page: nothing beside the rail */
   --page-max: 1440px;
   --page-pad: var(--space-14);
   --gap: var(--space-7);          /* between tiles */
@@ -147,6 +148,7 @@
   :root {
     --page-pad: var(--space-8); --gap: var(--space-6); --tile-pad: var(--space-7); --section-gap: 32px;
     --fs-h1: 26px; --fs-h2: 21px;
-    --nav-h: 92px;                /* two rows: the section links under the brand */
+    --rail-w: 0px;
+    --nav-h: 72px;                /* the navbar runs along the top: sections scroll to just under it */
   }
 }

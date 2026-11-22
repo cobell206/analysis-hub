@@ -149,7 +149,6 @@
 .cfd-start__stage { display: inline-flex; align-items: center; gap: var(--space-3); color: var(--ink); font-variant-numeric: tabular-nums; }
 .cfd-start__bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .cfd-start__bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
-.navbar__links a .icon-spin { margin-left: var(--space-3); }
 /* the main plot's CFD view: the Show control, then the pictures or the button that runs the check */
 .cfd-view { display: flex; flex-direction: column; gap: var(--space-8); min-height: clamp(360px, 62cqi, 680px); }
 .cfd-view > .seg { align-self: flex-start; }

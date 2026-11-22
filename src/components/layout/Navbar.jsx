@@ -1,15 +1,14 @@
-// App navbar: the brand (back to the top), the page links, the page's section links, the Settings gear and the theme
-// switch, in one sticky glass bar at the top of the window.
-import { SettingsButton } from '../../features/settings/SettingsDrawer.jsx';
+// App navbar: the mark, a link to each page (an icon over its name) and the colour theme, in one glass rail fixed to
+// the window's left edge beside the workspace. On a phone the same parts run along the top of the page.
 import { useThemePreference } from '../../hooks/useTheme.js';
 import { Icon } from '../ui/Icon.jsx';
-import { Segmented } from '../ui/Segmented.jsx';
 import { PAGES, go } from '../../lib/route.js';
 
+// The theme choices, in the order a click steps through them; icon: the one on the button while it is the choice.
 const THEMES = [
-  { value: 'system', label: <Icon name="auto" />, ariaLabel: 'Match system theme', title: 'Match system theme' },
-  { value: 'light', label: <Icon name="sun" />, ariaLabel: 'Light theme', title: 'Light theme' },
-  { value: 'dark', label: <Icon name="moon" />, ariaLabel: 'Dark theme', title: 'Dark theme' },
+  { value: 'system', icon: 'auto', name: 'match system' },
+  { value: 'light', icon: 'sun', name: 'light' },
+  { value: 'dark', icon: 'moon', name: 'dark' },
 ];
 
 // A heat sink end on: the base and its fins.
@@ -22,26 +21,33 @@ function BrandMark() {
   );
 }
 
-// page: the one on screen (lib/route). children: its section links (a <nav className="navbar__links">). The gear is
-// the one way to open Settings (a calculator's: the Projects page has none).
-export function Navbar({ page, children }) {
+// One button for the three themes: it shows the choice in force and a click takes the next.
+function ThemeButton() {
   const [theme, setTheme] = useThemePreference();
+  const at = Math.max(0, THEMES.findIndex((t) => t.value === theme)), now = THEMES[at], next = THEMES[(at + 1) % THEMES.length];
+  const label = `Color theme: ${now.name}. Change to ${next.name}`;
   return (
-    <div className="navbar-wrap">
-      <header className="navbar glass">
-        <a className="navbar__brand" href="#" aria-label="Heat sink designer: back to the top">
-          <BrandMark />
-          <span>Heat sink designer</span>
-        </a>
-        <nav className="navbar__pages" aria-label="Pages">
-          {PAGES.map((p) => <a key={p.value} href={p.path} aria-current={p.value === page ? 'page' : undefined} onClick={(e) => go(e, p.path)}>{p.label}</a>)}
-        </nav>
-        {children}
-        <div className="navbar__end">
-          {page !== 'projects' && <SettingsButton />}
-          <Segmented className="navbar__theme" label="Color theme" options={THEMES} value={theme} onChange={setTheme} />
-        </div>
-      </header>
-    </div>
+    <button type="button" className="navbar__item navbar__theme" aria-label={label} title={label} onClick={() => setTheme(next.value)}>
+      <Icon name={now.icon} />
+      <span>Theme</span>
+    </button>
+  );
+}
+
+// page: the one on screen (lib/route).
+export function Navbar({ page }) {
+  return (
+    <header className="navbar glass">
+      <BrandMark />
+      <nav className="navbar__pages" aria-label="Pages">
+        {PAGES.map((p) => (
+          <a key={p.value} className="navbar__item" href={p.path} aria-current={p.value === page ? 'page' : undefined} onClick={(e) => go(e, p.path)}>
+            <Icon name={p.icon} />
+            <span>{p.label}</span>
+          </a>
+        ))}
+      </nav>
+      <ThemeButton />
+    </header>
   );
 }
