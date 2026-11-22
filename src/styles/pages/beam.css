@@ -5,6 +5,14 @@
 .beam-along { display: flex; flex-direction: column; }
 .beam-diagram svg { display: block; width: 100%; font-family: var(--body); touch-action: pan-y; }
 .beam-diagram__label { font: 600 var(--fs-caption) var(--body); font-variant-numeric: tabular-nums; }
+/* The stress view can measure its space before the four plot SVGs are drawn. */
+.beam-plots { position: relative; min-block-size: 578px; }
+.beam-unloaded {
+  position: absolute; inset: 0;
+  display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: var(--space-4);
+  padding: var(--space-6); pointer-events: none;
+}
+.beam-unloaded > .btn { pointer-events: auto; }
 
 /* ---- beside them: the key numbers over the section view (side by side under the plots on a narrower screen) ---- */
 .beam-side { grid-column: span 4; display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
@@ -16,7 +24,10 @@
 }
 /* the drawing takes the height the tile has left (the svg is out of flow so the box sets the size, not the drawing) */
 .section-stress__view { position: relative; flex: 1 1 auto; min-height: 170px; display: grid; align-items: center; }
-.section-stress svg { display: block; width: 100%; font-family: var(--body); }
+.section-stress svg {
+  position: absolute; inset: 50% 0 auto; translate: 0 -50%;
+  display: block; width: 100%; font-family: var(--body);
+}
 /* ---- the key numbers: the safety factor over its bar (how much of the yield is used; the tick is the most the
    required factor allows), then the rest three to a row ---- */
 .beam-numbers { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-8); }
@@ -32,14 +43,22 @@
 .beam-numbers__row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); }
 .beam-numbers__row .stat__value { font-size: 20px; }
 
-/* ---- a beam with no load: under the diagram, the loads to start from; beside it the section to scale ---- */
-.beam-unloaded { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-8); min-height: 260px; margin-top: var(--space-6); padding: var(--space-12); border: 1px dashed var(--axis); border-radius: var(--radius-xl); }
-.beam-unloaded h3 { margin: 0; font: 600 var(--fs-stat)/1.1 var(--display); }
-.beam-unloaded__kinds { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); }
-.beam-side > .section-card { flex: 1 1 auto; display: flex; flex-direction: column; }
-.section-card__view { flex: 1 1 auto; display: grid; align-items: center; min-height: 230px; }
-.section-card__view svg { display: block; width: 100%; font-family: var(--body); }
-.section-card__stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); padding-top: var(--space-6); border-top: 1px solid var(--line); }
+/* The stress view gets the same room when the safety readouts are dashes. */
+#beam-results .stat__label { min-block-size: 22px; }
+#beam-results .safety__ends, #beam-results .stat__sub { min-block-size: 2lh; }
+@container (width < 24rem) {
+  #beam-results .safety__ends { min-block-size: 3lh; }
+  #beam-results .beam-numbers__row :is(.stat__label, .stat__value) { min-block-size: 2lh; }
+}
+
+/* Candidate counts and textbook cases vary with the load. Let their readouts scroll inside the reserved tiles. */
+#beam-optimization .ranking { block-size: 401px; }
+#beam-optimization .ranking > .tile__head { flex-shrink: 0; }
+#beam-equations .calc { block-size: 484px; }
+#beam-equations .calc > :not(.calc__lines) { flex-shrink: 0; }
+@container workspace (min-width: 1800px) {
+  #beam-optimization .ranking { block-size: 484px; }
+}
 
 /* ---- Settings, Loads: the kind of a load and its remove button on one row ---- */
 .load-kind { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-2); }
