@@ -1,15 +1,29 @@
 /* The Projects page: the projects in a list (the picked one marked) over the field that adds one; beside it the
    picked project's calculations, one to a row; below them the deleted items that can still be restored. */
+html:has(.projects-page) { scrollbar-gutter: stable; }
+.projects-page .title-row { grid-template-rows: minmax(var(--ctl-h), auto); }
+.projects-page .status-note { line-height: calc(var(--ctl-h) / 2); overflow-wrap: anywhere; }
+@container workspace (width < 1100px) {
+  .projects-page .title-row { height: auto; }
+  .projects-page .title-row::after { margin-bottom: var(--space-4); }
+  .projects-page .title-row__status { min-height: var(--ctl-h); height: auto; }
+}
+
+.project-rows { min-height: calc(var(--rows) * var(--row-h) + (var(--rows) - 1) * var(--row-gap, 0px)); }
+.projects-page .tile.is-stale > :not(.tile__busy) { animation: none; opacity: var(--stale-opacity); }
+.project-list { --row-h: var(--ctl-h); --row-gap: var(--space-1); }
+.project { --row-h: calc(var(--ctl-h) + var(--space-9)); }
 .project-list ul, .calc-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.project-list ul { gap: var(--space-1); margin-bottom: var(--space-6); }
+.project-list ul { gap: var(--row-gap); }
 .project-item {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); width: 100%; min-height: var(--ctl-h);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); width: 100%; min-height: var(--row-h);
   padding: 0 var(--space-5); border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-2);
   font: 500 var(--fs-ui) var(--body); text-align: left; cursor: pointer;
 }
-.project-item:hover { background: var(--line); color: var(--ink); }
+.project-item:enabled:hover { background: var(--line); color: var(--ink); }
+.project-item:disabled, li.project-item { cursor: default; }
 .project-item.is-picked { background: var(--glass-fill); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--glass-border); }
-.project-item__name { min-width: 0; overflow-wrap: anywhere; }
+.project-item__name, .calc-row__label, .project .tile__title h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-item__count { flex: none; font-size: var(--fs-small); color: var(--muted); font-variant-numeric: tabular-nums; }
 .new-project, .rename { display: flex; align-items: center; gap: var(--space-4); }
 .new-project .ctl-wrap, .rename .ctl-wrap { flex: 1; min-width: 0; }
@@ -24,7 +38,19 @@
 .calc-row__tag { display: inline-block; padding: 1px var(--space-3); border-radius: var(--radius-pill); background: var(--glass-fill); font: 500 var(--fs-caption) var(--body); color: var(--ink-2); }
 .calc-row__meta { font-size: var(--fs-small); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .calc-row__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); flex: none; margin-left: auto; }
+.project .tile__title { flex: 1; }
+.project .tile__title h3 { display: block; }
+.project .calc-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; min-height: var(--row-h); align-content: center; }
+.project .calc-row__text { min-width: 0; }
+.project .calc-row__tag { flex: none; }
+.project .calc-row__meta { overflow-wrap: anywhere; }
 .project__empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); font-size: var(--fs-ui); color: var(--ink-2); }
-.project__empty span { margin-right: var(--space-4); }
 .project__empty .btn { text-decoration: none; }
 .deleted-list .calc-row__meta { overflow-wrap: anywhere; }
+
+@container (width <= 700px) {
+  /* A second line for the readout leaves room for both the values and the row controls on narrow tiles. */
+  .project .project-rows { --row-h: calc(var(--ctl-h) + var(--space-9) + var(--ctl-h-sm) + var(--space-3) + 1.45 * var(--fs-small)); }
+  .project .calc-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(var(--ctl-h-sm), auto) auto; }
+  .project .calc-row__text, .project .calc-row > .rename { grid-area: 2 / 1 / 3 / -1; }
+}
