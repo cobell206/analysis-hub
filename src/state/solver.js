@@ -36,6 +36,8 @@ export function startSolver() {
     // arrives, stale)
     if (data.free) {
       busy = false;
+      // (a queued design that has itself been replaced is dropped: the edit that replaced it has a request of its
+      // own on the way, from the subscription below, 40 ms after it settles)
       if (queued) { const d = queued; queued = null; if (d === design) send(d); }
     }
     if (data.id !== seq || sentDesign !== design) return;
