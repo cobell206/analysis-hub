@@ -1,5 +1,5 @@
 // The Settings drawer: every typed input of the page on screen, in tabs, beside the page (which makes room for it on
-// wide windows). Opened by the navbar's gear.
+// wide windows). Opened by the gear in the page's title row.
 import { useDrawer } from '../../hooks/useDrawer.js';
 import { IconButton } from '../../components/ui/Button.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
@@ -11,9 +11,9 @@ import { BeamSettings, LoadSettings as BeamLoads } from '../beam/BeamSettings.js
 import { JointLoads, JointSettings, TightenSettings } from '../joint/JointSettings.jsx';
 import { useJoint } from '../../state/joint.js';
 
-export function SettingsButton({ className }) {
+export function SettingsButton({ className, size }) {
   const open = useSettingsDrawer((s) => s.open);
-  return <IconButton className={className} icon="settings" label={open ? 'Close settings' : 'Settings'} aria-expanded={open} aria-controls="settings-drawer" onClick={() => useSettingsDrawer.getState().setOpen(!open)} />;
+  return <IconButton className={className} size={size} icon="settings" label={open ? 'Close settings' : 'Settings'} aria-expanded={open} aria-controls="settings-drawer" onClick={() => useSettingsDrawer.getState().setOpen(!open)} />;
 }
 
 const TABS = {

@@ -1,14 +1,14 @@
-// The app: the navbar with the page links and the page's section links, the page on screen (the heat sink at /, its
+// The app: the navbar with the page links, beside it the page on screen (the heat sink at /, its
 // sections at #th-*; the duct solver at /cfd; the beam calculator at /beam; the fasteners at /joints; projects at /projects), the
 // Settings drawer beside a calculator and, on the heat sink page, an agent's cards over it (where to look, a design
 // to load).
 import { useEffect } from 'react';
 import { Navbar } from './components/layout/Navbar.jsx';
 import { SettingsDrawer } from './features/settings/SettingsDrawer.jsx';
-import { ThermalNav, ThermalPage } from './features/thermal/ThermalPage.jsx';
-import { CfdNav, CfdPage } from './features/cfd/CfdPage.jsx';
-import { BeamNav, BeamPage } from './features/beam/BeamPage.jsx';
-import { JointNav, JointPage } from './features/joint/JointPage.jsx';
+import { ThermalPage } from './features/thermal/ThermalPage.jsx';
+import { CfdPage } from './features/cfd/CfdPage.jsx';
+import { BeamPage } from './features/beam/BeamPage.jsx';
+import { JointPage } from './features/joint/JointPage.jsx';
 import { ProjectsPage } from './features/projects/ProjectsPage.jsx';
 import { useSettingsDrawer } from './state/settingsDrawer.js';
 import { ProposalBanner } from './features/agent/ProposalBanner.jsx';
@@ -35,8 +35,8 @@ export default function Pages() {
   const page = useSettingsDrawer((s) => s.page), thermal = page === 'thermal', calculator = page !== 'projects', open = useSettingsDrawer((s) => s.open) && calculator;
   useEffect(() => { start(page); }, [page]);
   return <>
+    <Navbar page={page} />
     <div className={open ? 'workspace workspace--open' : 'workspace'}>
-      <Navbar page={page}>{thermal ? <ThermalNav /> : page === 'cfd' ? <CfdNav /> : page === 'beam' ? <BeamNav /> : page === 'joint' ? <JointNav /> : null}</Navbar>
       {thermal ? <ThermalPage /> : page === 'cfd' ? <CfdPage /> : page === 'beam' ? <BeamPage /> : page === 'joint' ? <JointPage /> : <ProjectsPage />}
     </div>
     {calculator && <SettingsDrawer page={page} />}

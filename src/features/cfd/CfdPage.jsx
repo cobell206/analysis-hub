@@ -2,6 +2,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
+import { SettingsButton } from '../settings/SettingsDrawer.jsx';
 import { Bento, Section, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Table } from '../../components/ui/Table.jsx';
@@ -13,21 +14,13 @@ import { DropZone } from './DropZone.jsx';
 import { Checks, Convergence, KeyNumbers, LayerPanel, ResultOpen, RunStatus } from './result/index.js';
 import { cdText, FIDELITIES, numberText, resultRun, runLine } from './result/format.js';
 
-const SECTIONS = [['cfd-results', 'Results'], ['cfd-convergence', 'Convergence'], ['cfd-runs', 'Runs']];
 const hasOpenCalculation = (s) => !!s.open.cfd;
 const CfdViewport = lazy(() => import('./CfdViewport.jsx').then(({ CfdViewport }) => ({ default: CfdViewport })));
-
-export function CfdNav() {
-  const showRuns = useProjects(hasOpenCalculation);
-  return <nav className="navbar__links cfd-nav" aria-label="Sections">
-    {SECTIONS.map(([id, label]) => (showRuns || id !== 'cfd-runs') && <a key={id} href={`#${id}`}>{label}</a>)}
-  </nav>;
-}
 
 function CfdTitle() {
   const part = usePart((s) => s.part), setup = usePart((s) => s.setup);
   return <TitleRow title="CFD" what={part && runLine(part, setup)} status={<RunStatus />}
-    actions={<><RunButton /><SaveBar kind="cfd" /></>} />;
+    actions={<><RunButton /><SaveBar kind="cfd" /><SettingsButton size="sm" /></>} />;
 }
 
 function RunButton() {

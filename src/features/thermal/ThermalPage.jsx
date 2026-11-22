@@ -1,8 +1,9 @@
 // The thermal page: a heat sink design tool. The results (the temperature field in 3D, or the CFD check on this
 // design, and beside it the key numbers, the axial temperature profile, the transient run and the operating point) and
 // which change helps most (a setting moved either way, one over a wider range, the other fin types). How far to trust the numbers is with the thermal resistance (KeyNumbers). Every input is in the
-// Settings drawer (the navbar's gear); the solver (engine/thermal) runs in a worker on every change.
+// Settings drawer (the title row's gear); the solver (engine/thermal) runs in a worker on every change.
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
+import { SettingsButton } from '../settings/SettingsDrawer.jsx';
 import { Bento, Section, SectionRow, TitleRow, TitleStatus } from '../../components/layout/Bento.jsx';
 import { Status } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
@@ -18,16 +19,8 @@ import { Sensitivity } from './Sensitivity.jsx';
 import { ThermalOptimize } from './ThermalOptimize.jsx';
 import { ThermalDock, TimeTile } from './Transient.jsx';
 
+// The page's sections, by id: where an agent's pointer can send the reader (features/agent/PointerCard).
 export const SECTIONS = [['th-field', 'Results'], ['th-sensitivity', 'Sensitivity'], ['th-fin-types', 'Fin types'], ['th-optimization', 'Optimization']];
-
-// The section links, in the navbar: the one way to move around the page.
-export function ThermalNav() {
-  return (
-    <nav className="navbar__links" aria-label="Sections">
-      {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
-    </nav>
-  );
-}
 
 const PAGE_HINT = 'Conduction in the base and fins, coupled to the coolant between them, with published correlations for heat transfer and pressure drop. Method and validation are in docs/thermal-solver.md.';
 const FIELD_HINT = 'The 3D view: drag to orbit, ctrl-scroll to zoom, shift-drag to pan; slice at x, y or z to see inside (the part between the cut and the camera is taken away); click a fin or pin to follow it in the axial profile.';
@@ -61,7 +54,7 @@ function ThermalTitle({ solve, design, failed }) {
   let status = null;
   if (failed) status = <TitleStatus icon={<Status state="crit" size="sm" label="Can't solve" />} text={solve.error} />;
   else if (solve.status !== 'done' || solve.resultDesign !== design) status = <TitleStatus icon={<Icon name="spinner" className="icon-spin" />} text="Solving…" />;
-  return <TitleRow title="Thermal" hint={PAGE_HINT} what={what} status={status} actions={<SaveBar kind="heatsink" />} />;
+  return <TitleRow title="Thermal" hint={PAGE_HINT} what={what} status={status} actions={<><SaveBar kind="heatsink" /><SettingsButton size="sm" /></>} />;
 }
 
 export function ThermalPage() {

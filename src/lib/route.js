@@ -1,14 +1,15 @@
 // Which page the address names: /projects is what the user keeps, /cfd the duct solver, /beam the beam calculator, /joints the fasteners,
 // anything else the heat sink.
+// Each page has an icon (components/ui/Icon) for its link in the navbar.
 // Page links are real links (they open in a new tab, the back button works); a plain click swaps the page without a
 // reload. The page store is notified for both kinds of navigation.
 
 export const PAGES = [
-  { value: 'projects', path: '/projects', label: 'Projects' },
-  { value: 'thermal', path: '/', label: 'Heat sink' },
-  { value: 'cfd', path: '/cfd', label: 'CFD' },
-  { value: 'beam', path: '/beam', label: 'Beam' },
-  { value: 'joint', path: '/joints', label: 'Fasteners' },
+  { value: 'projects', path: '/projects', label: 'Projects', icon: 'folder' },
+  { value: 'thermal', path: '/', label: 'Heat sink', icon: 'heatsink' },
+  { value: 'cfd', path: '/cfd', label: 'CFD', icon: 'flow' },
+  { value: 'beam', path: '/beam', label: 'Beam', icon: 'beam' },
+  { value: 'joint', path: '/joints', label: 'Fasteners', icon: 'bolt' },
 ];
 
 const pageOf = (path) => PAGES.find((p) => p.path !== '/' && path.replace(/\/+$/, '') === p.path)?.value || 'thermal';
