@@ -43,3 +43,7 @@ export function loadJSON(key, fallback) {
 export function saveJSON(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or blocked */ }
 }
+
+// A required factor as the pages write it (1.5, 2, 1.25). A stored design can hold anything in its place (the empty
+// frame of a design that cannot be solved is drawn from it), so anything that is not a number reads as a dash.
+export const requiredText = (v) => (Number.isFinite(v) ? `${+v.toFixed(2)}` : '–');

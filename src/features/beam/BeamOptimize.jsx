@@ -8,6 +8,7 @@ import { SERIES, rankSections, verdict } from '../../lib/beam/optimize.js';
 import { standardName } from '../../lib/beam/sections.js';
 import { sectionOutline } from '../../engine/beam/section.js';
 import { useBeam } from '../../state/beam.js';
+import { requiredText } from '../../lib/format.js';
 import { num, useUnits } from './format.js';
 
 const SERIES_OPTIONS = [{ value: 'all', label: 'All' }, ...SERIES.map((s) => ({ value: s, label: s }))];
@@ -35,7 +36,7 @@ export function BeamOptimize({ design, result, stale }) {
     const o = sectionOutline(design.section);
     return { name: 'Current section', ...verdict(design, result), depth: o.h, width: o.w, size: o.h * o.w };
   }, [design, result]);
-  return <Ranking title={g.title} state={result ? undefined : 'empty'} unit={`factor of safety ≥ ${+need.toFixed(2)}${limit > 0 ? `, deflection ≤ L/${limit}` : ''}`} hint={HINT[goal] + UNCHECKED}
+  return <Ranking title={g.title} state={result ? undefined : 'empty'} unit={`factor of safety ≥ ${requiredText(need)}${limit > 0 ? `, deflection ≤ L/${limit}` : ''}`} hint={HINT[goal] + UNCHECKED}
     nameLabel="Section" firstTag={g.tag} none="No size in this series meets both criteria."
     pickers={[{ label: 'Objective', value: goal, onChange: setGoal, options: GOAL_OPTIONS }, { label: 'Series', value: series, onChange: setSeries, options: SERIES_OPTIONS }]}
     columns={[

@@ -12,12 +12,15 @@ const fixtures = {
 
     export function solveBeam(design) {
       if (design.L <= 0) throw Object.assign(new Error('The beam needs a positive length.'), { expose: true });
-      if (!isLoaded(design)) return {};
       const section = sectionProps(design.section), material = materialOf(design);
+      // (as the real solver: an unloaded beam still has a result, with no finite factor of safety)
+      if (!isLoaded(design)) return { section, material, flags: [], unchecked: [], x: [0, design.L], V: [0, 0], M: [0, 0], v: [0, 0], sigmaTop: [0, 0], sigmaBot: [0, 0],
+        max: { V: { value: 0 }, M: { value: 0 }, v: { value: 0 }, sigma: { value: 0 }, tau: { value: 0 } },
+        summary: { EI: material.E * 1000 * section.I, safety: Infinity, governs: 'bending', ratio: Infinity, load: 0, mass: 50 }, reactions: [] };
       return {
         section, material, x: [0, design.L], V: [500, -500], M: [0, 300000], v: [0, 1], sigmaTop: [0, -8], sigmaBot: [0, 8],
         max: { V: { value: 500 }, M: { value: 300000 }, v: { value: 1 }, sigma: { value: 8 }, tau: { value: 1 } },
-        summary: { EI: material.E * 1000 * section.I, safety: 25, governs: 'bending', ratio: 2000, load: 1000, mass: 50 },
+        summary: { EI: material.E * 1000 * section.I, safety: globalThis.fixtureSafety ?? 25, governs: 'bending', ratio: 2000, load: 1000, mass: 50 },
         reactions: [{ x: 0, F: 500, M: 0, kind: 'pin' }],
       };
     }
@@ -61,7 +64,7 @@ register(new URL(`data:text/javascript,${encodeURIComponent(`
 const { TitleRow } = await import('../src/components/layout/Bento.jsx');
 const { Solved } = await import('../src/components/layout/Solved.jsx');
 const { Ranking } = await import('../src/components/calc/Ranking.jsx');
-const { BeamNav, BeamPage } = await import('../src/features/beam/BeamPage.jsx');
+const { BeamContent, BeamNav, BeamPage } = await import('../src/features/beam/BeamPage.jsx');
 const { JointPage } = await import('../src/features/joint/JointPage.jsx');
 const { useBeam } = await import('../src/state/beam.js');
 const { useJoint } = await import('../src/state/joint.js');
@@ -96,7 +99,7 @@ test('an unloaded beam keeps every section, nav link and plot axis with its load
   for (const label of ['Point load', 'Distributed load', 'Moment', 'Self-weight']) {
     assert.match(html, new RegExp(`<button(?:(?!disabled)[^>])*>(?:(?!</button>).)*${label}</button>`));
   }
-  assert.doesNotMatch(html, /No load on the beam|aria-label="Reset"|>0 kN\/m</);
+  assert.doesNotMatch(html, /No load on the beam|aria-label="Reset to defaults"|>0 kN\/m</);
   assert.match(html, /aria-label="Cross-section"/);
   assert.match(html, /<dt>E<\/dt><dd><span class="ph"/);
   assert.match(html, /Factor of safety<\/span><span class="stat__value"><span class="ph"/);
@@ -110,18 +113,50 @@ test('an unloaded beam keeps every section, nav link and plot axis with its load
   const frames = (markup) => [...markup.matchAll(/<svg[^>]*style="height:([^"]+)" class="chart__svg"/g)].map((match) => match[1]);
   assert.equal(frames(ready).length, 4);
   assert.deepEqual(frames(ready), frames(html));
-  assert.doesNotMatch(ready, /is-empty|beam-unloaded|aria-label="Reset"/);
+  assert.doesNotMatch(ready, /is-empty|beam-unloaded|aria-label="Reset to defaults"/);
   assert.match(ready, /IPE 200.*<button(?:(?!disabled)[^>])*>Use<\/button>/);
+});
+
+test('the load buttons are not offered over the last solved beam kept through an invalid edit', () => {
+  const design = useBeam.getState().design, unloaded = { ...design, loads: [], selfWeight: false };
+  const content = (state) => renderToStaticMarkup(createElement(BeamContent, { design: unloaded, result: {}, state }));
+  assert.match(content(undefined), />Point load<\/button>/);
+  assert.match(content('empty'), />Point load<\/button>/);
+  assert.doesNotMatch(content('stale'), /Point load|Distributed load|Self-weight/);
+});
+
+test('a solved beam with no finite factor of safety shows a dash and its stresses, not the empty frame', (t) => {
+  globalThis.fixtureSafety = Infinity;
+  t.after(() => { delete globalThis.fixtureSafety; });
+  const html = renderDesign(BeamPage, useBeam, useBeam.getState().design);
+  assert.match(html, /Factor of safety<\/span><span class="stat__value">–<\/span>/);
+  const ends = html.match(/class="safety__ends">.*?<\/div>/)?.[0];
+  assert.ok(ends);
+  assert.doesNotMatch(ends, /class="ph"/);
+  assert.match(ends, /bending stress.*yield strength/);
+  assert.doesNotMatch(html, /is-empty beam-numbers/);
 });
 
 test('an initially unsolvable Beam renders the empty frame, visible reason and Reset', () => {
   const design = useBeam.getState().design;
   const html = renderDesign(BeamPage, useBeam, { ...design, L: 0 });
   assert.match(html, /title-row__status.*status--crit.*title-row__status-text">The beam needs a positive length\./);
-  assert.match(html, /title-row__actions.*aria-label="Reset".*aria-label="Save to a project"/);
+  assert.match(html, /title-row__actions.*aria-label="Reset to defaults".*aria-label="Save to a project"/);
   assert.match(html, /class="solved is-empty"/);
   assert.match(html, /id="beam-equations"/);
   assert.doesNotMatch(html, /solve-error|class="solved is-stale"/);
+});
+
+test('a stored design with a required factor that is not a number still renders its empty frame and Reset', () => {
+  for (const safety of ['1.5', 'bad', null]) {
+    const beam = renderDesign(BeamPage, useBeam, { ...useBeam.getState().design, L: 0, safety });
+    assert.match(beam, /class="solved is-empty"/);
+    assert.match(beam, /aria-label="Reset to defaults"/);
+    if (safety !== null) assert.match(beam, /required ≥ –/);
+    const joint = renderDesign(JointPage, useJoint, { ...useJoint.getState().design, safety });
+    assert.match(joint, /class="solved is-empty"/);
+    assert.match(joint, /aria-label="Reset to defaults"/);
+  }
 });
 
 test('an initially unsolvable joint keeps the frame for bolted, pattern and pinned designs', () => {
@@ -129,7 +164,7 @@ test('an initially unsolvable joint keeps the frame for bolted, pattern and pinn
   for (const [kind, pattern] of [['bolt', false], ['bolt', true], ['pin', false]]) {
     const html = renderDesign(JointPage, useJoint, { ...design, kind, bolt: { ...design.bolt, pattern: { ...design.bolt.pattern, on: pattern } } });
     assert.match(html, /title-row__status.*status--crit.*title-row__status-text">The joint needs valid dimensions\./);
-    assert.match(html, /title-row__actions.*aria-label="Reset"/);
+    assert.match(html, /title-row__actions.*aria-label="Reset to defaults"/);
     assert.match(html, /class="solved is-empty"/);
     for (const id of ['joint-results', 'joint-checks', 'joint-optimization', 'joint-equations']) assert.ok(html.includes(`id="${id}"`));
     assert.match(html, /class="tile [^"]*is-empty beam-numbers joint-numbers"/);
@@ -151,7 +186,7 @@ test('Solved keeps the last readout during an invalid edit and clears the error 
       design: designs[stage],
       result: results[stage],
       error: stage === 1 ? 'Invalid dimensions.' : undefined,
-      onReset() {},
+      onReset() {}, onRestore() {},
       title: ({ reset, ...slots }) => createElement(TitleRow, { ...slots, title: 'Calculator', actions: reset }),
       children: (shown) => createElement('output', null, `${shown.design.label} · ${shown.result?.value}`),
     });
@@ -160,12 +195,14 @@ test('Solved keeps the last readout during an invalid edit and clears the error 
   }
   const html = renderToStaticMarkup(createElement(Edit, { stopAt: 1 }));
   assert.match(html, /title-row__status-text">Invalid dimensions\./);
-  assert.match(html, /title-row__actions.*aria-label="Reset"/);
-  assert.match(html, /class="solved is-stale"><output>Valid design · 12\.3<\/output>/);
-  assert.doesNotMatch(html, /solve-error| inert=""|Invalid design/);
+  // with a design that solved before, the way out is back to it, not to the defaults
+  assert.match(html, /title-row__actions.*aria-label="Back to the last design that solved"/);
+  assert.doesNotMatch(html, /Reset to defaults/);
+  assert.match(html, /class="solved is-stale" inert=""><output>Valid design · 12\.3<\/output>/);
+  assert.doesNotMatch(html, /solve-error|Invalid design/);
   const recovered = renderToStaticMarkup(createElement(Edit, { stopAt: 2 }));
   assert.match(recovered, /class="solved"><output>Repaired design · 45\.6<\/output>/);
-  assert.doesNotMatch(recovered, /is-stale|aria-label="Reset"|Invalid dimensions/);
+  assert.doesNotMatch(recovered, /is-stale| inert=""|Reset to defaults|Back to the last design|Invalid dimensions/);
 });
 
 test('a held ranking only disables applying a recommendation', () => {

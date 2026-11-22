@@ -208,7 +208,7 @@ export function JointPage() {
   return (
     <div className="page">
       <main className="page__body">
-        <Solved design={design} {...solved} onReset={() => useJoint.getState().reset()} title={(slots) => <JointTitle design={design} {...slots} />}>
+        <Solved design={design} {...solved} onReset={() => useJoint.getState().reset()} onRestore={(d) => useJoint.getState().load(d)} title={(slots) => <JointTitle design={design} {...slots} />}>
           {(s) => <JointContent {...s} />}
         </Solved>
       </main>

@@ -13,6 +13,7 @@ import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { usePalette } from '../../hooks/useTheme.js';
 import { solveBeam } from '../../engine/beam/index.js';
 import { SUPPORTS, deflectionLimit, isLoaded, requiredSafety } from '../../lib/beam/design.js';
+import { requiredText } from '../../lib/format.js';
 import { SHAPES } from '../../engine/beam/section.js';
 import { standardName } from '../../lib/beam/sections.js';
 import { useBeam } from '../../state/beam.js';
@@ -88,7 +89,7 @@ function BeamNumbers({ result, design }) {
   return (
     <Tile className="beam-numbers" state={result ? undefined : 'empty'}>
       <div className="safety">
-        <Stat label={<>Factor of safety{tip('what the factor of safety leaves out', unchecked)}</>} value={state && num(n)} state={state} sub={`required ≥ ${+need.toFixed(2)}`} />
+        <Stat label={<>Factor of safety{tip('what the factor of safety leaves out', unchecked)}</>} value={s && (state ? num(n) : '–')} state={state} sub={`required ≥ ${requiredText(need)}`} />
         {state && (
           <span className="visually-hidden">{state === 'crit' ? 'over yield' : state === 'warn' ? 'under the required factor' : 'meets the required factor'}</span>
         )}
@@ -97,8 +98,8 @@ function BeamNumbers({ result, design }) {
           <span className="safety__allowed" style={{ left: `${100 / need}%` }} />
         </div>
         <div className="safety__ends">
-          <span>{state ? U.stress(stress) : <Ph />} {shear ? 'shear stress' : 'bending stress'}</span>
-          <span>{state ? U.stress(limit) : <Ph />} {shear ? 'shear yield strength' : 'yield strength'}</span>
+          <span>{s ? U.stress(stress) : <Ph />} {shear ? 'shear stress' : 'bending stress'}</span>
+          <span>{s ? U.stress(limit) : <Ph />} {shear ? 'shear yield strength' : 'yield strength'}</span>
         </div>
       </div>
       <div className="beam-numbers__row">
@@ -120,7 +121,8 @@ function BeamTitle({ design, reset, ...slots }) {
   return <TitleRow title="Beam" hint={PAGE_HINT} what={what} actions={<>{reset}<SaveBar kind="beam" /></>} {...slots} />;
 }
 
-function BeamContent({ design, result, state, canAddLoads }) {
+// (exported for its markup test)
+export function BeamContent({ design, result, state }) {
   const hoverX = useBeam((s) => s.hoverX), setHoverX = useBeam((s) => s.setHoverX);
   const C = usePalette(), U = useUnits();
   // the plots' left margin, so the diagram's x scale is theirs
@@ -129,6 +131,9 @@ function BeamContent({ design, result, state, canAddLoads }) {
   const drawn = useMemo(() => plots(r, C, U), [r, C, U]);
   // the crosshair is kept in mm; the plots read and set it in their own unit
   const xk = drawn.xk, hover = r ? hoverX : null, empty = r ? undefined : 'empty';
+  // The buttons add to the design in the store, so they show only while the frame under them is that design's:
+  // not over the last solved design kept through an edit that cannot be solved.
+  const canAddLoads = !isLoaded(design) && state !== 'stale';
   return <>
     <Section id="beam-results" title="Analysis">
       <Bento>
@@ -163,8 +168,8 @@ export function BeamPage() {
   return (
     <div className="page">
       <main className="page__body">
-        <Solved design={design} {...solved} onReset={() => useBeam.getState().reset()} title={(slots) => <BeamTitle design={design} {...slots} />}>
-          {(s) => <BeamContent {...s} canAddLoads={!isLoaded(design)} />}
+        <Solved design={design} {...solved} onReset={() => useBeam.getState().reset()} onRestore={(d) => useBeam.getState().load(d)} title={(slots) => <BeamTitle design={design} {...slots} />}>
+          {(s) => <BeamContent {...s} />}
         </Solved>
       </main>
     </div>
