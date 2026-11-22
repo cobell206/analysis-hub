@@ -5,7 +5,7 @@
 // replaced are a click away (the tile's Back button).
 import { Tile } from '../../components/layout/Bento.jsx';
 import { Button } from '../../components/ui/Button.jsx';
-import { Status } from '../../components/ui/display.jsx';
+import { Ph, Status } from '../../components/ui/display.jsx';
 import { Table } from '../../components/ui/Table.jsx';
 import { FIN_DEFAULTS, FIN_TYPES, finOfType, flowIsSet } from '../../lib/thermal/design.js';
 import { useThermal } from '../../state/thermal.js';
@@ -22,48 +22,61 @@ const signed = (v, dec, unit) => `${fmt(v, dec, true).replace(/^[+−]?0(\.0+)?$
 const same = (a, b) => Object.keys(b).every((k) => a[k] === b[k]);
 const perMass = (q) => 1 / (q.Rth * q.mass);
 
-export function FinTypes({ compare, busy, design, result }) {
+export function FinTypes({ solve, design, state }) {
   const before = useThermal((s) => s.finBefore), st = useThermal.getState();
-  const now = compare?.find((c) => c.current);
+  const { compare, result, compareBase } = solve;
+  const now = compare?.find((c) => c.current), byType = new Map(compare?.filter((c) => !c.current).map((c) => [c.type, c]));
   // the other types, and this one at its defaults when the design's sizes differ from them
-  const rows = (compare || []).filter((c) => !c.current && (c.type !== design.fin.type || !same(design.fin, FIN_DEFAULTS[c.type])));
-  const d = (c) => (now?.ok && c.ok ? { T: c.Tpeak - now.Tpeak, dp: c.dp - now.dp, mass: c.mass - now.mass, G: perMass(c) / perMass(now) } : null);
-  rows.sort((a, b) => (d(a)?.T ?? Infinity) - (d(b)?.T ?? Infinity));
-  const s = result.summary, gains = rows.map((c) => -(d(c)?.T ?? 0)), max = Math.max(0, ...gains), unit = dpUnit(s.dp);
-  const G = 1 / (s.Rth * result.mass), dpShown = flowIsSet(design);
+  const rows = FIN_TYPES.filter(({ value }) => value !== design.fin.type || !same(design.fin, FIN_DEFAULTS[value])).map(({ value: type }) => {
+    const c = byType.get(type);
+    const delta = now?.ok && c?.ok ? { T: c.Tpeak - now.Tpeak, dp: c.dp - now.dp, mass: c.mass - now.mass, G: perMass(c) / perMass(now) } : null;
+    return { type, delta, error: c?.error };
+  });
+  rows.sort((a, b) => (a.delta?.T ?? Infinity) - (b.delta?.T ?? Infinity));
+  const s = result?.summary, max = Math.max(0, ...rows.map(({ delta }) => -(delta?.T ?? 0)));
+  const own = s && { ...s, mass: result.mass, limit: solve.resultDesign?.limit ?? design.limit };
+  const baseline = compareBase ?? own, at = baseline?.dp, unit = dpUnit(at);
+  const dpShown = flowIsSet(design);
+  // (held: the design cannot be solved, so the last comparison stays dimmed and none is on its way)
+  const tileState = state === 'held' ? (compare ? 'held' : 'empty')
+    : state === 'stale' || (compare && solve.compareId !== solve.id) ? 'stale' : compare ? undefined : state === 'empty' ? 'empty' : 'loading';
   const back = before && !same(design.fin, before) && (
     <Button size="sm" icon="undo" title={`Back to ${label(before.type).toLowerCase()}, ${sizes(before)}`} onClick={st.restoreFin}>Back to {label(before.type).toLowerCase()}</Button>
   );
   return (
-    <Tile flush title="Fin type comparison" hint={HINT} actions={back} className="alt-fins" busy={busy}>
+    <Tile flush title="Fin type comparison" hint={HINT} actions={back} className="alt-fins" state={tileState}>
       <Table variant="readout" aria-label="Each fin type against this design">
         <thead><tr><th scope="col">Fin type</th><th scope="col">Peak source</th>{dpShown && <th scope="col">Δp</th>}<th scope="col">Mass</th><th scope="col">W/(K·kg)</th></tr></thead>
         <tbody>
           <tr className="is-current">
             <th scope="row"><Name type={design.fin.type} name="Current design" sub={`${label(design.fin.type)}, ${sizes(design.fin)}`} /></th>
-            <td>{fmt(s.Tpeak, 1)} °C</td>{dpShown && <td>{dpText(s.dp)}</td>}<td>{fmt(result.mass * 1000, 0)} g</td><td>{fmt(G, 1)}</td>
+            {/* the design the rows below were compared against: the last one's until this design's comparison arrives */}
+            <td>{baseline ? `${fmt(baseline.Tpeak, 1)} °C` : <Ph />}</td>{dpShown && <td>{baseline ? dpText(baseline.dp) : <Ph />}</td>}
+            <td>{baseline ? `${fmt(baseline.mass * 1000, 0)} g` : <Ph />}</td><td>{baseline ? fmt(perMass(baseline), 1) : <Ph />}</td>
           </tr>
-          {!compare && <tr><th scope="row">…</th><td colSpan={dpShown ? 4 : 3} /></tr>}
-          {rows.map((c) => {
-            const x = d(c), T = s.Tpeak + (x?.T ?? 0), state = T > design.limit ? 'crit' : design.limit - T < 5 ? 'warn' : null;
-            const fin = c.fin ?? finOfType(c.type, design.fin), use = () => st.setFinType(c.type, true);
+          {rows.map(({ type, delta: x, error }) => {
+            const margin = baseline?.limit - baseline?.Tpeak - (x?.T ?? 0);
+            const limitState = margin < 0 ? 'crit' : margin < 5 ? 'warn' : null;
+            const fin = finOfType(type, design.fin), use = () => st.setFinType(type, true);
             return (
-              <tr key={c.type} className="alt-fins__row" onClick={use}>
+              <tr key={type} className="alt-fins__row" onClick={use}>
                 <th scope="row">
-                  <Name type={c.type} name={<button type="button" className="sensitivity__pick" title={`Switch to ${label(c.type).toLowerCase()}, ${sizes(fin)}`}>{label(c.type)}</button>} sub={sizes(fin)} />
+                  <Name type={type} name={<button type="button" className="sensitivity__pick" title={`Switch to ${label(type).toLowerCase()}, ${sizes(fin)}`}>{label(type)}</button>} sub={sizes(fin)} />
                 </th>
                 {x ? <>
                   <td>
                     <span className="sensitivity__gain">
-                      {state && <Status state={state} size="sm" label={state === 'crit' ? 'over the limit' : 'near the limit'} />}
+                      {limitState && <Status state={limitState} size="sm" label={limitState === 'crit' ? 'over the limit' : 'near the limit'} />}
                       <span className="sensitivity__track" aria-hidden="true">{x.T < 0 && <span className="sensitivity__bar" style={{ width: `${(100 * -x.T) / max}%` }} />}</span>
                       <Delta text={signed(x.T, 1, '°C')} v={x.T} />
                     </span>
                   </td>
-                  {dpShown && <td><Delta text={signed(dpOut(x.dp, s.dp), unit === 'kPa' ? 2 : 1, unit)} v={x.dp} /></td>}
+                  {dpShown && <td><Delta text={signed(dpOut(x.dp, at), unit === 'kPa' ? 2 : 1, unit)} v={x.dp} /></td>}
                   <td><Delta text={signed(x.mass * 1000, 0, 'g')} v={x.mass} /></td>
-                  <td><span className={x.G > 1.005 ? 'delta delta--better' : x.G < 0.995 ? 'delta delta--worse' : undefined}>{fmt(G * x.G, 1)}</span></td>
-                </> : <td colSpan={dpShown ? 4 : 3} className="sensitivity__none">{c.ok ? '…' : c.error.split(/[:.]/)[0]}</td>}
+                  <td><span className={x.G > 1.005 ? 'delta delta--better' : x.G < 0.995 ? 'delta delta--worse' : undefined}>{fmt(x.G * perMass(baseline), 1)}</span></td>
+                </> : error ? <td colSpan={dpShown ? 4 : 3} className="sensitivity__none">{error}</td> : <>
+                  <td><Ph /></td>{dpShown && <td><Ph /></td>}<td><Ph /></td><td><Ph /></td>
+                </>}
               </tr>
             );
           })}

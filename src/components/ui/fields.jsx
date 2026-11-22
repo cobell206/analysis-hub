@@ -17,7 +17,7 @@ export function Field({ label, htmlFor, children, className, row }) {
 // Number input that keeps what the user is typing (so "1." or "−" survive) and takes outside changes
 // only while it is not focused. onCommit(number) runs on every parseable edit and may return an error
 // message, which is shown as the browser's validation bubble.
-export function NumberInput({ id, value, onCommit, unit, step, min, max, size, width, stepper = size !== 'sm', label, solo, className }) {
+export function NumberInput({ id, value, onCommit, unit, step, min, max, size, width, stepper = size !== 'sm', label, solo, className, placeholder }) {
   const ref = useRef(null);
   const [text, setText] = useState(show(value));
   const focused = useRef(false);
@@ -55,6 +55,7 @@ export function NumberInput({ id, value, onCommit, unit, step, min, max, size, w
       type="number"
       inputMode="decimal"
       value={text}
+      placeholder={placeholder}
       step="any"
       min={min}
       max={max}

@@ -75,19 +75,15 @@ export function ThermalPage() {
       <main className="page__body">
         <ThermalTitle solve={solve} design={design} failed={!ok} />
         <Results solve={solve} design={design} transient={transient} state={state} runState={runState} />
-        {r && <>
-          <Sensitivity solve={solve} design={design} failed={!ok} />
-          <SectionRow>
-            <Section id="th-fin-types" title="Fin types" className="section-row__wide">
-              <Bento>
-                <FinTypes compare={solve.compare} busy={ok && (!solve.steady || solve.compareId !== solve.id)} design={design} result={r} />
-              </Bento>
-            </Section>
-            <Section id="th-optimization" title="Optimization" className="section-row__narrow">
-              <ThermalOptimize design={design} result={r} />
-            </Section>
-          </SectionRow>
-        </>}
+        <Sensitivity solve={solve} design={design} state={state} />
+        <SectionRow>
+          <Section id="th-fin-types" title="Fin types" className="section-row__wide">
+            <Bento><FinTypes solve={solve} design={design} state={state} /></Bento>
+          </Section>
+          <Section id="th-optimization" title="Optimization" className="section-row__narrow">
+            <ThermalOptimize design={design} result={r} state={state} />
+          </Section>
+        </SectionRow>
       </main>
       {transient && <ThermalDock run={run} state={runState} />}
     </div>
