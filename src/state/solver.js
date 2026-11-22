@@ -7,17 +7,22 @@
 import { useThermal } from './thermal.js';
 import { designErrors } from '../lib/thermal/design.js';
 
-let worker = null, busy = false, queued = null, seq = 0, timer = null;
+let worker = null, busy = false, queued = null, seq = 0, timer = null, sentDesign = null;
 
 function send(design) {
   busy = true;
+  sentDesign = design;
   worker.postMessage({ id: ++seq, design, focus: useThermal.getState().sensPick });
 }
 
 function request(design) {
   const errors = designErrors(design);
-  if (errors.length) { useThermal.setState((s) => ({ solve: { ...s.solve, status: 'error', error: errors.join(' ') } })); return; }
-  useThermal.setState((s) => ({ solve: { ...s.solve, status: 'solving', steady: false, error: null } }));
+  if (errors.length) {
+    queued = null;
+    useThermal.setState((s) => ({ solve: { ...s.solve, status: 'error', error: errors.join(' '), errorDesign: design } }));
+    return;
+  }
+  useThermal.setState((s) => ({ solve: { ...s.solve, status: 'solving', steady: false, error: null, errorDesign: null } }));
   if (busy) queued = design; else send(design);
 }
 
@@ -25,36 +30,66 @@ export function startSolver() {
   if (worker) return;
   worker = new Worker(new URL('../workers/thermal.js', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data }) => {
+    const design = useThermal.getState().design;
     // the worker answers with the design's result ('free': it takes the next design), then the fin types compared,
     // the sensitivity and a setting's curve, each kept with the id of the design it is for (on screen until the next
     // arrives, stale)
     if (data.free) {
       busy = false;
-      if (queued) { const d = queued; queued = null; send(d); }
+      // (a queued design that has itself been replaced is dropped: the edit that replaced it has a request of its
+      // own on the way, from the subscription below, 40 ms after it settles)
+      if (queued) { const d = queued; queued = null; if (d === design) send(d); }
     }
-    if (data.id !== seq) return; // an older design's answer
-    if (data.error) { useThermal.setState((s) => ({ solve: { ...s.solve, status: 'error', error: data.error } })); return; }
-    if (data.compare) { useThermal.setState((s) => ({ solve: { ...s.solve, compare: data.compare, compareId: data.id } })); return; }
-    if (data.sensitivity) { useThermal.setState((s) => ({ solve: { ...s.solve, sensitivity: data.sensitivity, sensitivityId: data.id } })); return; }
-    if (data.curve) { useThermal.setState((s) => ({ solve: { ...s.solve, curve: data.curve, curveId: data.id } })); return; }
-    let r = data.result;
-    const prev = useThermal.getState().solve.result;
-    if (r.pending && prev) {
-      // the steady part of a new solve, its run to follow: keep the last run on screen meanwhile, its frames too if
-      // the mesh is the same shape (an edit of power or flow), else the views show the new steady field
-      const same = prev.steady.base.length === r.steady.base.length && prev.steady.fin.length === r.steady.fin.length && prev.steady.fluid.length === r.steady.fluid.length;
-      r = { ...r, series: prev.series, frames: same ? prev.frames : [], stats: { ...r.stats, steps: prev.stats.steps, msTransient: prev.stats.msTransient } };
+    if (data.id !== seq || sentDesign !== design) return;
+    if (data.error) { useThermal.setState((s) => ({ solve: { ...s.solve, status: 'error', error: data.error, errorDesign: design } })); return; }
+    // (the worker sends a design's result before its comparison and its sensitivity, so the result is there to read)
+    if (data.compare) {
+      useThermal.setState((s) => {
+        const { summary: { Tpeak, Rth, dp }, mass } = s.solve.result;
+        return { solve: { ...s.solve, compare: data.compare, compareId: data.id, compareBase: { Tpeak, Rth, dp, mass, limit: design.limit } } };
+      });
+      return;
     }
-    const S = r.series, end = S.t.length ? S.t[S.t.length - 1] : null;
-    // a new run opens at its hottest moment; the same run length keeps the time on screen (an edit while scrubbing)
-    const prevEnd = prev?.series.t.length ? prev.series.t[prev.series.t.length - 1] : null;
-    const hottest = () => S.t[S.peak.indexOf(Math.max(...S.peak))];
-    useThermal.setState((s) => ({
-      solve: { ...s.solve, status: r.pending || queued ? 'solving' : 'done', steady: !queued, result: r, id: data.id, error: null },
-      pb: { ...s.pb, t: end === null ? null : s.pb.t !== null && end === prevEnd ? s.pb.t : hottest(), playing: s.pb.playing && end !== null && end === prevEnd },
-    }));
+    if (data.sensitivity) {
+      const { sensitivity, id } = data;
+      useThermal.setState((s) => ({ solve: { ...s.solve, ...(sensitivity.error
+        ? { sensitivityError: { id, text: sensitivity.error } }
+        : { sensitivity, sensitivityId: id, sensitivityDp: s.solve.result.summary.dp, sensitivityError: null }) } }));
+      return;
+    }
+    if (data.curve) {
+      const { curve, id } = data;
+      useThermal.setState((s) => ({ solve: { ...s.solve, ...(curve.error
+        ? { curveError: { id, path: curve.path, text: curve.error } }
+        : { curve, curveId: id, curveLimit: design.limit, curveError: null }) } }));
+      return;
+    }
+    const incoming = data.result;
+    useThermal.setState((s) => {
+      const previous = s.solve.run?.result;
+      const { series: S } = incoming, end = S.t.at(-1), prevEnd = previous?.series.t.at(-1);
+      // The previous run and its clock stay together while the new steady result fills the readouts.
+      const run = incoming.pending ? s.solve.run : end === undefined ? null : { result: incoming, design };
+      const result = incoming.pending && previous ? {
+        ...incoming, series: previous.series,
+        stats: { ...incoming.stats, steps: previous.stats.steps, msTransient: previous.stats.msTransient },
+      } : incoming;
+      const solve = {
+        ...s.solve, status: incoming.pending ? 'solving' : 'done', steady: true, result,
+        resultDesign: design, id: data.id, error: null, errorDesign: null, run,
+      };
+      if (incoming.pending) return { solve };
+      // A new run opens at its hottest moment. A run of the same length keeps the current playback time.
+      const sameLength = end !== undefined && end === prevEnd;
+      const t = end === undefined ? null : sameLength && s.pb.t !== null ? s.pb.t : S.t[S.peak.indexOf(Math.max(...S.peak))];
+      return { solve, pb: { ...s.pb, t, playing: sameLength && s.pb.playing } };
+    });
   };
-  worker.onerror = (e) => { busy = false; useThermal.setState((s) => ({ solve: { ...s.solve, status: 'error', error: e.message || 'The solver stopped.' } })); };
+  worker.onerror = (e) => {
+    busy = false;
+    queued = null;
+    useThermal.setState((s) => ({ solve: { ...s.solve, status: 'error', error: e.message || 'The solver stopped.', errorDesign: s.design } }));
+  };
   request(useThermal.getState().design);
   // a burst of edits (typing, a stepper held down) solves once, 40 ms after it settles
   useThermal.subscribe((s, prev) => {

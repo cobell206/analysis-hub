@@ -89,7 +89,7 @@ export function CfdView({ result, design }) {
   const method = duct ? 'OpenFOAM simpleFoam · k-ω SST · the whole sink in its duct · flow only' : `OpenFOAM chtMultiRegionSimpleFoam · ${pinCell ? 'k-ω SST · a column of half-pin cells' : 'laminar · one channel'} · heated evenly over the base`;
   let body;
   if (r.visual) body = duct ? <DuctVisuals v={r.visual} cfd={r.cfd} /> : <CfdVisuals v={r.visual} />;
-  else {
+  else if (result) {
     const ex = result.summary.expected;
     const rows = r.rows.map((x) => {
       const pressure = /pressure/i.test(x.label), b = bound(pressure ? ex.dp : ex.rth), d = x.diff * 100;

@@ -5,7 +5,7 @@
   margin: 0 auto;
   padding: var(--page-pad) var(--page-pad) var(--space-14);
 }
-.page:has(.dock) { padding-bottom: 96px; } /* room for the floating dock */
+.page--dock { padding-bottom: 96px; } /* room for the floating dock */
 
 /* Equal side tracks keep the solve summary centred as progress and actions change. */
 .title-row {
@@ -221,14 +221,14 @@
 }
 
 /* a tile whose numbers are being worked out again: dimmed under a spinner, both after a moment so a quick update
-   doesn't flicker */
+   doesn't flicker; a held tile is dimmed the same way with no spinner */
 .tile.is-stale { position: relative; }
-.tile.is-stale > :not(.tile__busy) { animation: tile-dim .2s .25s both; }
+.tile.is-stale > :not(.tile__busy), .tile.is-held > * { animation: tile-dim .2s .25s both; }
 .tile__busy { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; pointer-events: none; animation: tile-busy .2s .25s both; }
 .tile__busy-pill { display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-6); border-radius: 999px; font-size: var(--fs-small); font-weight: 600; color: var(--ink); }
 @keyframes tile-dim { to { opacity: var(--stale-opacity); } }
 @keyframes tile-busy { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .tile.is-stale > :not(.tile__busy) { animation: none; opacity: var(--stale-opacity); } }
+@media (prefers-reduced-motion: reduce) { .tile.is-stale > :not(.tile__busy), .tile.is-held > * { animation: none; opacity: var(--stale-opacity); } }
 
 /* ---- a calculator page's content (components/layout/Solved): keep the last readouts visible during an invalid edit ---- */
 .solved { display: flex; flex-direction: column; gap: var(--page-gap); transition: opacity .15s; }

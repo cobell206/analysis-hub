@@ -17,7 +17,7 @@ export function Field({ label, htmlFor, children, className, row }) {
 // Number input that keeps what the user is typing (so "1." or "−" survive) and takes outside changes
 // only while it is not focused. onCommit(number) runs on every parseable edit and may return an error
 // message, which is shown as the browser's validation bubble.
-export function NumberInput({ id, value, onCommit, unit, step, min, max, size, width, stepper = size !== 'sm', label, solo, className }) {
+export function NumberInput({ id, value, onCommit, unit, step, min, max, size, width, stepper = size !== 'sm', label, solo, className, placeholder }) {
   const ref = useRef(null);
   const [text, setText] = useState(show(value));
   const focused = useRef(false);
@@ -55,6 +55,7 @@ export function NumberInput({ id, value, onCommit, unit, step, min, max, size, w
       type="number"
       inputMode="decimal"
       value={text}
+      placeholder={placeholder}
       step="any"
       min={min}
       max={max}
@@ -91,10 +92,10 @@ export function NumberField({ label, id, row, ...rest }) {
 }
 
 // One line of text (a name) in the same frame as the number inputs. size 'sm': table-row height.
-export function TextInput({ id, value, onChange, label, placeholder, maxLength, size }) {
+export function TextInput({ id, value, onChange, label, placeholder, maxLength, size, disabled }) {
   return (
     <span className={cx('ctl-wrap', 'ctl-wrap--text', size === 'sm' && 'ctl-wrap--compact')}>
-      <input className="ctl" type="text" id={id} value={value} aria-label={label} placeholder={placeholder} maxLength={maxLength}
+      <input className="ctl" type="text" id={id} value={value} aria-label={label} placeholder={placeholder} maxLength={maxLength} disabled={disabled}
         autoComplete="off" spellCheck={false} enterKeyHint="done" onChange={(e) => onChange(e.target.value)} />
     </span>
   );
@@ -131,7 +132,7 @@ export function Switch({ checked, onChange, children }) {
 }
 
 // Bare slider with its filled track painted from --p. color sets the track and thumb color.
-export function RangeInput({ id, value, min, max, step = 1, onChange, color, label, className }) {
+export function RangeInput({ id, value, min, max, step = 1, onChange, color, label, className, disabled }) {
   const p = ((value - min) / ((max - min) || 1)) * 100;
   return (
     <input
@@ -142,6 +143,7 @@ export function RangeInput({ id, value, min, max, step = 1, onChange, color, lab
       max={max}
       step={step}
       value={value}
+      disabled={disabled}
       aria-label={label}
       style={{ '--p': `${p}%`, ...(color ? { '--c': color } : null) }}
       onChange={(e) => onChange(+e.target.value)}
