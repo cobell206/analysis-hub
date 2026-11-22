@@ -1,45 +1,10 @@
-// Tile and calculator frame markup, rendered with fixture results and dimensions.
+// Tile state and value placeholder markup, rendered without a browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { createElement, useState } from 'react';
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-
-const fixtures = {
-  '/engine/beam/index.js': `
-    import { sectionProps } from './section.js';
-    import { isLoaded, materialOf } from '../../lib/beam/design.js';
-
-    export function solveBeam(design) {
-      if (design.L <= 0) throw Object.assign(new Error('The beam needs a positive length.'), { expose: true });
-      if (!isLoaded(design)) return {};
-      const section = sectionProps(design.section), material = materialOf(design);
-      return {
-        section, material, x: [0, design.L], V: [500, -500], M: [0, 300000], v: [0, 1], sigmaTop: [0, -8], sigmaBot: [0, 8],
-        max: { V: { value: 500 }, M: { value: 300000 }, v: { value: 1 }, sigma: { value: 8 }, tau: { value: 1 } },
-        summary: { EI: material.E * 1000 * section.I, safety: 25, governs: 'bending', ratio: 2000, load: 1000, mass: 50 },
-        reactions: [{ x: 0, F: 500, M: 0, kind: 'pin' }],
-      };
-    }
-  `,
-  '/lib/beam/optimize.js': `
-    export const SERIES = ['IPE'];
-    export const verdict = () => ({ perMetre: 25, safety: 25, ratio: 2000, fails: [] });
-    export const rankSections = () => ({
-      passing: [{ name: 'IPE 200', ...verdict(), depth: 200, width: 100, size: 20000 }], failing: [],
-    });
-  `,
-  '/engine/joint/index.js': `
-    export function solveJoint() {
-      throw Object.assign(new Error('The joint needs valid dimensions.'), { expose: true });
-    }
-  `,
-  '/hooks/useElementWidth.js': `
-    export const useElementWidth = () => 480;
-    export const useElementSize = () => ({ width: 480, height: 240 });
-  `,
-  '/hooks/useTheme.js': `export const usePalette = () => ({ fs: { caption: 11 } });`,
-};
+import { DEFAULT_SETUP, resultForTiles, usePart } from '../src/state/part.js';
 
 // Use Vite's JSX transform so Node can import the same components as the app.
 register(new URL(`data:text/javascript,${encodeURIComponent(`
@@ -47,10 +12,7 @@ register(new URL(`data:text/javascript,${encodeURIComponent(`
   import { fileURLToPath } from 'node:url';
   import { transformWithOxc } from ${JSON.stringify(import.meta.resolve('vite'))};
 
-  const fixtures = ${JSON.stringify(fixtures)};
   export async function load(url, context, nextLoad) {
-    const fixture = Object.keys(fixtures).find((suffix) => url.endsWith('/src' + suffix));
-    if (fixture) return { format: 'module', source: fixtures[fixture], shortCircuit: true };
     if (!url.endsWith('.jsx')) return nextLoad(url, context);
     const file = fileURLToPath(url);
     const { code } = await transformWithOxc(await readFile(file, 'utf8'), file, { jsx: { runtime: 'automatic' } });
@@ -58,25 +20,12 @@ register(new URL(`data:text/javascript,${encodeURIComponent(`
   }
 `)}`));
 
-const { Tile, TitleRow } = await import('../src/components/layout/Bento.jsx');
-const { Solved } = await import('../src/components/layout/Solved.jsx');
-const { Ranking } = await import('../src/components/calc/Ranking.jsx');
+const { Tile } = await import('../src/components/layout/Bento.jsx');
 const { Ph, Stat, KeyValues } = await import('../src/components/ui/display.jsx');
-const { BeamNav, BeamPage } = await import('../src/features/beam/BeamPage.jsx');
-const { JointPage } = await import('../src/features/joint/JointPage.jsx');
-const { useBeam } = await import('../src/state/beam.js');
-const { useJoint } = await import('../src/state/joint.js');
-
-function renderDesign(Page, store, design) {
-  // Zustand uses the initial snapshot when rendering on the server.
-  const initial = store.getInitialState(), previous = initial.design;
-  initial.design = design;
-  try {
-    return renderToStaticMarkup(createElement(Page));
-  } finally {
-    initial.design = previous;
-  }
-}
+const { CfdStage } = await import('../src/features/cfd/CfdPage.jsx');
+const { CfdSettings } = await import('../src/features/cfd/CfdSettings.jsx');
+const { KeyNumbers } = await import('../src/features/cfd/result/KeyNumbers.jsx');
+const { ResultOpen } = await import('../src/features/cfd/result/RunStatus.jsx');
 
 test('tile marks its state and keeps its contents', () => {
   for (const state of [undefined, 'loading', 'empty', 'stale']) {
@@ -114,105 +63,120 @@ test('stat and key/value list use placeholders for nullish values and keep zero'
   }
 });
 
-test('an unloaded beam keeps every section, nav link and plot axis with its load actions', () => {
-  const design = useBeam.getState().design;
-  const loads = [
-    { id: 1, kind: 'point', x: 1000, P: 0 },
-    { id: 2, kind: 'dist', x0: 0, x1: design.L, w0: 0, w1: 0 },
-    { id: 3, kind: 'moment', x: 1000, M: 0 },
-  ];
-  const unloaded = { ...design, loads, selfWeight: false };
-  const nav = renderDesign(BeamNav, useBeam, unloaded), html = renderDesign(BeamPage, useBeam, unloaded);
-  for (const id of ['beam-results', 'beam-optimization', 'beam-equations']) {
-    assert.ok(nav.includes(`href="#${id}"`));
-    assert.ok(html.includes(`id="${id}"`));
-  }
-  for (const name of ['beam-along', 'beam-numbers', 'section-stress', 'ranking', 'calc']) {
-    assert.match(html, new RegExp(`class="tile [^"]*is-empty ${name}"`));
-  }
-  for (const label of ['Point load', 'Distributed load', 'Moment', 'Self-weight']) {
-    assert.match(html, new RegExp(`<button(?:(?!disabled)[^>])*>(?:(?!</button>).)*${label}</button>`));
-  }
-  assert.doesNotMatch(html, /No load on the beam|aria-label="Reset"|>0 kN\/m</);
-  assert.match(html, /aria-label="Cross-section"/);
-  assert.match(html, /<dt>E<\/dt><dd><span class="ph"/);
-  assert.match(html, /Factor of safety<\/span><span class="stat__value"><span class="ph"/);
-  const charts = html.match(/<svg[^>]*class="chart__svg"[^>]*>.*?<\/svg>/g);
-  assert.equal(charts.length, 4);
-  for (const svg of charts) {
-    assert.equal(svg.match(/<line /g).length, 2);
-    assert.doesNotMatch(svg, /<path|<circle|tabindex=/);
-  }
-  const ready = renderDesign(BeamPage, useBeam, { ...unloaded, loads: [{ ...loads[0], P: 1000 }] });
-  const frames = (markup) => [...markup.matchAll(/<svg[^>]*style="height:([^"]+)" class="chart__svg"/g)].map((match) => match[1]);
-  assert.equal(frames(ready).length, 4);
-  assert.deepEqual(frames(ready), frames(html));
-  assert.doesNotMatch(ready, /is-empty|beam-unloaded|aria-label="Reset"/);
-  assert.match(ready, /IPE 200.*<button(?:(?!disabled)[^>])*>Use<\/button>/);
+test('the CFD stage shows the CAD error as an alert', (t) => {
+  const initial = usePart.getInitialState(), before = { ...initial };
+  t.after(() => Object.assign(initial, before));
+  Object.assign(initial, { partError: 'Unsupported CAD file.', uploading: false });
+
+  const html = renderToStaticMarkup(createElement(CfdStage));
+  assert.match(html, /class="cfd-message glass glass--strong" role="alert">Unsupported CAD file\.<\/div>/);
 });
 
-test('an initially unsolvable Beam renders the empty frame, visible reason and Reset', () => {
-  const design = useBeam.getState().design;
-  const html = renderDesign(BeamPage, useBeam, { ...design, L: 0 });
-  assert.match(html, /title-row__status.*status--crit.*title-row__status-text">The beam needs a positive length\./);
-  assert.match(html, /title-row__actions.*aria-label="Reset".*aria-label="Save to a project"/);
-  assert.match(html, /class="solved is-empty"/);
-  assert.match(html, /id="beam-equations"/);
-  assert.doesNotMatch(html, /solve-error|class="solved is-stale"/);
-});
+test('CFD settings keep their rows and enable setup controls without CAD', (t) => {
+  const initial = usePart.getInitialState(), before = { ...initial };
+  t.after(() => Object.assign(initial, before));
+  Object.assign(initial, { part: null, plan: null, setup: { ...DEFAULT_SETUP, physics: 'heat' } });
 
-test('an initially unsolvable joint keeps the frame for bolted, pattern and pinned designs', () => {
-  const design = useJoint.getState().design;
-  for (const [kind, pattern] of [['bolt', false], ['bolt', true], ['pin', false]]) {
-    const html = renderDesign(JointPage, useJoint, { ...design, kind, bolt: { ...design.bolt, pattern: { ...design.bolt.pattern, on: pattern } } });
-    assert.match(html, /title-row__status.*status--crit.*title-row__status-text">The joint needs valid dimensions\./);
-    assert.match(html, /title-row__actions.*aria-label="Reset"/);
-    assert.match(html, /class="solved is-empty"/);
-    for (const id of ['joint-results', 'joint-checks', 'joint-optimization', 'joint-equations']) assert.ok(html.includes(`id="${id}"`));
-    assert.match(html, /class="tile [^"]*is-empty beam-numbers joint-numbers"/);
-    assert.match(html, /class="tile [^"]*is-empty ranking"/);
-    assert.match(html, /class="tile [^"]*is-empty calc"/);
-    assert.equal(html.includes('<h3>Bolt pattern</h3>'), pattern);
-    assert.equal(html.includes('Where the torque goes'), kind === 'bolt');
-    assert.equal(html.includes('Pin moment'), kind === 'pin');
+  for (const [uploading, partError] of [[true, null], [false, null], [false, 'CAD upload failed.']]) {
+    Object.assign(initial, { uploading, partError });
+    const html = renderToStaticMarkup(createElement(CfdSettings));
+    const geometry = html.match(/<h3>Geometry<\/h3>.*?<\/section>/)?.[0];
+    assert.ok(geometry);
+    assert.match(geometry, /class="cfd-file"><span class="ph"/);
+    for (const label of ['Triangles', 'L × W × H', 'Surface']) {
+      assert.ok(geometry.includes(`<dt>${label}</dt><dd><span class="ph"`));
+    }
+    const mesh = html.match(/<h3>Mesh<\/h3>.*?<\/section>/)?.[0];
+    assert.ok(mesh);
+    assert.match(mesh, /aria-label="Mesh fidelity"/);
+    assert.equal([...mesh.matchAll(/class="ph"/g)].length, 6);
+
+    const disabled = html.match(/<fieldset[^>]* disabled=""[^>]*>(.*?)<\/fieldset>/)?.[1];
+    assert.ok(disabled);
+    assert.deepEqual([...disabled.matchAll(/<h3>([^<]+)<\/h3>/g)].map((match) => match[1]), ['Orientation', 'Duct']);
+    assert.match(disabled, /<h3>Orientation<\/h3>.*?<select/);
+    assert.match(disabled, /<h3>Duct<\/h3>.*?<input[^>]*type="number"/);
+    for (const title of ['Physics', 'Flow', 'Mesh', 'Heat']) {
+      const group = html.match(new RegExp(`<h3>${title}</h3>.*?</section>`))?.[0];
+      assert.ok(group);
+      assert.doesNotMatch(group, / disabled=/);
+    }
+    assert.match(html, />Air speed<\/label>.*?<input[^>]*type="number"/);
+    assert.match(html, />Power<\/label>.*?<input[^>]*type="number"/);
   }
 });
 
-test('Solved keeps the last readout during an invalid edit and clears the error on recovery', () => {
-  const designs = [{ label: 'Valid design' }, { label: 'Invalid design' }, { label: 'Repaired design' }];
-  const results = [{ value: '12.3' }, undefined, { value: '45.6' }];
-  function Edit({ stopAt }) {
-    const [stage, advance] = useState(0);
-    // A render-phase update preserves the calculator's hook state for the invalid edit.
-    const view = Solved({
-      design: designs[stage],
-      result: results[stage],
-      error: stage === 1 ? 'Invalid dimensions.' : undefined,
-      onReset() {},
-      title: ({ reset, ...slots }) => createElement(TitleRow, { ...slots, title: 'Calculator', actions: reset }),
-      children: (shown) => createElement('output', null, `${shown.design.label} · ${shown.result?.value}`),
-    });
-    if (stage < stopAt) advance(stage + 1);
-    return view;
+test('the optional Heat group follows Mesh in CFD settings', (t) => {
+  const initial = usePart.getInitialState(), before = { ...initial };
+  t.after(() => Object.assign(initial, before));
+  for (const physics of ['heat', 'drag']) {
+    initial.setup = { ...DEFAULT_SETUP, physics };
+    const html = renderToStaticMarkup(createElement(CfdSettings));
+    const titles = [...html.matchAll(/<h3>([^<]+)<\/h3>/g)].map((match) => match[1]);
+    assert.deepEqual(titles.slice(titles.indexOf('Mesh')), physics === 'heat' ? ['Mesh', 'Heat'] : ['Mesh']);
   }
-  const html = renderToStaticMarkup(createElement(Edit, { stopAt: 1 }));
-  assert.match(html, /title-row__status-text">Invalid dimensions\./);
-  assert.match(html, /title-row__actions.*aria-label="Reset"/);
-  assert.match(html, /class="solved is-stale"><output>Valid design · 12\.3<\/output>/);
-  assert.doesNotMatch(html, /solve-error| inert=""|Invalid design/);
-  const recovered = renderToStaticMarkup(createElement(Edit, { stopAt: 2 }));
-  assert.match(recovered, /class="solved"><output>Repaired design · 45\.6<\/output>/);
-  assert.doesNotMatch(recovered, /is-stale|aria-label="Reset"|Invalid dimensions/);
 });
 
-test('a held ranking only disables applying a recommendation', () => {
-  const html = renderToStaticMarkup(createElement(Ranking, {
-    nameLabel: 'Section',
-    columns: [{ key: 'mass', label: 'Mass', text: (row) => row.mass }],
-    passing: [{ name: 'IPE 200', mass: '22.4 kg/m' }],
-    pickers: [{ label: 'Objective', value: 'mass', onChange() {}, options: [{ value: 'mass', label: 'Mass' }] }],
-  }));
-  assert.match(html, /IPE 200.*22\.4 kg\/m/);
-  assert.match(html, /<button[^>]* disabled="">Use<\/button>/);
-  assert.match(html, /<button(?:(?!disabled)[^>])*>Mass<\/button>/);
+test('CFD settings retain the current CAD, estimates and unique warnings while replacing the part', (t) => {
+  const initial = usePart.getInitialState(), before = { ...initial };
+  t.after(() => Object.assign(initial, before));
+  const part = { id: 'body', name: 'body.stl', triangles: 12, closed: false, bounds: { lo: [0, 0, 0], hi: [40, 20, 10] },
+    problems: ['Open surface', 'Zero volume', 'Open surface'] };
+  const plan = { place: { dimensions: [40, 20, 10], margins: { up: 40, down: 80, side: 10, top: 5 } },
+    levels: {
+      draft: { cells: 70000, minutes: 5, warnings: ['Cell budget', 'Duct blockage'] },
+      standard: { cells: 90000, minutes: 7, warnings: [] },
+      fine: { cells: 150000, minutes: 10, warnings: [] },
+    },
+    warnings: ['Duct blockage'] };
+  Object.assign(initial, { part, plan, setup: { ...DEFAULT_SETUP, part: part.id, fidelity: 'draft' }, planning: false });
+
+  for (const uploading of [false, true]) {
+    initial.uploading = uploading;
+    const html = renderToStaticMarkup(createElement(CfdSettings));
+    assert.match(html, /title="body\.stl">body\.stl<\/div>/);
+    assert.match(html, /<dt>Triangles<\/dt><dd>12<\/dd>.*?<dt>L × W × H<\/dt><dd>40 × 20 × 10 mm<\/dd>/);
+    assert.match(html, /<dt>Surface<\/dt><dd><span class="cfd-surface"><span class="status status--crit status--sm"[^>]*>.*?<\/span>Needs repair<\/span><\/dd>/);
+    const fieldset = html.match(/<fieldset[^>]+>/)?.[0];
+    assert.ok(fieldset);
+    assert.doesNotMatch(fieldset, / disabled=/);
+    assert.match(html, />Upstream<\/label>.*?<input[^>]*value="40"/);
+    assert.match(html, />70k cells<\/span>.*?>5 min<\/span>/);
+    assert.doesNotMatch(html, /class="ph"/);
+    for (const group of ['Geometry', 'Mesh']) {
+      const header = html.match(new RegExp(`<h3>${group}</h3>.*?</header>`))?.[0];
+      assert.ok(header);
+      assert.match(header, /class="info info--warn"/);
+      assert.match(header, new RegExp(`<button[^>]*aria-label="2 ${group} warnings"[^>]*popoverTarget=`));
+      assert.match(header, /popover="auto"/);
+    }
+    for (const warning of ['Open surface', 'Zero volume', 'Duct blockage', 'Cell budget']) {
+      assert.equal(html.split(warning).length - 1, 1);
+    }
+  }
+});
+
+test('Result is hidden for another part unless its saved run was opened', (t) => {
+  const initial = usePart.getInitialState(), before = { ...initial };
+  t.after(() => Object.assign(initial, before));
+  const part = { id: 'old', name: 'old.stl' };
+  const job = { part, setup: { ...DEFAULT_SETUP, part: part.id }, status: 'done',
+    runs: [{ fidelity: 'draft', status: 'done', numbers: { Tmax: 25 }, view: true }] };
+  Object.assign(initial, { job, setup: { ...DEFAULT_SETUP, part: 'new' } });
+
+  const render = () => renderToStaticMarkup(createElement(ResultOpen));
+  assert.equal(render(), '');
+  initial.savedRun = true;
+  assert.match(render(), /cfd-result-open[^>]*>Result<\/button>/);
+});
+
+test('a retained CFD readout uses the run heading after a rerun stops', () => {
+  const part = { id: 'body', name: 'body.stl' }, original = { ...DEFAULT_SETUP, part: part.id };
+  const setup = { ...original, U: 5 };
+  const previous = { part, setup: original, runs: [{ fidelity: 'draft', status: 'done', numbers: { Tmax: 25 } }] };
+  const result = resultForTiles({ job: { part, setup, status: 'failed', runs: [] }, setup, lastResult: { job: previous } });
+  const html = renderToStaticMarkup(createElement(KeyNumbers, { result }));
+  assert.match(html, /<h3><span[^>]*>body\.stl, heat, 3 m\/s, 10 W<\/span><\/h3>/);
+  assert.match(html, />25\.0 K<\/span>/);
+  assert.doesNotMatch(html, /is-stale|Updating|aria-busy/);
 });
