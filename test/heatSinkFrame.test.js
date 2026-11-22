@@ -179,6 +179,24 @@ test('worker replies preserve the previous run and ignore replies for a replaced
   assert.equal(store.getState().solve.resultDesign, steady);
   assert.equal(store.getState().solve.run, null);
   assert.deepEqual(store.getState().pb, { t: null, playing: false, speed: 60 });
+
+  // The playback clock: a first run opens at its hottest moment; a run of the same length keeps the time on screen
+  // and keeps playing; a run of another length opens at its own hottest moment, paused.
+  const solveFor = (design, reply_) => {
+    store.setState({ design });
+    t.mock.timers.tick(40);
+    assert.equal(sent.at(-1).design, design);
+    reply({ id: sent.at(-1).id, result: reply_, free: true });
+    assert.deepEqual(store.getState().solve.run, { design, result: reply_ });
+  };
+  solveFor({ ...step }, result);
+  assert.deepEqual(store.getState().pb, { t: 90, playing: false, speed: 60 });
+  store.getState().setPb({ t: 37, playing: true });
+  solveFor({ ...pulse }, { ...result, summary: { ...result.summary, Tpeak: 55 } });
+  assert.deepEqual(store.getState().pb, { t: 37, playing: true, speed: 60 });
+  const longer = { ...result, series: { ...result.series, t: [0, 60, 120], peak: [25, 60, 50] } };
+  solveFor({ ...step }, longer);
+  assert.deepEqual(store.getState().pb, { t: 60, playing: false, speed: 60 });
 });
 
 const compare = [{ current: true, type: 'plate', ok: true, Tpeak: 52, Rth: 0.45, dp: 8, mass: 0.3 }, ...FIN_TYPES.map(({ value: type }, i) => ({
