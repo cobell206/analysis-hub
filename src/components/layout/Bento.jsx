@@ -51,13 +51,14 @@ export function Bento({ children, className, as: Tag = 'div', ...rest }) {
   return <Tag className={cx('bento', className)} {...rest}>{children}</Tag>;
 }
 
-const STATES = ['loading', 'empty', 'stale'];
+const STATES = ['loading', 'empty', 'stale', 'held'];
 
 // A card in the grid. span: columns at desktop width (1–12); spanMd: at tablet width; spanXl: on a wide screen
 // (a 27" or 32" monitor; default span); rows: row span.
 // Header: title, unit (shown inline, e.g. a chart's units), hint (behind an info button; infoLabel names it when
 // the title isn't plain text) and actions. flush removes the body padding (for tables and stacks).
-// state: 'loading', 'empty', or 'stale'. Existing callers can use busy for stale results.
+// state: 'loading', 'empty', 'stale' (being worked out again, under a spinner) or 'held' (the last values, dimmed,
+// with nothing being worked out). Existing callers can use busy for stale results.
 export function Tile({ span = 12, spanMd, spanXl, rows, title, unit, hint, infoLabel, actions, children, className, flush, busy, state, as: Tag = 'div', ...rest }) {
   const shown = STATES.includes(state) ? state : busy ? 'stale' : undefined, stale = shown === 'stale';
   return (

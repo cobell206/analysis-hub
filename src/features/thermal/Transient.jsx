@@ -65,7 +65,7 @@ export function ThermalDock({ run, state }) {
   const pb = useThermal((s) => s.pb);
   const end = run?.result.series.t.at(-1) ?? 0;
   usePlayback(end);
-  const disabled = !(end > 0), stale = state === 'stale';
+  const disabled = !(end > 0), stale = state === 'stale' || state === 'held';
   const setPb = useThermal.getState().setPb;
   return (
     <Dock label={stale ? 'Previous warm-up playback' : 'Warm-up playback'} className={state && `is-${state}`} disabled={disabled} running={!disabled && pb.playing} resetLabel="Back to the start"

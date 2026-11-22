@@ -120,17 +120,19 @@ test('Results keep the old values through an edit, pending run and error', () =>
   const error = page(pulse, { ...old, status: 'error', errorDesign: pulse, error: 'The fins touch: fewer fins or thinner ones.' });
   const failedFirst = page(pulse, { status: 'error', result: null, errorDesign: pulse, error: 'No heat: give a source some power.' });
   assert.equal((results(edited).match(/is-stale/g) ?? []).length, 5);
-  assert.equal((results(error).match(/is-stale/g) ?? []).length, 5);
+  // a design that cannot be solved holds the last values: dimmed, with nothing announced as updating
+  assert.equal((results(error).match(/is-held/g) ?? []).length, 5);
+  assert.doesNotMatch(results(error), /is-stale|Updating|aria-busy/);
   assert.equal((results(failedFirst).match(/is-empty/g) ?? []).length, 5);
   assert.match(failedFirst, /class="dock glass is-empty"[^>]*aria-label="Warm-up playback"/);
   assert.match(failedFirst, /class="title-row__status-text">No heat: give a source some power\.<\/span>/);
   assert.match(error, /class="title-row__status-text">The fins touch: fewer fins or thinner ones\.<\/span>/);
   assert.match(results(pending), /is-stale field-tile/);
   assert.match(results(pending), /is-stale axial-tile/);
-  for (const html of [edited, pending, error]) {
+  for (const [html, kept] of [[edited, 'stale'], [pending, 'stale'], [error, 'held']]) {
     assert.match(results(html), /52\.0 °C/);
-    assert.match(results(html), /is-stale time-tile/);
-    assert.match(html, /class="dock glass is-stale"[^>]*aria-label="Previous warm-up playback"/);
+    assert.match(results(html), new RegExp(`is-${kept} time-tile`));
+    assert.match(html, new RegExp(`class="dock glass is-${kept}"[^>]*aria-label="Previous warm-up playback"`));
   }
 });
 
