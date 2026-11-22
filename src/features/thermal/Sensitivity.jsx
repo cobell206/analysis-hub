@@ -27,7 +27,11 @@ const gDelta = (kg) => `${fmt(kg * 1000, Math.abs(kg) < 0.01 ? 1 : 0, true).repl
 const gkDelta = (v) => fmt(v, Math.abs(v) < 1 ? 2 : 1, true).replace(/^[+−]?0(\.0+)?$/, '0');
 
 export function Sensitivity({ solve, design, state }) {
-  const { sensitivity, curve, id } = solve, pick = useThermal((s) => s.sensPick);
+  const { id } = solve, pick = useThermal((s) => s.sensPick);
+  // A reply that failed has nothing to show for this design, and nothing more is on its way: the rows and the axes
+  // stay, empty, with its error text, whatever an earlier design's reply left behind.
+  const tableError = !state && solve.sensitivityError?.id === id ? solve.sensitivityError?.text : null;
+  const sensitivity = tableError ? null : solve.sensitivity;
   // The worker ranks these same tweak paths. Keep the rank of any results on screen and fill the rest from the plan.
   const plan = tweakable(design), known = new Set(plan.map(([path]) => path));
   const ranked = (sensitivity ?? []).filter(({ path }) => known.has(path));
@@ -36,12 +40,12 @@ export function Sensitivity({ solve, design, state }) {
   const max = Math.max(0, ...ranked.map((x) => (x.verdict === 'better' ? x.gain : 0)));
   const chosen = rows.find(({ path }) => path === pick) ?? rows[0];
   const current = !state && solve.sensitivityId === id;
-  const tableError = !state && solve.sensitivityError?.id === id ? solve.sensitivityError?.text : null;
   const curveError = !state && solve.curveError?.id === id && solve.curveError?.path === chosen?.path ? solve.curveError.text : null;
+  const curve = tableError || curveError ? null : solve.curve;
   // (held: the design cannot be solved, so the last rows and curve stay dimmed and none are on their way)
   const kept = state === 'held' ? 'held' : 'stale', idle = state === 'empty' || state === 'held';
-  const tableState = sensitivity ? (current && !tableError ? undefined : kept) : idle || tableError ? 'empty' : 'loading';
-  const curveState = curve ? (current && curve.path === chosen?.path && solve.curveId === id && !curveError ? undefined : kept) : idle || tableError || curveError ? 'empty' : 'loading';
+  const tableState = sensitivity ? (current ? undefined : kept) : idle || tableError ? 'empty' : 'loading';
+  const curveState = curve ? (current && curve.path === chosen?.path && solve.curveId === id ? undefined : kept) : idle || tableError || curveError ? 'empty' : 'loading';
   // the pressure drop: shown while the flow is set; on a fan or pump curve the temperatures already carry it
   const dpShown = flowIsSet(design);
   const { line, below, above } = useMemo(() => trimmed(curve?.points ?? []), [curve]);

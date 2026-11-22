@@ -315,6 +315,10 @@ test('Sensitivity and Fin types retain previous values while their replacements 
     assert.equal(phCount(sens), 0);
     assert.match(fins, /is-stale alt-fins"/);
     assert.match(fins, /8\.3<\/span>/);
+    // the reference row is the design the alternatives were compared against (0.45 K/W: 7.4), not the newer result (16.7)
+    const reference = fins.match(/<tr class="is-current">.*?<\/tr>/)[0];
+    assert.match(reference, /<td>7\.4<\/td>/);
+    assert.doesNotMatch(reference, /16\.7/);
   }
   // a design that cannot be solved holds both, dimmed, with nothing announced as updating
   const unsolvable = page(edit, { ...data, status: 'error', errorDesign: edit, error: 'The fins touch: fewer fins or thinner ones.' });
@@ -335,6 +339,31 @@ test('a failed table reply leaves the planned rows and axes in place with its er
   assert.match(html, /class="note sensitivity__notice">The coarse solve failed\.<\/p>/);
   assert.equal(rowCount(html), tweakable(step).length);
   assert.deepEqual(plotHeights(html), [142, 112, 112, 146]);
+});
+
+test('a failed reply after an earlier design\'s reply ends in the empty frame with its error, not under a spinner', () => {
+  const sensitivity = rowsFor(step), curve = curveFor(sensitivity[0]);
+  // rows and a curve from design 1 are on screen; design 2's solve has answered
+  const earlier = { ...fresh(step, result, { id: 2 }), sensitivity, sensitivityId: 1, sensitivityDp: 8, curve, curveId: 1 };
+  const tableFailed = section(page(step, { ...earlier, sensitivityError: { id: 2, text: 'The coarse solve failed.' } }), 'th-sensitivity');
+  assert.match(tableFailed, /is-empty sensitivity".*is-empty sensitivity__curve"/);
+  assert.match(tableFailed, /class="note sensitivity__notice">The coarse solve failed\.<\/p>/);
+  assert.doesNotMatch(tableFailed, /Updating|aria-busy|is-stale/);
+  assert.equal(rowCount(tableFailed), tweakable(step).length);
+  // the table for design 2 arrived and its curve failed: the table is current, the curve empty
+  const curveFailed = section(page(step, { ...earlier, sensitivityId: 2, curveError: { id: 2, path: sensitivity[0].path, text: 'The range has no valid values.' } }), 'th-sensitivity');
+  assert.match(curveFailed, /class="tile span-8 tile--flush sensitivity".*is-empty sensitivity__curve"/);
+  assert.match(curveFailed, /class="note sensitivity__notice">The range has no valid values\.<\/p>/);
+  assert.doesNotMatch(curveFailed, /Updating|aria-busy|is-stale/);
+});
+
+test('the pressure limit is entered in Pa whatever unit the result is shown in', () => {
+  const high = { ...result, summary: { ...result.summary, dp: 3000 }, hydraulics: { sink: [[0, 0], [0.02, 3000]], op: { Q: 0.02, dp: 3000 } } };
+  const limit = (solve) => section(page(step, solve), 'th-optimization').match(/<input [^>]*aria-label="Pressure drop at most" value="([^"]*)"[^>]*>(?:<\/input>)?<span class="ctl-wrap__unit">([^<]+)</)?.slice(1);
+  assert.deepEqual(limit({ status: 'solving', result: null }), ['', 'Pa']);
+  const [value, unit] = limit(fresh(step, high));
+  assert.equal(unit, 'Pa');
+  assert.ok(+value >= 3000, value);
 });
 
 test('failed first solves keep both sections with empty values and axes', () => {

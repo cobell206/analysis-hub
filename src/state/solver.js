@@ -42,6 +42,7 @@ export function startSolver() {
     }
     if (data.id !== seq || sentDesign !== design) return;
     if (data.error) { useThermal.setState((s) => ({ solve: { ...s.solve, status: 'error', error: data.error, errorDesign: design } })); return; }
+    // (the worker sends a design's result before its comparison and its sensitivity, so the result is there to read)
     if (data.compare) {
       useThermal.setState((s) => {
         const { summary: { Tpeak, Rth, dp }, mass } = s.solve.result;

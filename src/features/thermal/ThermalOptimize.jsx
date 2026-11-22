@@ -66,7 +66,7 @@ export function ThermalOptimize({ design, result, state }) {
     return { goal: rg, vars, best, alts, own, inUse, stale: without(design, vars.map((v) => v.path)) !== without(ran.design, vars.map((v) => v.path)) };
   }, [res, ran, all, design, now]);
 
-  const g = GOALS[shown?.goal ?? goal], du = dpUnit(now.dp), dk = du === 'kPa' ? 1000 : 1;
+  const g = GOALS[shown?.goal ?? goal], du = dpUnit(now.dp);
   const units = { Tpeak: '°C', dp: du, mass: 'g' };
   // a quantity as the page writes it
   const text = (q, v) => (q === 'dp' ? dpText(v, now.dp) : q === 'mass' ? `${fmt(v, 0)} g` : `${fmt(v, 1)} °C`);
@@ -85,8 +85,9 @@ export function ThermalOptimize({ design, result, state }) {
             const value = limits[q], hasValue = Number.isFinite(value), enabled = hasValue || (q === 'dp' && autoPressure && !result);
             return <div key={q} className="opt-limit">
               <Switch checked={enabled} onChange={(on) => setLimit(q, on ? defaults[q] ?? (Number.isFinite(now[q]) ? +(now[q]).toPrecision(3) : undefined) : null)}>{`${label} at most`}</Switch>
-              {enabled && <NumberInput size="sm" width={92} label={`${label} at most`} unit={units[q]} placeholder="–" value={q === 'dp' && hasValue ? +(value / dk).toPrecision(4) : value}
-                onCommit={(v) => { if (!(v > 0)) return 'Enter a number above zero.'; setLimit(q, q === 'dp' ? v * dk : v); return ''; }} />}
+              {/* the pressure limit is always in Pa: a unit that followed the result could change under a value being typed */}
+              {enabled && <NumberInput size="sm" width={92} label={`${label} at most`} unit={q === 'dp' ? 'Pa' : units[q]} placeholder="–" value={q === 'dp' && hasValue ? +value.toPrecision(4) : value}
+                onCommit={(v) => { if (!(v > 0)) return 'Enter a number above zero.'; setLimit(q, v); return ''; }} />}
             </div>;
           })}
           <div className="opt-limit"><Switch checked={robust} onChange={setRobust}>Allow for the solver's error</Switch></div>

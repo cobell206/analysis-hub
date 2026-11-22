@@ -50,8 +50,9 @@ export function FinTypes({ solve, design, state }) {
         <tbody>
           <tr className="is-current">
             <th scope="row"><Name type={design.fin.type} name="Current design" sub={`${label(design.fin.type)}, ${sizes(design.fin)}`} /></th>
-            <td>{s ? `${fmt(s.Tpeak, 1)} °C` : <Ph />}</td>{dpShown && <td>{s ? dpText(s.dp) : <Ph />}</td>}
-            <td>{own ? `${fmt(own.mass * 1000, 0)} g` : <Ph />}</td><td>{own ? fmt(perMass(own), 1) : <Ph />}</td>
+            {/* the design the rows below were compared against: the last one's until this design's comparison arrives */}
+            <td>{baseline ? `${fmt(baseline.Tpeak, 1)} °C` : <Ph />}</td>{dpShown && <td>{baseline ? dpText(baseline.dp) : <Ph />}</td>}
+            <td>{baseline ? `${fmt(baseline.mass * 1000, 0)} g` : <Ph />}</td><td>{baseline ? fmt(perMass(baseline), 1) : <Ph />}</td>
           </tr>
           {rows.map(({ type, delta: x, error }) => {
             const margin = baseline?.limit - baseline?.Tpeak - (x?.T ?? 0);
