@@ -21,10 +21,17 @@ function BrandMark() {
   );
 }
 
+// The choice in force and the one a click takes: in THEMES order, round to the start; a stored value that is not a
+// choice reads as the first.
+export function themeStep(value) {
+  const at = Math.max(0, THEMES.findIndex((t) => t.value === value));
+  return { now: THEMES[at], next: THEMES[(at + 1) % THEMES.length] };
+}
+
 // One button for the three themes: it shows the choice in force and a click takes the next.
 function ThemeButton() {
   const [theme, setTheme] = useThemePreference();
-  const at = Math.max(0, THEMES.findIndex((t) => t.value === theme)), now = THEMES[at], next = THEMES[(at + 1) % THEMES.length];
+  const { now, next } = themeStep(theme);
   const label = `Color theme: ${now.name}. Change to ${next.name}`;
   return (
     <button type="button" className="navbar__item navbar__theme" aria-label={label} title={label} onClick={() => setTheme(next.value)}>

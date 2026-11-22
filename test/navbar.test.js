@@ -19,7 +19,7 @@ register(new URL(`data:text/javascript,${encodeURIComponent(`
   }
 `)}`));
 
-const { Navbar } = await import('../src/components/layout/Navbar.jsx');
+const { Navbar, themeStep } = await import('../src/components/layout/Navbar.jsx');
 const { PAGES } = await import('../src/lib/route.js');
 const { Icon } = await import('../src/components/ui/Icon.jsx');
 
@@ -50,4 +50,17 @@ test('the navbar has no section links and one theme button that names the choice
   assert.equal(buttons.length, 1);
   // (dark until the user picks: hooks/useTheme.js)
   assert.match(buttons[0][0], /aria-label="Color theme: dark\. Change to match system"/);
+});
+
+test('a click on the theme steps dark, match system, light and back to dark', () => {
+  const seen = ['dark'];
+  for (let i = 0; i < 3; i++) seen.push(themeStep(seen.at(-1)).next.value);
+  assert.deepEqual(seen, ['dark', 'system', 'light', 'dark']);
+  for (const value of ['system', 'light', 'dark']) assert.equal(themeStep(value).now.value, value);
+});
+
+test('a stored theme that is not a choice reads as match system, and a click takes light', () => {
+  const { now, next } = themeStep('sepia');
+  assert.equal(now.value, 'system');
+  assert.equal(next.value, 'light');
 });
