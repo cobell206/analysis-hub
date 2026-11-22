@@ -30,6 +30,7 @@ const { DEFAULT_DESIGN, FIN_TYPES } = await import('../src/lib/thermal/design.js
 const { tweakable } = await import('../src/lib/thermal/sensitivity.js');
 const { startSolver } = await import('../src/state/solver.js');
 const { useThermal } = await import('../src/state/thermal.js');
+const { useCfd } = await import('../src/state/cfd.js');
 
 const step = DEFAULT_DESIGN;
 const steady = { ...step, load: { ...step.load, kind: 'steady' } };
@@ -134,6 +135,44 @@ test('Results keep the old values through an edit, pending run and error', () =>
     assert.match(results(html), new RegExp(`is-${kept} time-tile`));
     assert.match(html, new RegExp(`class="dock glass is-${kept}"[^>]*aria-label="Previous warm-up playback"`));
   }
+});
+
+// The page with other store fields set for one render (zustand's server snapshot reads the initial state).
+function withState(store, fields, render) {
+  const initial = store.getInitialState(), previous = Object.fromEntries(Object.keys(fields).map((key) => [key, initial[key]]));
+  Object.assign(initial, fields);
+  try { return render(); } finally { Object.assign(initial, previous); }
+}
+
+test('a design that cannot be solved leaves no spinner on Sensitivity and Fin types', () => {
+  // the solve answered (id 2) and the design became invalid before the comparison and the sensitivity for it arrived
+  const waiting = { ...fresh(step, result, { run: { result, design: step }, id: 2 }), compareId: 1, sensitivityId: 1 };
+  const failed = page(pulse, { ...waiting, status: 'error', errorDesign: pulse, error: 'The fins touch: fewer fins or thinner ones.' });
+  for (const id of ['th-sensitivity', 'th-fin-types']) assert.doesNotMatch(section(failed, id), /Updating|aria-busy/);
+  // (while the design can be solved, the same replies are still awaited)
+  for (const id of ['th-sensitivity', 'th-fin-types']) assert.match(section(page(step, waiting), id), /aria-busy="true"/);
+});
+
+test('with a steady load, a run kept from before shows where it settled, not the moment last played', () => {
+  const cold = { base: [25, 25], fin: [25, 25], fluid: [25, 25], peak: [25] };
+  const played = { ...result, frames: [{ t: 0, field: cold }, { t: 90, field: result.steady }] };
+  const kept = { ...fresh(step, played, { run: { result: played, design: step } }), status: 'error', errorDesign: steady, error: 'The fins touch: fewer fins or thinner ones.' };
+  const axial = (design, time) => withState(useThermal, { pb: { t: time, playing: false, speed: 60 } }, () => chartMarkup(results(page(design, { ...kept, errorDesign: design }))));
+  assert.equal(axial(steady, 0), axial(steady, null));
+  assert.notEqual(axial(step, 0), axial(step, null));
+});
+
+test('the CFD streamlines are drawn only over the mesh of the design they were solved for', () => {
+  const wide = { ...step, base: { ...step.base, W: step.base.W + 20 } };
+  const cfd = { job: { status: 'done', result: { kind: 'duct', visual: { lines3d: [[[0, 0, 0], [1, 0, 0]]] } } }, error: null,
+    // (the check ran on this flow with another temperature limit, so the panel offers a new check and stays simple)
+    forDesign: JSON.stringify({ ...wide, limit: wide.limit + 1 }) };
+  const label = (solve) => withState(useCfd, cfd, () => withState(useThermal, { show: 'cfd' }, () => page(wide, solve)))
+    .match(/<canvas[^>]*aria-label="([^"]*)"/)[1];
+  // the new design's steady field has arrived and its run has not: the view still shows the previous design's run
+  const pending = fresh(wide, { ...steadyResult, pending: true }, { status: 'solving', run: { result, design: step } });
+  assert.doesNotMatch(label(pending), /streamlines/);
+  assert.match(label(fresh(wide, result, { run: { result, design: wide } })), /streamlines/);
 });
 
 test('worker replies preserve the previous run and ignore replies for a replaced design', (t) => {

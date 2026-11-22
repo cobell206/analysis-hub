@@ -44,7 +44,7 @@ function Results({ solve, design, transient, state, runState }) {
   return (
     <Section id="th-field" title="Results" hint={FIELD_HINT}>
       <Bento className="results">
-        <FieldView result={field} design={design} state={fieldState} />
+        <FieldView result={field} design={design} fieldDesign={fieldRun?.design ?? resultDesign} transient={transient} state={fieldState} />
         <KeyNumbers result={result} design={resultDesign} state={state} />
         <AxialProfile result={field} design={design} transient={transient} state={fieldState} />
         {transient && <TimeTile run={run} design={design} state={runState} />}
