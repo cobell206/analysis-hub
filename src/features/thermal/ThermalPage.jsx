@@ -40,7 +40,7 @@ function Results({ solve, design, transient, state, runState }) {
   const resultDesign = solve.resultDesign ?? design;
   // Playback still points to the previous run while the worker has sent only the new steady field.
   const fieldRun = transient && result?.pending ? run : null;
-  const field = fieldRun?.result ?? result, fieldState = fieldRun ? 'stale' : state;
+  const field = fieldRun?.result ?? result, fieldState = state === 'held' ? 'held' : fieldRun ? 'stale' : state;
   return (
     <Section id="th-field" title="Results" hint={FIELD_HINT}>
       <Bento className="results">
@@ -67,8 +67,9 @@ function ThermalTitle({ solve, design, failed }) {
 export function ThermalPage() {
   const solve = useThermal((s) => s.solve), design = useThermal((s) => s.design);
   const { result: r, run } = solve, ok = solve.status !== 'error' || solve.errorDesign !== design, transient = design.load.kind !== 'steady';
-  const state = r ? (!ok || !solve.steady || solve.resultDesign !== design ? 'stale' : undefined) : ok ? 'loading' : 'empty';
-  const runState = run ? (state === 'stale' || run.design !== design || r?.pending ? 'stale' : undefined) : ok ? 'loading' : 'empty';
+  // held: the design on hand cannot be solved, so the last values stay, dimmed, with nothing being worked out
+  const state = r ? (!ok ? 'held' : !solve.steady || solve.resultDesign !== design ? 'stale' : undefined) : ok ? 'loading' : 'empty';
+  const runState = run ? (!ok ? 'held' : state === 'stale' || run.design !== design || r?.pending ? 'stale' : undefined) : ok ? 'loading' : 'empty';
   return (
     <div className={cx('page', 'thermal-page', transient && 'page--dock')}>
       <main className="page__body">

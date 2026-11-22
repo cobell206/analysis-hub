@@ -47,7 +47,7 @@
 }
 .axial-tile .legend__item:nth-child(2) { min-width: 19ch; }
 .thermal-page .dock output { min-width: 8ch; }
-.thermal-page .dock.is-stale output { opacity: var(--stale-opacity); }
+.thermal-page .dock:is(.is-stale, .is-held) output { opacity: var(--stale-opacity); }
 
 
 /* ---- the fin type picker (Settings, Heat sink) ---- */
