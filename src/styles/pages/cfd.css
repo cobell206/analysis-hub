@@ -1,11 +1,9 @@
-/* The CFD page: Run beside Save, the duct view in a flush tile on two thirds, the key numbers over the checks on
-   the third beside it once a run has finished (the view takes the row until then), the result controls over the view. */
+/* The CFD page and Settings drawer: the run controls, the view beside the result tiles, and the CAD and mesh readouts. */
 .cfd-page { --cfd-inset: var(--space-4); font-variant-numeric: tabular-nums; }
 /* CFD needs room for Run and the save buttons alongside the status. */
 .cfd-page .title-row { --title-row-side-min: 16rem; --title-row-status-side-min: 25.5rem; }
 .btn.cfd-run-button { flex: none; width: 5.25rem; padding-inline: var(--space-3); }
 #cfd-runs tbody tr { cursor: pointer; }
-.cfd-numbers .tile__title h3 { overflow-wrap: anywhere; }
 /* the view is as tall as the window leaves under the title row and the section title, and no taller than it is wide;
    narrower than the split, it keeps the proportions of the heat sink's view */
 .cfd-stage { position: relative; isolation: isolate; min-height: max(360px, min(60cqi, 100dvh - 400px)); }
@@ -13,8 +11,7 @@
 .cfd-side > .tile { flex: 1 1 320px; }
 @container workspace (min-width: 1100px) {
   .cfd-stage { min-height: max(360px, min(64cqi, 100dvh - 213px)); }
-  .cfd-results:has(> .cfd-side) > .cfd-stage { grid-column: span 8; }
-  .cfd-results > .cfd-side { grid-column: span 4; flex-flow: column; }
+  .cfd-side { flex-flow: column; }
   .cfd-side > .tile { flex: none; }
   .cfd-side > .cfd-checks { flex: 1 1 auto; }
 }
@@ -24,18 +21,28 @@
   max-width: calc(100% - 2 * var(--cfd-inset)); padding: var(--space-3) var(--space-6);
   border-radius: var(--radius-md); color: var(--ink-2); font-size: var(--fs-ui); pointer-events: none;
 }
+.cfd-message[role="alert"] { pointer-events: auto; }
 .cfd-overlay { position: absolute; display: grid; gap: var(--space-4); pointer-events: none; }
 .cfd-overlay--status { top: var(--cfd-inset); left: var(--cfd-inset); max-width: calc(100% - 2 * var(--cfd-inset)); }
 .cfd-overlay--bottom { inset: auto var(--cfd-inset) var(--cfd-inset); justify-items: end; }
 .cfd-alert, .cfd-overlay--bottom > * { pointer-events: auto; min-width: 0; }
 .cfd-alert { padding: var(--space-3) var(--space-5); border-radius: var(--radius-md); overflow-wrap: anywhere; }
-.workspace:not(:has(#cfd-convergence)) .cfd-nav [href="#cfd-convergence"] { display: none; }
 .cfd-drop {
   position: fixed; inset: 0; z-index: 110; pointer-events: none;
   box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
-.cfd-file { font: 600 var(--fs-ui) var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfd-geometry { display: flex; flex-direction: column; gap: var(--space-3); }
+.cfd-file { font: 600 var(--fs-ui) var(--body); min-block-size: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* top-aligned so the status mark does not make this row taller than its placeholder */
+.cfd-surface { display: inline-flex; align-items: center; vertical-align: top; }
 .cfd-open { align-self: flex-start; margin-top: var(--space-3); }
+.cfd-part-settings {
+  display: flex; flex: none; flex-direction: column; gap: var(--space-6);
+  min-inline-size: 0; margin: 0; padding: 0; border: 0;
+}
+.cfd-part-settings:disabled .ctl-wrap { opacity: var(--stale-opacity); }
+.cfd-part-settings :disabled { cursor: default; }
 .cfd-mesh .seg button { height: auto; min-height: calc(2 * var(--ctl-h)); padding-block: var(--space-3); }
 .cfd-mesh__estimate { display: block; margin-top: var(--space-1); color: var(--ink-2); font: 500 var(--fs-caption)/1.3 var(--body); font-variant-numeric: tabular-nums; }
+.cfd-settings-warnings { display: grid; }

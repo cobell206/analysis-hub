@@ -1,5 +1,5 @@
 // Connect the Three.js duct and result layers to the part store without re-rendering on pointer motion.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { usePalette } from '../../hooks/useTheme.js';
 import { getPartMesh } from '../../lib/cfd/api.js';
 import { placement } from '../../lib/cfd/placement.js';
@@ -104,7 +104,7 @@ function connectViewport(viewport, currentTheme, onError) {
   function redraw({ view, layers, job }) {
     resultError = null;
     if (!view) return;
-    try { draw(view, layers, job.setup.physics); } catch { resultError = 'Result layers unavailable.'; }
+    try { draw(view, layers, job.setup.physics); } catch { resultError = 'Result layers unavailable'; }
   }
 
   function sync(state, previous) {
@@ -126,7 +126,7 @@ function connectViewport(viewport, currentTheme, onError) {
           if (!store().view) viewport.fit();
         }).catch(() => {
           if (request.signal.aborted) return;
-          meshError = 'Part mesh unavailable.';
+          meshError = 'Part mesh unavailable';
           report();
         });
       }
@@ -171,30 +171,22 @@ function connectViewport(viewport, currentTheme, onError) {
   };
 }
 
-export function CfdViewport() {
+export function CfdViewport({ onError }) {
   const connection = useRef(null);
   const palette = usePalette();
-  const [renderError, setRenderError] = useState(null);
-  const part = usePart((s) => s.part), partError = usePart((s) => s.partError), uploading = usePart((s) => s.uploading);
-  const loading = usePart((s) => s.viewLoading && !s.view);
   const attach = useCallback((element) => {
     if (!element) return;
     const initialTheme = theme();
     let instance;
     try { instance = createViewport(element, { theme: initialTheme }); } catch {
-      setRenderError('3D view unavailable.');
+      onError('3D view unavailable');
       return;
     }
-    const connected = connectViewport(instance, initialTheme, setRenderError);
+    const connected = connectViewport(instance, initialTheme, onError);
     connection.current = connected;
     return () => { connected.dispose(); connection.current = null; };
-  }, []);
+  }, [onError]);
   useEffect(() => { connection.current?.setTheme(theme()); }, [palette]);
 
-  const error = renderError || partError;
-  const status = error || (uploading ? 'Loading CAD…' : loading ? 'Loading result…' : !part ? 'No CAD part' : null);
-  return <>
-    <div ref={attach} className="cfd-viewport" />
-    {status && <div className="cfd-message glass glass--strong" role={error ? 'alert' : 'status'}>{status}</div>}
-  </>;
+  return <div ref={attach} className="cfd-viewport" />;
 }

@@ -1,5 +1,10 @@
 /* ---- tables ---- */
-.table-wrap { overflow-x: auto; }
+.table-wrap {
+  --row-h: calc(1.45 * var(--fs-text) + 2 * var(--space-3) + 1px);
+  --thead-h: calc(1.45 * var(--fs-small) + 2 * var(--space-3) + 1px);
+  min-height: calc(var(--rows, 0) * var(--row-h) + var(--thead-h));
+  overflow-x: auto;
+}
 .table { width: 100%; border-collapse: collapse; font-size: var(--fs-text); }
 .table th, .table td { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
 .table thead th { font: 600 var(--fs-small) var(--body); color: var(--ink-2); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--axis); }
