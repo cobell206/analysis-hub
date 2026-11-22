@@ -6,9 +6,24 @@
 .cfd-result-open { justify-self: start; pointer-events: auto; }
 
 .cfd-numbers { align-content: start; }
-.cfd-numbers > .tile__head { grid-column: 1 / -1; }
+.cfd-numbers > .tile__head { grid-column: 1 / -1; flex-wrap: nowrap; min-height: var(--ctl-h); }
+.cfd-numbers .tile__title { flex-wrap: nowrap; }
+.cfd-numbers .tile__title h3, .cfd-checks .kv dd { min-width: 0; }
+.cfd-numbers .tile__title h3 span, .cfd-numbers .stat__value > :not(.ph), .cfd-check-value {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cfd-numbers .tile__unit { flex: none; }
+.cfd-numbers .seg { flex-wrap: nowrap; }
+.cfd-numbers .seg button { padding-inline: var(--space-4); }
 .cfd-checks .kv { grid-template-columns: minmax(0, 1fr); }
-.cfd-checks .kv dd { display: flex; align-items: center; justify-content: flex-end; white-space: normal; text-align: right; }
+.cfd-checks .kv dt { flex: none; }
+.cfd-checks .kv dd { display: flex; align-items: center; justify-content: flex-end; text-align: right; }
+.cfd-check-value--mesh {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  block-size: 2lh; white-space: normal; align-content: center;
+}
+/* The title row already reports the run's progress. */
+.cfd-side .tile__busy { display: none; }
 /* ---- the panel over the view: the scales, the section's controls, the layer toggles; one width whatever it shows,
    one size of type and one height of control throughout ---- */
 .cfd-layers {
@@ -67,6 +82,9 @@
 .cfd-legend__end.is-edited { color: var(--accent); }
 .cfd-legend__end--max { text-align: end; }
 
-.cfd-convergence__keys { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-8); }
+.cfd-convergence__keys {
+  display: flex; flex: none; flex-wrap: wrap; align-content: center; align-items: center;
+  gap: var(--space-3) var(--space-8); font-size: var(--fs-small); min-block-size: calc(2lh + var(--space-3));
+}
 /* the pressure drop's plot sits level with the temperature's, which has its key over it */
 .cfd-convergence__side { justify-content: flex-end; }
