@@ -2,10 +2,17 @@
    tiles, the sensitivity table, its curves and the fin types against this design,
    the CFD check's results and pictures, and the fin type picker in Settings. */
 
+.thermal-page .title-row__status-content:has(.status--crit) { align-items: flex-start; overflow: visible; }
+.thermal-page .title-row__status-content:has(.status--crit) .title-row__status-text { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+
 /* ---- the temperature field ---- */
 .field-view { display: flex; flex-direction: column; gap: var(--space-6); flex: 1 1 auto; transition: opacity .15s; }
 /* the viewport keeps its proportions as the tile narrows (beside the open drawer, on a phone): cqi is the tile's width */
 .field-view .viewport { flex: 1 1 auto; height: clamp(360px, 62cqi, 680px); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.field-view .viewport__over--legend { width: max-content; max-width: calc(100% - 2 * var(--space-4)); flex-wrap: wrap; justify-content: center; }
+.field-view .viewport__over--legend .heat-legend { max-width: 100%; }
+.field-view .viewport__over--tl > .seg { flex-wrap: wrap; }
+.field-view .seg button:disabled { opacity: var(--stale-opacity); cursor: default; }
 
 /* the probes under it: a chip each with its number in its color, its temperature and where it is */
 .probe-list { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
@@ -24,20 +31,23 @@
 /* ---- the results, on the page's one split (two thirds | one third): the field, and beside it the key numbers over
    the operating point; then the axial profile and the run (the profile across the row when there's no run). A
    tablet: the field, then the rest two to a row; a phone: one to a row. ---- */
-@container workspace (min-width: 700px) {
-  .results > .tile:where(:not(.field-tile)) { grid-column: span 6; }
-}
 @container workspace (min-width: 1100px) {
-  .results > .field-tile { grid-column: span 8; grid-row: span 2; }
-  .results > .key-numbers, .results > .op-tile, .results > .time-tile { grid-column: span 4; }
-  .results > .axial-tile { grid-column: span 8; }
-  .results:not(:has(> .time-tile)) > .axial-tile { grid-column: span 12; }
   .results > .op-tile { order: 1; }
   .results > .axial-tile, .results > .time-tile { order: 2; }
 }
 /* the key numbers: two to a row, spread over the tile's height */
 .key-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: space-between; gap: var(--space-6) var(--space-8); }
 .key-numbers__item { min-width: 0; }
+/* Keep the info button's slot while its details are loading. */
+.key-numbers__item--tip .stat__label { --info-size: 22px; min-height: var(--info-size); }
+.key-numbers__item--tip .stat__label:not(:has(.info))::after { content: ""; flex: 0 0 var(--info-size); }
+.key-numbers .stat__sub > .ph { vertical-align: top; }
+@container (width < 400px) {
+  .key-numbers .stat__sub { min-height: 2lh; }
+}
+.axial-tile .legend__item:nth-child(2) { min-width: 19ch; }
+.thermal-page .dock output { min-width: 8ch; }
+.thermal-page .dock.is-stale output { opacity: var(--stale-opacity); }
 
 
 /* ---- the fin type picker (Settings, Heat sink) ---- */

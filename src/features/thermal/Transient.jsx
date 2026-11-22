@@ -6,7 +6,7 @@ import { useEffect, useMemo } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
 import { Tile } from '../../components/layout/Bento.jsx';
 import { Dock, DockPlayback } from '../../components/layout/Dock.jsx';
-import { Legend } from '../../components/ui/display.jsx';
+import { Legend, Ph } from '../../components/ui/display.jsx';
 import { usePalette } from '../../hooks/useTheme.js';
 import { useThermal } from '../../state/thermal.js';
 import { valueOf } from '../../lib/thermal/probe.js';
@@ -17,58 +17,62 @@ const minutes = (tEnd) => tEnd > 300;
 // the run's temperatures: name, series, color
 const LINES = [['Peak source', 'peak', 't-peak'], ['Max fin tip', 'finTip', 't-fin'], ['Base mean', 'baseMean', 't-base'], ['Coolant outlet', 'fluidOut', 't-fluid']];
 
-export function TimeTile({ result, design, busy }) {
+export function TimeTile({ run, design, state }) {
   const C = usePalette();
   const t = useThermal((s) => s.pb.t), hoverX = useThermal((s) => s.hoverX);
-  const S = result.series, end = S.t[S.t.length - 1] || 0, mins = minutes(end), k = mins ? 1 / 60 : 1;
-  const steady = result.summary, hottest = Math.max(...S.peak, steady.Tpeak), Tin = design.coolant.Tin;
-  const probes = useProbes(result.mesh);
+  const result = run?.result, S = result?.series, frames = result?.frames;
+  const end = S?.t.at(-1), mins = minutes(end), k = mins ? 1 / 60 : 1;
+  const steady = result?.summary, runDesign = run?.design ?? design, limit = runDesign.limit;
+  const powerStrip = design.load.kind === 'pulse' || design.load.kind === 'cycle';
+  const probes = useProbes(result?.mesh);
   const series = useMemo(() => [
-    ...LINES.map(([name, key, col]) => ({ name, color: C[col], pts: S.t.map((tt, i) => [tt * k, S[key][i]]) })),
-    ...(result.frames.length ? probes.map((pr) => ({ name: `Probe ${pr.n}`, color: C[`probe-${pr.n}`], dash: true, pts: result.frames.map((fr) => [fr.t * k, valueOf(fr.field, pr.cell)]) })) : []),
-  ], [S, k, result.frames, probes, C]);
+    ...LINES.map(([name, key, col]) => ({ name, color: C[col], pts: S?.t.map((tt, i) => [tt * k, S[key][i]]) })),
+    ...(frames?.length ? probes.map((pr) => ({ name: `Probe ${pr.n}`, color: C[`probe-${pr.n}`], dash: true, pts: frames.map((fr) => [fr.t * k, valueOf(fr.field, pr.cell)]) })) : []),
+  ], [S, k, frames, probes, C]);
   const plots = useMemo(() => {
     // the limit, when it is near enough to the run to draw without flattening it; the time to 63% of a step's rise
-    const limitShown = design.limit <= hottest + 0.6 * (hottest - Tin), tau = design.load.kind === 'step' ? steady.tau : null;
+    const hottest = steady ? Math.max(...S.peak, steady.Tpeak) : NaN;
+    const limitShown = limit <= hottest + 0.6 * (hottest - runDesign.coolant.Tin);
+    const step = runDesign.load.kind === 'step', tau = step ? steady?.tau : null;
     const list = [{
       // named only when the heat load's strip sits under it (else the tile's title says it)
-      key: 'T', name: design.load.kind !== 'step' ? 'Temperature' : '', height: 150, fill: true,
+      key: 'T', name: powerStrip ? 'Temperature' : '', label: 'Temperature', height: 150, fill: true,
       plot: {
         dec: 1, sfx: ' °C', yUnit: '°C', minSpan: 2, series,
-        refs: design.load.kind === 'step' ? [{ y: steady.Tpeak, color: C['t-peak'], label: 'Steady state', end: true }] : [],
-        limits: limitShown ? [{ y: design.limit, side: 'above', state: 'crit', label: `Limit ${design.limit} °C` }] : [],
+        refs: step && steady ? [{ y: steady.Tpeak, color: C['t-peak'], label: 'Steady state', end: true }] : [],
+        limits: limitShown ? [{ y: limit, side: 'above', state: 'crit', label: `Limit ${limit} °C` }] : [],
         xRefs: tau ? [{ x: tau * k, label: `τ63 = ${timeText(tau)}` }] : [],
       },
     }];
     // the power in, when it changes (a pulse or a cycle); a step's is one number
-    if (design.load.kind !== 'step') list.push({ key: 'W', name: 'Heat load', height: 44, plot: { dec: 1, sfx: ' W', yUnit: 'W', zero: true, minSpan: 1, series: [{ name: 'Heat load', color: C['t-power'], pts: S.t.map((tt, i) => [tt * k, S.power[i]]) }] } });
+    if (powerStrip) list.push({ key: 'W', name: 'Heat load', height: 44, plot: { dec: 1, sfx: ' W', yUnit: 'W', zero: true, minSpan: 1, series: [{ name: 'Heat load', color: C['t-power'], pts: S?.t.map((tt, i) => [tt * k, S.power[i]]) }] } });
     return list;
-  }, [series, S, k, C, design.load.kind, design.limit, steady.Tpeak, steady.tau, hottest, Tin]);
+  }, [series, S, k, C, powerStrip, runDesign, limit, steady]);
   const setT = (x) => useThermal.getState().setPb({ t: x / k, playing: false });
   return (
-    <Tile className="time-tile" busy={busy} title="Temperature vs. time" hint="From the whole sink at the inlet temperature. Drag across the chart or play to set the moment the 3D view shows.">
+    <Tile className="time-tile" span={4} spanMd={6} state={state} title="Temperature vs. time" hint="From the whole sink at the inlet temperature. Drag across the chart or play to set the moment the 3D view shows.">
       <Legend small items={series.map((s) => ({ kind: s.dash ? 'dash' : 'line', color: s.color, label: s.name }))} />
       <ChartStack plots={plots} label="The run: temperatures and probes" xLabel="Time" xUnit={mins ? 'min' : 's'}
-        onScrub={setT} cursorX={(t ?? end) * k} hoverX={hoverX} onHoverX={(x) => useThermal.getState().setHoverX(x)} />
+        onScrub={run ? setT : undefined} cursorX={run ? (t ?? end) * k : undefined} hoverX={hoverX} onHoverX={(x) => useThermal.getState().setHoverX(x)} />
     </Tile>
   );
 }
 
 const SPEEDS = [{ value: 10, label: '10×' }, { value: 60, label: '60×' }, { value: 300, label: '300×' }];
 
-// The floating dock, while there is a run to play: play / pause, back to the start, the scrubber and the speed.
-export function ThermalDock({ result }) {
+// The floating dock for a transient load, with playback available once a run arrives.
+export function ThermalDock({ run, state }) {
   const pb = useThermal((s) => s.pb);
-  const end = result?.series.t.length ? result.series.t[result.series.t.length - 1] : 0;
+  const end = run?.result.series.t.at(-1) ?? 0;
   usePlayback(end);
-  if (!(end > 0)) return null;
+  const disabled = !(end > 0), stale = state === 'stale';
   const setPb = useThermal.getState().setPb;
   return (
-    <Dock label="Warm-up playback" running={pb.playing} resetLabel="Back to the start"
+    <Dock label={stale ? 'Previous warm-up playback' : 'Warm-up playback'} className={state && `is-${state}`} disabled={disabled} running={!disabled && pb.playing} resetLabel="Back to the start"
       onPlay={() => setPb({ playing: !pb.playing, t: !pb.playing && pb.t >= end ? 0 : pb.t })}
       onReset={() => setPb({ t: 0, playing: false })}>
-      <DockPlayback range={[0, end]} t={pb.t ?? end} onSeek={(x) => setPb({ t: x, playing: false })}
-        readout={timeText(pb.t ?? end)} speeds={SPEEDS} speed={pb.speed} onSpeed={(v) => setPb({ speed: v })} />
+      <DockPlayback range={[0, end]} t={pb.t ?? end} disabled={disabled} onSeek={(x) => setPb({ t: x, playing: false })}
+        readout={disabled ? <Ph /> : timeText(pb.t ?? end)} speeds={SPEEDS} speed={pb.speed} onSpeed={(v) => setPb({ speed: v })} />
     </Dock>
   );
 }

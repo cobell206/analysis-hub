@@ -7,7 +7,7 @@
 // error, the model's spread, the closed-form check, each caution) with the rises inside the sink. The pressure drop's
 // parts are behind its own, the flow's regime and heat transfer coefficient behind the flow's.
 import { Tile } from '../../components/layout/Bento.jsx';
-import { Stat, StatusNote } from '../../components/ui/display.jsx';
+import { Ph, Stat, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { FLUIDS } from '../../lib/thermal/design.js';
 import { fmt } from '../../lib/format.js';
@@ -19,15 +19,15 @@ const withTip = (label, tipLabel, children) => <>{label}<InfoTip label={tipLabel
 // a small power in mW, so a liquid's few milliwatts don't read as zero
 const powerText = (w) => (w < 0.1 ? `${fmt(w * 1000, w < 0.01 ? 2 : 0)} mW` : `${fmt(w, 2)} W`);
 
-export function KeyNumbers({ result, design, busy }) {
-  const s = result.summary, liquid = FLUIDS[design.coolant.fluid].liquid, lim = design.limit;
-  const margin = lim - s.Tpeak, state = margin < 0 ? 'crit' : margin < 5 ? 'warn' : 'good';
-  const t0 = s.tier0, diff = t0 ? (s.Rth / t0.Rth - 1) * 100 : null;
+export function KeyNumbers({ result, design, state }) {
+  const s = result?.summary, liquid = FLUIDS[design.coolant.fluid].liquid, lim = design.limit;
+  const margin = lim - s?.Tpeak, limitState = s ? (margin < 0 ? 'crit' : margin < 5 ? 'warn' : 'good') : undefined;
+  const t0 = s?.tier0, diff = t0 ? (s.Rth / t0.Rth - 1) * 100 : null;
   // the cautions: outside a correlation's range (the solve's energy balance is with the heat)
-  const { flags } = s;
+  const flags = s?.flags ?? [];
   // the share of the sources' heat the coolant carries away: 100% once the solve has settled
-  const off = Math.abs(s.balance) > 0.005, rejected = (1 + s.balance) * 100;
-  const trust = (
+  const off = Math.abs(s?.balance) > 0.005, rejected = (1 + s?.balance) * 100;
+  const trust = s && (
     <InfoTip label="how far to trust the numbers">
       <span className="trust-tip">
         <span>Expected error against a careful experiment (itself good to ±3–5%): thermal resistance {s.expected.rth}, pressure drop {s.expected.dp}.</span>
@@ -38,25 +38,25 @@ export function KeyNumbers({ result, design, busy }) {
       </span>
     </InfoTip>
   );
-  const parts = s.dpParts || {};
+  const parts = s?.dpParts || {};
   const stats = [
-    { label: 'Peak source temperature', value: `${fmt(s.Tpeak, 1)} °C`, state, sub: margin < 0 ? `${fmt(-margin, 1)} °C over the ${lim} °C limit` : `${fmt(margin, 1)} °C margin to ${lim} °C limit`, aria: state === 'crit' ? 'over the limit' : state === 'warn' ? 'near the limit' : 'within the limit' },
-    { key: 'heat', label: 'Source heat', value: `${+s.P.toPrecision(3)} W`, sub: `${fmt(rejected, off ? 1 : 0)}% rejected, coolant ${fmt(s.dTfluid, s.dTfluid < 1 ? 2 : 1, true)} °C`, state: off ? 'warn' : undefined, aria: off ? 'the solve did not settle' : undefined },
-    { key: 'Rth', label: <>Thermal resistance{trust}</>, value: `${fmt(s.Rth, 3)} K/W`, sub: `${s.expected.rth} expected`, state: flags.length ? 'warn' : undefined, aria: flags.length ? `${flags.length === 1 ? 'a caution' : `${flags.length} cautions`}: see its info` : undefined },
-    { key: 'dp', label: withTip('Pressure drop', 'the pressure drop', <>
+    { label: 'Peak source temperature', value: s && `${fmt(s.Tpeak, 1)} °C`, state: limitState, sub: s && (margin < 0 ? `${fmt(-margin, 1)} °C over the ${lim} °C limit` : `${fmt(margin, 1)} °C margin to ${lim} °C limit`), aria: limitState && (limitState === 'crit' ? 'over the limit' : limitState === 'warn' ? 'near the limit' : 'within the limit') },
+    { label: 'Source heat', value: s && `${+s.P.toPrecision(3)} W`, sub: s && `${fmt(rejected, off ? 1 : 0)}% rejected, coolant ${fmt(s.dTfluid, s.dTfluid < 1 ? 2 : 1, true)} °C`, state: off ? 'warn' : undefined, aria: off ? 'the solve did not settle' : undefined },
+    { key: 'Rth', label: <>Thermal resistance{trust}</>, value: s && `${fmt(s.Rth, 3)} K/W`, sub: s && `${s.expected.rth} expected`, state: flags.length ? 'warn' : undefined, aria: flags.length ? `${flags.length === 1 ? 'a caution' : `${flags.length} cautions`}: see its info` : undefined },
+    { key: 'dp', label: !s ? 'Pressure drop' : withTip('Pressure drop', 'the pressure drop', <>
       <span>{s.dpCoreLabel || 'Through the fins'} {dpText(parts.core ?? NaN, s.dp)}; entry and exit {dpText(parts.minor ?? NaN, s.dp)}.</span>
       <span>Total flow {fmt(flowOut(s.Qtotal, liquid), liquid ? 2 : 1)} {flowUnit(liquid)}.</span>
-    </>), value: dpText(s.dp), sub: `${powerText(s.pumping)} pumping power` },
-    { key: 'flow', label: withTip('Fin channel flow', 'the flow through the fins', <>
+    </>), value: s && dpText(s.dp), sub: s && `${powerText(s.pumping)} pumping power` },
+    { key: 'flow', label: !s ? 'Fin channel flow' : withTip('Fin channel flow', 'the flow through the fins', <>
       <span>{s.regime}, Re {fmt(s.Re, 0)}; mean h {fmt(s.h, 0)} W/m²·K over the wetted area, from {s.corr}.</span>
-    </>), value: `${fmt(flowOut(s.Qfins, liquid), liquid ? 2 : 1)} ${flowUnit(liquid)}`, sub: s.bypass > 0.005 ? `${fmt(s.Uch, 2)} m/s in channels, ${fmt(s.bypass * 100, 0)}% bypass` : `${fmt(s.Uch, 2)} m/s in channels` },
-    { label: 'Fin efficiency', value: `${fmt(s.etaFin * 100, 1)}%`, sub: `overall surface ${fmt(s.etaO * 100, 1)}%` },
+    </>), value: s && `${fmt(flowOut(s.Qfins, liquid), liquid ? 2 : 1)} ${flowUnit(liquid)}`, sub: s && (s.bypass > 0.005 ? `${fmt(s.Uch, 2)} m/s in channels, ${fmt(s.bypass * 100, 0)}% bypass` : `${fmt(s.Uch, 2)} m/s in channels`) },
+    { label: 'Fin efficiency', value: s && `${fmt(s.etaFin * 100, 1)}%`, sub: s && `overall surface ${fmt(s.etaO * 100, 1)}%` },
   ];
   return (
-    <Tile className="key-numbers" busy={busy}>
+    <Tile className="key-numbers" span={4} spanMd={6} state={state}>
       {stats.map((st) => (
-        <div key={st.key || st.label} className="key-numbers__item">
-          <Stat label={st.label} value={st.value} sub={st.sub} state={st.state} />
+        <div key={st.key || st.label} className={st.key ? 'key-numbers__item key-numbers__item--tip' : 'key-numbers__item'}>
+          <Stat label={st.label} value={st.value} sub={st.sub ?? <Ph n={12} />} state={st.state} />
           {st.aria && <span className="visually-hidden">{st.aria}</span>}
         </div>
       ))}

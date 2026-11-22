@@ -5,7 +5,7 @@
   margin: 0 auto;
   padding: var(--page-pad) var(--page-pad) var(--space-14);
 }
-.page:has(.dock) { padding-bottom: 96px; } /* room for the floating dock */
+.page--dock { padding-bottom: 96px; } /* room for the floating dock */
 
 /* Equal side tracks keep the solve summary centred as progress and actions change. */
 .title-row {

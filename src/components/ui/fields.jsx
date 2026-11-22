@@ -131,7 +131,7 @@ export function Switch({ checked, onChange, children }) {
 }
 
 // Bare slider with its filled track painted from --p. color sets the track and thumb color.
-export function RangeInput({ id, value, min, max, step = 1, onChange, color, label, className }) {
+export function RangeInput({ id, value, min, max, step = 1, onChange, color, label, className, disabled }) {
   const p = ((value - min) / ((max - min) || 1)) * 100;
   return (
     <input
@@ -142,6 +142,7 @@ export function RangeInput({ id, value, min, max, step = 1, onChange, color, lab
       max={max}
       step={step}
       value={value}
+      disabled={disabled}
       aria-label={label}
       style={{ '--p': `${p}%`, ...(color ? { '--c': color } : null) }}
       onChange={(e) => onChange(+e.target.value)}
