@@ -616,7 +616,7 @@ server serves only the built page in `dist/`, never Vite's development server.
 | `/api/me` | `GET` returns `{ id, name, created }`: the token's subject, the name the user gave, and when they were set up. `PATCH` with `{ "name": ... }` sets the name, trimmed, of 1 to 48 characters; `null` or `""` clears it |
 | `/api/orgs` | `GET` |
 | `/api/orgs/:id` | `PATCH` with `{ "name": ... }` renames the organization, by the project name rules. Owners and admins only: a member gets `403`, anyone else `404`. The local server has this route too |
-| `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization |
+| `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization. `entries` sets how many entries (at most 200); `entries=0` returns the balance alone, without reading the ledger |
 | `/api/projects` | `GET`, `POST`. `GET` takes an optional `org` query parameter and defaults to the user's first organization |
 | `/api/projects/:id` | `GET`, `PATCH`, `DELETE` (restorable for 30 days) |
 | `/api/projects/:id/restore` | `POST` |

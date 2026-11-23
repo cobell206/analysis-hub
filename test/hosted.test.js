@@ -147,6 +147,15 @@ test('the signed-in user\'s own record: read, named (trimmed), refused, cleared,
   assert.equal((await api('/me', ana)).body.name, 'Ana');
 });
 
+test('/api/me answers 404 for a user this server set up lately whose row has gone since', async () => {
+  const gil = await token('gil');
+  assert.equal((await api('/me', gil)).status, 200);
+  // (taken away by hand, or by another server: this one remembers gil, so it does not make the row again)
+  await db.run('DELETE FROM users WHERE id = $1', ['gil']);
+  assert.deepEqual(await api('/me', gil), { status: 404, body: { error: 'No such user.' } });
+  assert.deepEqual(await api('/me', gil, 'PATCH', { name: 'Gil' }), { status: 404, body: { error: 'No such user.' } });
+});
+
 test('an organization is renamed by its owners and admins; a member is refused, and anyone else does not see it', async () => {
   const [dana, erin, finn, gus] = await Promise.all(['dana', 'erin', 'finn', 'gus'].map((sub) => token(sub)));
   const org = await workspace.createOrg('dana', 'Shared');

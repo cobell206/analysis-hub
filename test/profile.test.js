@@ -22,7 +22,7 @@ register(new URL(`data:text/javascript,${encodeURIComponent(`
   }
 `)}`));
 
-const { ProfileFrame } = await import('../src/features/profile/ProfilePage.jsx');
+const { ProfileFrame, nameFieldTakes } = await import('../src/features/profile/ProfilePage.jsx');
 const { useAuth } = await import('../src/state/auth.js');
 const { PAGES, PROFILE, currentPage } = await import('../src/lib/route.js');
 
@@ -38,10 +38,15 @@ test('signed out: the page\'s hidden title and Sign in, in place of its sections
   t.after(() => Object.assign(initial, before));
   Object.assign(initial, { mode: 'hosted', status: 'signed-out', canSignIn: true });
   const html = render({ signIn: true, email: null, me: null, orgs: null });
-  assert.match(html, /<main class="page__body"><h1 class="visually-hidden">Account<\/h1><div><button [^>]*class="btn btn--primary"[^>]*>.*?Sign in<\/button><\/div><\/main>/);
+  assert.match(html, /<main class="page__body"><h1 class="visually-hidden">Account<\/h1><div class="profile-page__sign-in"><button [^>]*class="btn btn--primary"[^>]*>.*?Sign in<\/button><\/div><\/main>/);
   assert.deepEqual(sections(html), []);
   assert.deepEqual(buttons(html), ['Sign in']);
   assert.ok(!html.includes('<input') && !html.includes('Sign out') && !html.includes('Organizations'));
+
+  // a sign-in that failed (or a Reset password that could not come back): why, beside Sign in
+  const failed = render({ signIn: true, email: null, me: null, orgs: null, signInError: 'Sign-in failed' });
+  assert.match(failed, /<div class="profile-page__sign-in"><button [^>]*>.*?Sign in<\/button><p class="status-note"><span class="status status--crit status--sm" role="img" aria-label="Error"[^>]*>.*?<\/span>Sign-in failed<\/p><\/div>/);
+  assert.deepEqual(sections(failed), []);
 });
 
 test('signed in, an owner: the email, the name as a field, Reset password and Sign out; each organization\'s name a field', () => {
@@ -70,8 +75,8 @@ test('signed in, a member: the organization\'s name is text, with no field to re
   const html = render({ orgs: [{ id: 'o3', name: 'Big Co', role: 'member', tokens: 0 }, { id: 'o4', name: 'Lab', role: 'member', tokens: null }] });
   const [big, lab] = rows(html);
   assert.equal(big, '<th scope="row">Big Co</th><td>Member</td><td class="num">0</td>');
-  // a balance that could not be read is a dash
-  assert.match(lab, /^<th scope="row">Lab<\/th><td>Member<\/td><td class="num"><span class="ph"[^>]*>–<\/span><\/td>$/);
+  // a balance that could not be read: an em dash, not the placeholder of a value on its way
+  assert.equal(lab, '<th scope="row">Lab</th><td>Member</td><td class="num">—</td>');
   // the only field on the page is the user's own name
   assert.equal(inputs(html).length, 1);
   assert.ok(!html.includes(': name"'));
@@ -117,7 +122,7 @@ test('the store: the record, the organizations and each one\'s balance; a rename
   const calls = [], orgs = [{ id: 'o1', name: 'Personal', role: 'owner' }, { id: 'o/2', name: 'Acme', role: 'member' }];
   t.mock.method(globalThis, 'fetch', reply({
     'GET /api/me': ME, 'GET /api/orgs': orgs,
-    'GET /api/tokens?org=o1': { tokens: 25, held: 0, entries: [] }, 'GET /api/tokens?org=o%2F2': new Error('No such organization.'),
+    'GET /api/tokens?org=o1&entries=0': { tokens: 25, held: 0, entries: [] }, 'GET /api/tokens?org=o%2F2&entries=0': new Error('No such organization.'),
     'PATCH /api/me': { ...ME, name: null },
     'PATCH /api/orgs/o1': { id: 'o1', name: 'Home', role: 'owner' },
     'PATCH /api/orgs/o%2F2': new Error('Only an owner or an admin renames an organization.'),
@@ -141,4 +146,59 @@ test('the store: the record, the organizations and each one\'s balance; a rename
   assert.equal(await renameOrg('o/2', 'Mine'), false);
   assert.deepEqual([useProfile.getState().orgsError, useProfile.getState().orgs[1].name], ['Only an owner or an admin renames an organization.', 'Acme']);
   assert.equal(useProfile.getState().accountError, null);
+});
+
+test('a name field takes a new name saved only while the user has not typed since', () => {
+  const at = { text: 'Ada', shown: 'Ada', sent: null };
+  // the same name: nothing changes
+  assert.equal(nameFieldTakes(at, 'Ada'), at);
+  // untouched: a name read since is taken
+  assert.deepEqual(nameFieldTakes(at, 'Ada L'), { text: 'Ada L', shown: 'Ada L', sent: null });
+  // typed, not sent: the typing stays, and the field knows the new name saved
+  assert.deepEqual(nameFieldTakes({ ...at, text: 'Ad' }, 'Bo'), { text: 'Ad', shown: 'Bo', sent: null });
+  // sent with spaces: the answer, trimmed, is taken
+  assert.deepEqual(nameFieldTakes({ text: ' Bo ', shown: 'Ada', sent: 'Bo' }, 'Bo'), { text: 'Bo', shown: 'Bo', sent: 'Bo' });
+  // sent, then typed on before the answer: the typing stays
+  assert.deepEqual(nameFieldTakes({ text: 'Bob', shown: 'Ada', sent: 'Bo' }, 'Bo'), { text: 'Bob', shown: 'Bo', sent: 'Bo' });
+  // emptied and sent (clearing it): the cleared name is taken
+  assert.deepEqual(nameFieldTakes({ text: '  ', shown: 'Ada', sent: '' }, ''), { text: '', shown: '', sent: '' });
+});
+
+test('the store: a rename that finishes while a read is out keeps its answer, and the read the rest', async (t) => {
+  const orgs = [{ id: 'o1', name: 'Personal', role: 'owner' }];
+  let routes;
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => Response.json(await routes[`${init.method ?? 'GET'} ${url}`]));
+  // a read whose answers (with the names before) are held until opened
+  const readHeld = () => {
+    let open;
+    const held = new Promise((resolve) => { open = resolve; });
+    routes = {
+      'GET /api/me': held.then(() => ({ ...ME, name: 'Old' })), 'GET /api/orgs': held.then(() => orgs),
+      'GET /api/tokens?org=o1&entries=0': { tokens: 7, held: 0, entries: [] },
+      'PATCH /api/me': { ...ME, name: 'New' }, 'PATCH /api/orgs/o1': { id: 'o1', name: 'Home', role: 'owner' },
+    };
+    return { read: loadProfile(), open };
+  };
+  const shown = () => { const { me, orgs: o, loading } = useProfile.getState(); return { name: me.name, orgs: o.map((x) => [x.name, x.tokens]), loading }; };
+  useProfile.setState({ me: { ...ME, name: 'Old' }, orgs: [{ ...orgs[0], tokens: 5 }], loading: false, accountError: null, orgsError: null });
+
+  // the user's name saved while the page is read again: the name stays the saved one; the balances are the read's
+  let r = readHeld();
+  assert.equal(await rename('New'), true);
+  r.open();
+  await r.read;
+  assert.deepEqual(shown(), { name: 'New', orgs: [['Personal', 7]], loading: false });
+
+  // an organization renamed while the page is read again: its name stays the saved one; the user's name is the read's
+  r = readHeld();
+  assert.equal(await renameOrg('o1', 'Home'), true);
+  r.open();
+  await r.read;
+  assert.deepEqual(shown(), { name: 'Old', orgs: [['Home', 7]], loading: false });
+
+  // a read with no rename during it is taken whole
+  r = readHeld();
+  r.open();
+  await r.read;
+  assert.deepEqual(shown(), { name: 'Old', orgs: [['Personal', 7]], loading: false });
 });

@@ -6,6 +6,8 @@ import express from 'express';
 import { sendErrors } from './projects.js';
 import { personName } from './workspace.js';
 
+// (reachable though `before` makes a user's row: hosted.js skips the check for a user it saw lately, so a row taken
+// away since, by hand or by another server, is not made again here; the caller then gets a 404, not a 500)
 const gone = () => Object.assign(new Error('No such user.'), { expose: true, status: 404 });
 const view = (u) => ({ id: u.id, name: u.name ?? null, created: new Date(u.created_at).toISOString() });
 
