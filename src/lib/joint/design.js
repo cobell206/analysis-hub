@@ -145,7 +145,7 @@ function boltErrors(b) {
   members.forEach((m, i) => { const name = plateName(b, i); if (!(m?.t > 0)) e.push(`${name} needs a thickness.`); e.push(...materialErrors(m, name)); });
   const l = boltLengths(b);
   if (b.length <= l.clamped) e.push(b.fastening === 'tapped' ? 'The screw is too short to reach the tapped plate.' : 'The bolt is too short to reach through the plates.');
-  else if (l.shank > l.clamped) e.push(b.fastening === 'tapped' ? 'Shorter or fully threaded screw' : 'The bolt\'s unthreaded shank is longer than the plates are thick: the nut runs out of thread. Use a shorter bolt or one threaded to its head.');
+  else if (l.shank > l.clamped) e.push(b.fastening === 'tapped' ? 'The unthreaded shank reaches into the tapped plate. Use a shorter screw or one threaded to its head.' : 'The bolt\'s unthreaded shank is longer than the plates are thick: the nut runs out of thread. Use a shorter bolt or one threaded to its head.');
   if (!(l.dh >= t.d)) e.push('The hole is smaller than the bolt.');
   if (!(l.dw > l.dh)) e.push('The head must bear on more than the hole.');
   if (!(Number.isInteger(b.count) && b.count >= 1)) e.push('The number of bolts must be a whole number, 1 or more.');

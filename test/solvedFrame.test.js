@@ -165,7 +165,7 @@ test('an initially unsolvable joint keeps the frame for bolted, pattern and pinn
   for (const [kind, pattern, fastening = 'nut'] of [['bolt', false], ['bolt', true], ['bolt', false, 'tapped'], ['pin', false]]) {
     const bolt = { ...design.bolt, fastening, length: fastening === 'tapped' ? 40 : 15, pattern: { ...design.bolt.pattern, on: pattern } };
     const html = renderDesign(JointPage, useJoint, { ...design, kind, bolt, pin: { ...design.pin, d: 0 } });
-    const reason = kind === 'pin' ? 'The pin needs a diameter.' : fastening === 'tapped' ? 'Shorter or fully threaded screw' : 'The bolt is too short to reach through the plates.';
+    const reason = kind === 'pin' ? 'The pin needs a diameter.' : fastening === 'tapped' ? 'The unthreaded shank reaches into the tapped plate. Use a shorter screw or one threaded to its head.' : 'The bolt is too short to reach through the plates.';
     assert.match(html, /title-row__status.*status--crit/);
     assert.ok(html.includes(`class="title-row__status-text">${reason}</`));
     assert.match(html, /title-row__actions.*aria-label="Reset to defaults"/);
