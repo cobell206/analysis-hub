@@ -102,7 +102,7 @@ export function ThermalOptimize({ design, result, state }) {
           ? <><span className="opt-progress" aria-live="polite"><Icon name="spinner" className="icon-spin" />{progressText(job)}</span><Button size="sm" onClick={cancel}>Stop</Button></>
           : signedOut ? <SignIn />
           : <Button variant="primary" icon="play" disabled={!paths.length || pressureWaiting} onClick={start}>{`Find the ${GOALS[goal].label.toLowerCase()} design`}</Button>}
-        {!paths.length && <span className="opt-progress">Pick a setting to change.</span>}
+        {!paths.length && !signedOut && <span className="opt-progress">Pick a setting to change.</span>}
       </div>
       {(error || job?.status === 'failed') && <StatusNote state="crit" label="Couldn't optimize">{error || job.error}</StatusNote>}
       {res && <div className="opt-outcome">

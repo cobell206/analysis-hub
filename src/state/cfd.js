@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { useThermal } from './thermal.js';
 import { useProjects } from './projects.js';
 import { api } from '../lib/api.js';
+import { useAuth } from './auth.js';
 
 export const useCfd = create(() => ({ job: null, error: null, forDesign: null }));
 let timer = null;
@@ -29,8 +30,10 @@ async function find(design) {
   } catch { /* no server: a static build */ }
 }
 
-// When the page opens, and after every change of design (a burst of edits once, as it settles)
+// When the page opens, and after every change of design (a burst of edits once, as it settles). The hosted server
+// has no CFD yet (server/hosted.js), so there it is not asked.
 export function restoreCfd() {
+  if (useAuth.getState().mode === 'hosted') return;
   find(useThermal.getState().design);
   useThermal.subscribe((s, prev) => {
     if (s.design === prev.design) return;

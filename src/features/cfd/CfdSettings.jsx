@@ -52,7 +52,7 @@ function Geometry({ part, dimensions, uploading }) {
       if (picked) openFile(picked);
       e.target.value = '';
     }} />
-    <Button className="cfd-open" icon="upload" disabled={uploading || signedOut} onClick={() => file.current.click()}>Open CAD</Button>
+    <Button className="cfd-open" icon="upload" disabled={uploading || signedOut} title={signedOut ? 'Sign in to upload' : undefined} onClick={() => file.current.click()}>Open CAD</Button>
   </SettingGroup>;
 }
 

@@ -52,6 +52,18 @@ export function forgetUser({ keepRefresh = false } = {}) {
 let reloading = false;
 const startOver = () => { reloading = true; globalThis.location.reload(); };
 
+// Another tab signed out, or signed in as someone else (the last user changed, or its storage was cleared): this tab
+// loads again, so it neither writes the last user's state back nor saves it into the next user's account.
+let listening = false;
+function followOtherTabs() {
+  if (listening || !globalThis.window?.addEventListener) return;
+  listening = true;
+  window.addEventListener('storage', (e) => {
+    if (e.storageArea && e.storageArea !== globalThis.localStorage) return;
+    if (e.key === LAST_USER || e.key === null) startOver();
+  });
+}
+
 const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 // PKCE: a verifier of 32 random bytes (43 characters), and its S256 challenge
 export const randomVerifier = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -65,8 +77,8 @@ function claims(jwt) {
   } catch { return {}; }
 }
 
-// an address on this site to come back to; anything else is the home page
-const ownPath = (path) => typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.startsWith(CALLBACK) ? path : '/';
+// an address on this site to come back to; anything else is the home page (a browser reads /\host as //host)
+const ownPath = (path) => typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && !path.startsWith(CALLBACK) ? path : '/';
 const here = () => { const { pathname, search, hash } = globalThis.location; return pathname + search + hash; };
 const redirectUri = () => globalThis.location.origin + CALLBACK;
 
@@ -90,7 +102,7 @@ function signedIn(body) {
   const user = claims(tokens.id).sub ?? claims(tokens.access).sub ?? null, last = read('localStorage', LAST_USER);
   const other = !!user && !!last && user !== last;
   if (other) forgetUser({ keepRefresh: true });
-  if (user) write('localStorage', LAST_USER, user);
+  if (user && user !== last) write('localStorage', LAST_USER, user);
   useAuth.setState({ status: 'signed-in', email: claims(tokens.id).email ?? null, error: null });
   return other;
 }
@@ -159,35 +171,50 @@ async function finishSignIn() {
     } catch { /* failed: said below */ }
   }
   if (!ok) useAuth.setState({ status: 'signed-out', email: null, error: FAILED });
-  replace(ownPath(pending?.back));
+  // (an address the browser will not take leaves the home page, and the page still renders)
+  try { replace(ownPath(pending?.back)); } catch { try { replace('/'); } catch { /* the address stays */ } }
   if (other) startOver();
 }
 
+// What the server offers the page, asked twice at most: { mode: 'local' } where the route is missing (a 404, or a
+// page in place of JSON: a static build, Vite's preview), the server's answer, or null when it gave none (a 5xx,
+// a timeout, a cold start, not reached).
+async function askServer() {
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      const res = await fetch('/api/auth/config', { cache: 'no-store', signal: timeout(10000) });
+      if (res.status === 404) return { mode: 'local' };
+      if (!res.ok) continue;
+      const body = await res.json().catch(() => ({ mode: 'local' }));
+      if (body?.mode === 'local' || body?.mode === 'hosted') return body;
+    } catch { /* not reached, or too slow */ }
+  }
+  return null;
+}
+
 // Before the page renders: what the server offers, then the return from the sign-in page, or a sign-in kept from
-// before. Without a server (a static build) the page is the local one. Never fails. → whether to render the page
-// (not while it loads again for another user).
+// before. A server that gave no answer is taken as hosted, with no sign-in: nothing is sent without a token. Never
+// fails. → whether to render the page (not while it loads again for another user).
 export async function startAuth() {
   config = null;
   tokens = { access: null, id: null };
   reloading = false;
-  let offered = null;
-  try {
-    const res = await fetch('/api/auth/config', { cache: 'no-store', signal: timeout(10000) });
-    if (res.ok) offered = await res.json();
-  } catch { /* no server */ }
-  if (offered?.mode !== 'hosted') {
+  const offered = await askServer();
+  if (offered?.mode === 'local') {
     useAuth.setState({ mode: 'local', status: 'signed-out', email: null, canSignIn: false, error: null });
     return true;
   }
-  config = offered.clientId && offered.domain ? offered : null;
+  config = offered?.clientId && offered.domain ? offered : null;
   useAuth.setState({ mode: 'hosted', status: 'loading', email: null, canSignIn: !!config, error: null });
+  followOtherTabs();
   if (config && globalThis.location.pathname === CALLBACK) await finishSignIn();
   else if (!config || !await refresh()) useAuth.setState({ status: 'signed-out' });
   return !reloading;
 }
 
-// Signed out everywhere: the refresh token revoked at the sign-in service, the user forgotten on this device (their
-// sign-in and their state), then the sign-in service's own session ended, which comes back to the home page.
+// Signed out on this device and at the sign-in service: the refresh token revoked there, the user forgotten here
+// (their sign-in and their state; the device's other tabs see the last user go, and load again), then the sign-in
+// service's own session ended, which comes back to the home page.
 export async function signOut() {
   if (!config) return;
   const token = read('localStorage', REFRESH);
