@@ -71,6 +71,21 @@ const PATHS = {
   // raise a setting, lower it
   arrowUp: <path d="M8 13V3.4M4.4 6.9L8 3.3l3.6 3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
   arrowDown: <path d="M8 3v9.6M4.4 9.1L8 12.7l3.6-3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
+  // the pages, in the navbar (lib/route.js PAGES). Projects: a folder
+  folder: <path d="M1.8 4.2h4.3l1.3 1.6h6.8v7H1.8z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />,
+  // the heat sink, side on: a base and four fins
+  heatsink: <path d="M2.2 10.5h11.6v2.7H2.2zM3 10.5V3M6.3 10.5V3M9.7 10.5V3M13 10.5V3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />,
+  // CFD: two wavy arrows
+  flow: <path d="M1.6 5.6C3.2 5.6 3.4 3.4 5 3.4S6.8 5.6 8.4 5.6 10.2 3.4 11.8 3.4H14M12.3 1.7l1.7 1.7-1.7 1.7M1.6 12.6c1.6 0 1.8-2.2 3.4-2.2s1.8 2.2 3.4 2.2 1.8-2.2 3.4-2.2H14M12.3 8.7l1.7 1.7-1.7 1.7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />,
+  // a beam: a bar on a pin and a roller, over the ground
+  beam: (
+    <>
+      <path d="M1.5 4.2h13M4.3 5 6.8 10.2H1.8zM1 12.4h14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="11.6" cy="7.6" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    </>
+  ),
+  // fasteners: a hex-head bolt through two plates
+  bolt: <path d="M4.2 3.5 6 1.7h4l1.8 1.8L10 5.3H6zM6.4 5.3v9h3.2v-9M6.4 5.3H1.8v6.6h4.6M1.8 8.6h4.6M9.6 5.3h4.6v6.6H9.6M9.6 8.6h4.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />,
   // the camera's views: a cube, and the face the view looks at filled (front: the inlet's, on the left as the iso
   // view has it; side: the right; top)
   viewIso: <Cube />,

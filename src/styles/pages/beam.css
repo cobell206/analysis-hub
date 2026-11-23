@@ -64,13 +64,3 @@
 .load-kind { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-2); }
 .load-kind .seg { flex: 1; }
 
-/* ---- the navbar's page links, after the brand: the page on screen is marked ---- */
-.navbar__pages { display: flex; gap: var(--space-1); padding-right: var(--space-7); border-right: 1px solid var(--line); }
-/* (a page with no section links: nothing to rule off) */
-.navbar__pages:not(:has(+ .navbar__links)) { border-right: 0; }
-.navbar__pages a {
-  display: inline-flex; align-items: center; height: var(--ctl-h); padding: 0 var(--space-6); border-radius: var(--ctl-r);
-  font: 600 var(--fs-text) var(--body); color: var(--ink-2); text-decoration: none; white-space: nowrap;
-}
-.navbar__pages a:hover { color: var(--ink); background: var(--glass-fill); }
-.navbar__pages a[aria-current="page"] { color: var(--ink); background: var(--glass-fill); }

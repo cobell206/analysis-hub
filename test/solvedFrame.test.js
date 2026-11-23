@@ -59,7 +59,7 @@ register(new URL(`data:text/javascript,${encodeURIComponent(`
 const { TitleRow } = await import('../src/components/layout/Bento.jsx');
 const { Solved } = await import('../src/components/layout/Solved.jsx');
 const { Ranking } = await import('../src/components/calc/Ranking.jsx');
-const { BeamContent, BeamNav, BeamPage } = await import('../src/features/beam/BeamPage.jsx');
+const { BeamContent, BeamPage } = await import('../src/features/beam/BeamPage.jsx');
 const { BoltDrawing } = await import('../src/features/joint/BoltDrawing.jsx');
 const { JointEquations } = await import('../src/features/joint/JointEquations.jsx');
 const { JointPage } = await import('../src/features/joint/JointPage.jsx');
@@ -87,11 +87,10 @@ test('an unloaded beam keeps every section, nav link and plot axis with its load
     { id: 3, kind: 'moment', x: 1000, M: 0 },
   ];
   const unloaded = { ...design, loads, selfWeight: false };
-  const nav = renderDesign(BeamNav, useBeam, unloaded), html = renderDesign(BeamPage, useBeam, unloaded);
-  for (const id of ['beam-results', 'beam-optimization', 'beam-equations']) {
-    assert.ok(nav.includes(`href="#${id}"`));
-    assert.ok(html.includes(`id="${id}"`));
-  }
+  const html = renderDesign(BeamPage, useBeam, unloaded);
+  for (const id of ['beam-results', 'beam-optimization', 'beam-equations']) assert.ok(html.includes(`id="${id}"`));
+  // Settings opens from the title row
+  assert.match(html, /<div class="title-row__actions">(?:(?!<\/header>).)*aria-controls="settings-drawer"/s);
   for (const name of ['beam-along', 'beam-numbers', 'section-stress', 'ranking', 'calc']) {
     assert.match(html, new RegExp(`class="tile [^"]*is-empty ${name}"`));
   }

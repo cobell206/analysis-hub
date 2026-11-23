@@ -6,6 +6,7 @@
 import { useMemo, useState } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
+import { SettingsButton } from '../settings/SettingsDrawer.jsx';
 import { Bento, Section, SectionRow, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Ph, Stat, StatusNote } from '../../components/ui/display.jsx';
@@ -23,17 +24,6 @@ import { BeamOptimize } from './BeamOptimize.jsx';
 import { AddLoads } from './BeamUnloaded.jsx';
 import { SectionStress } from './SectionStress.jsx';
 import { num, useUnits } from './format.js';
-
-export const SECTIONS = [['beam-results', 'Analysis'], ['beam-optimization', 'Optimization'], ['beam-equations', 'Hand calculation']];
-
-// The section links stay available while the beam's loads are edited.
-export function BeamNav() {
-  return (
-    <nav className="navbar__links" aria-label="Sections">
-      {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
-    </nav>
-  );
-}
 
 const PAGE_HINT = 'Euler–Bernoulli bending of a straight beam of constant section, solved exactly for these loads. It assumes small deflections and an elastic material, and leaves out shear deflection and buckling.';
 // the plots' right margin (lib/chartLayout RIGHT): the diagram keeps the same
@@ -118,7 +108,7 @@ function BeamTitle({ design, reset, ...slots }) {
   const U = useUnits();
   const support = SUPPORTS.find((s) => s.value === design.support)?.label, shape = SHAPES.find((s) => s.value === design.section.shape)?.label;
   const what = [support, U.length(design.L), standardName(design.section) || shape?.replace(/^[A-Z](?=[a-z])/, (ch) => ch.toLowerCase())].filter(Boolean).join(', ');
-  return <TitleRow title="Beam" hint={PAGE_HINT} what={what} actions={<>{reset}<SaveBar kind="beam" /></>} {...slots} />;
+  return <TitleRow title="Beam" hint={PAGE_HINT} what={what} actions={<>{reset}<SaveBar kind="beam" /><SettingsButton size="sm" /></>} {...slots} />;
 }
 
 // (exported for its markup test)

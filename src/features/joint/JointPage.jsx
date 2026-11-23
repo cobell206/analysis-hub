@@ -1,11 +1,12 @@
 // The Fasteners page: a bolted joint or a pinned joint. The joint drawn to scale beside its key numbers (the factor of
 // the check that governs first, and a bolt pattern in plan with each bolt's share); every way it can fail as a row of checks, with (a bolted joint) the bolt's and the
 // clamp's force against the axial load; under them the equations with this design's values. Every input is in the
-// Settings drawer (the navbar's gear); the solver (engine/joint) is closed form and takes microseconds, so the page
+// Settings drawer (the title row's gear); the solver (engine/joint) is closed form and takes microseconds, so the page
 // solves as it renders.
 import { useMemo } from 'react';
 import { Chart } from '../../components/charts/Chart.jsx';
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
+import { SettingsButton } from '../settings/SettingsDrawer.jsx';
 import { Bento, Section, SectionRow, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Legend, Ph, Stat, Status, StatusNote } from '../../components/ui/display.jsx';
@@ -23,16 +24,6 @@ import { JointEquations } from './JointEquations.jsx';
 import { JointOptimize } from './JointOptimize.jsx';
 import { num, useUnits } from './format.js';
 
-export const SECTIONS = [['joint-results', 'Results'], ['joint-checks', 'Checks'], ['joint-optimization', 'Optimization'], ['joint-equations', 'Equations']];
-
-// The section links, in the navbar: the one way to move around the page.
-export function JointNav() {
-  return (
-    <nav className="navbar__links" aria-label="Sections">
-      {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
-    </nav>
-  );
-}
 
 const PAGE_HINT = 'A preloaded bolt and its plates as two springs (Shigley, chapter 8), or a pin in shear with the parts it joins. Each way the joint can fail is a check of its own. Fatigue and the loss of preload over time are not checked.';
 const stateOf = (c) => (c.n < 1 ? 'crit' : c.ok ? 'good' : 'warn');
@@ -162,7 +153,7 @@ function JointTitle({ design, reset, ...slots }) {
     ? `${b.thread === 'custom' ? `${U.length(b.custom.d)} thread` : b.thread} × ${U.length(b.length)}, ${b.fastening === 'tapped' ? 'tapped hole' : 'nut'}${b.pattern?.on ? ', the most loaded of a pattern' : b.count > 1 ? `, one of ${b.count}` : ''}`
     : `${U.length(p.d)} ${p.kind === 'spring' ? 'spring pin' : 'pin'}, ${p.shear} shear`;
   const kind = <Segmented label="Joint" value={design.kind} onChange={(v) => useJoint.getState().set('kind', v)} options={KINDS.map((k) => ({ value: k.value, label: k.short }))} />;
-  return <TitleRow title="Fasteners" hint={PAGE_HINT} what={what} whatControl={kind} actions={<>{reset}<SaveBar kind="joint" /></>} {...slots} />;
+  return <TitleRow title="Fasteners" hint={PAGE_HINT} what={what} whatControl={kind} actions={<>{reset}<SaveBar kind="joint" /><SettingsButton size="sm" /></>} {...slots} />;
 }
 
 function JointContent({ design, result: r, state }) {
