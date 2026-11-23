@@ -7,6 +7,7 @@ import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { Segmented } from '../../components/ui/Segmented.jsx';
 import { AXES, placement } from '../../lib/cfd/placement.js';
 import { openFile, setSetup, usePart } from '../../state/part.js';
+import { useNeedsSignIn } from '../../state/auth.js';
 import { SettingGroup } from '../settings/SettingGroup.jsx';
 
 const PHYSICS = [{ value: 'heat', label: 'Heat' }, { value: 'drag', label: 'Drag' }];
@@ -34,7 +35,8 @@ function AxisField({ label, value, other, onChange }) {
 }
 
 function Geometry({ part, dimensions, uploading }) {
-  const file = useRef(null);
+  // (an upload goes to the server: hosted, it needs the user signed in)
+  const file = useRef(null), signedOut = useNeedsSignIn();
   const extent = dimensions && `${dimensions.map((v) => v >= 100 ? integer.format(Math.round(v)) : number.format(v)).join(' × ')} mm`;
   return <SettingGroup title="Geometry" tag={warningTip('Geometry', part?.problems)}>
     <div className={uploading ? 'cfd-geometry is-loading' : 'cfd-geometry'} aria-busy={uploading || undefined}>
@@ -50,7 +52,7 @@ function Geometry({ part, dimensions, uploading }) {
       if (picked) openFile(picked);
       e.target.value = '';
     }} />
-    <Button className="cfd-open" icon="upload" disabled={uploading} onClick={() => file.current.click()}>Open CAD</Button>
+    <Button className="cfd-open" icon="upload" disabled={uploading || signedOut} title={signedOut ? 'Sign in to upload' : undefined} onClick={() => file.current.click()}>Open CAD</Button>
   </SettingGroup>;
 }
 

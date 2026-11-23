@@ -68,6 +68,13 @@ const PATHS = {
       <circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
     </>
   ),
+  // a head and shoulders: the user's account (sign in, sign out)
+  user: (
+    <>
+      <circle cx="8" cy="5.4" r="2.8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M2.8 13.8a5.2 5.2 0 0 1 10.4 0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </>
+  ),
   // raise a setting, lower it
   arrowUp: <path d="M8 13V3.4M4.4 6.9L8 3.3l3.6 3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
   arrowDown: <path d="M8 3v9.6M4.4 9.1L8 12.7l3.6-3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,

@@ -620,6 +620,7 @@ server serves only the built page in `dist/`, never Vite's development server.
 
 | Hosted API route | Methods |
 | --- | --- |
+| `/api/auth/config` | `GET`, without a token: how the page signs in (`AUTH_CLIENT_ID`, `AUTH_DOMAIN`, the resource and the scope) |
 | `/api/orgs` | `GET` |
 | `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization |
 | `/api/projects` | `GET`, `POST`. `GET` takes an optional `org` query parameter and defaults to the user's first organization |
@@ -632,8 +633,14 @@ server serves only the built page in `dist/`, never Vite's development server.
 | `/api/screen`, `/api/screen/beam`, `/api/screen/joint` | `PUT` with `{ "design": { ... } }` |
 
 With a valid token, other API routes return `404`, including events, proposal replies, heat sink optimization and
-CFD. The browser pages have no sign-in or token handling yet. Hosted API calls to save calculations or send screen
-designs need a client that supplies the token. There is no per-user rate limit.
+CFD. There is no per-user rate limit.
+
+With `AUTH_CLIENT_ID` and `AUTH_DOMAIN` set, the page signs in (`src/lib/auth.js`): the authorization code flow
+with PKCE at `AUTH_DOMAIN`, asking for `openid email` and `AUTH_SCOPE`, with `MCP_URL` as the resource, so its access
+token is one the server takes. The page keeps the access and ID tokens in memory and the refresh token in
+`localStorage`, and sends the access token on every `/api` call (`src/lib/api.js`). Signed out, the calculators
+work, since they solve in the browser, and the page makes no `/api` call but `/api/auth/config`: saving, Projects,
+optimization and CFD show Sign in instead. The local server has no sign-in.
 
 `infra/user-pool.sh` sets up a Cognito test pool with managed login and a resource server named by `MCP_URL`.
 It lets MCP clients register dynamically for the authorization-code grant. The pool allows open sign-up and
@@ -687,6 +694,8 @@ Environment variables read by the server:
 | `MCP_URL` | unset | unset | Required with `AUTH_ISSUER`. The public `/mcp` URL and the audience for tokens on both `/mcp` and `/api`. Use HTTPS except when trying sign-in on `localhost` or `127.0.0.1` |
 | `AUTH_JWKS_URI` | `<issuer>/.well-known/jwks.json` | unset | Where the issuer publishes its signing keys |
 | `AUTH_SCOPE` | unset | unset | A scope every token must carry |
+| `AUTH_CLIENT_ID` | unset | unset | Hosted mode only, and only with `AUTH_DOMAIN`. The page's own app client: public, no secret, authorization code with PKCE. Its callback URL is `<site>/auth/callback` and its sign-out URL `<site>/`. Unset, the page offers no sign-in |
+| `AUTH_DOMAIN` | unset | unset | Hosted mode only, and only with `AUTH_CLIENT_ID`. Where the page sends the user to sign in: Cognito's managed login, `https://<prefix>.auth.<region>.amazoncognito.com`. Use HTTPS except on `localhost` or `127.0.0.1` |
 | `DATABASE_URL` | unset | unset | Hosted mode only. A Postgres connection URL |
 | `DSQL_ENDPOINT` | unset | unset | Hosted mode only. The Aurora DSQL cluster hostname. The server uses verified TLS and generates an IAM token for each new connection without a stored password |
 | `DSQL_REGION` | `AWS_REGION` or region in the cluster hostname | unset | The region used to sign DSQL tokens. `DSQL_REGION` takes precedence over both defaults |

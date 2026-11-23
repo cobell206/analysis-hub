@@ -1,4 +1,5 @@
-// The CFD page with Run and Save controls, the duct results, convergence charts and saved calculation's runs.
+// The CFD page with Run and Save controls, the duct results, convergence charts and saved calculation's runs. Every
+// part of it runs on the server: hosted and signed out, the page reads nothing, and Sign in takes Run's and Save's place.
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
@@ -10,6 +11,7 @@ import { StatusNote } from '../../components/ui/display.jsx';
 import { validSetup } from '../../lib/cfd/placement.js';
 import { cancel, initPart, openRun, resultForTiles, run, usePart } from '../../state/part.js';
 import { useProjects } from '../../state/projects.js';
+import { useNeedsSignIn } from '../../state/auth.js';
 import { DropZone } from './DropZone.jsx';
 import { Checks, Convergence, KeyNumbers, LayerPanel, ResultOpen, RunStatus } from './result/index.js';
 import { cdText, FIDELITIES, numberText, resultRun, runLine } from './result/format.js';
@@ -26,7 +28,9 @@ function CfdTitle() {
 function RunButton() {
   const part = usePart((s) => s.part), uploading = usePart((s) => s.uploading), setup = usePart((s) => s.setup);
   const active = usePart((s) => s.job?.status === 'queued' || s.job?.status === 'running');
-  const canCancel = usePart((s) => Boolean(s.job?.id));
+  const canCancel = usePart((s) => Boolean(s.job?.id)), signedOut = useNeedsSignIn();
+  // (SaveBar shows Sign in for both)
+  if (signedOut) return null;
   const reason = uploading ? 'Loading CAD' : !part ? 'No CAD part' : !part.closed ? 'Surface needs repair' : validSetup(setup);
   return <Button className="cfd-run-button" size="sm" variant={active ? undefined : 'primary'} icon={active ? 'close' : 'play'}
     disabled={active ? !canCancel : Boolean(reason)} title={active ? undefined : reason || undefined} onClick={active ? cancel : run}>
@@ -98,7 +102,9 @@ function CfdResultsSide() {
 }
 
 export function CfdPage() {
-  useEffect(() => { initPart(); }, []);
+  const signedOut = useNeedsSignIn();
+  // (signed out, no part is on its way: the stage says there is none)
+  useEffect(() => { if (signedOut) usePart.setState({ uploading: false }); else initPart(); }, [signedOut]);
   return <div className="page cfd-page">
     <main className="page__body">
       <CfdTitle />

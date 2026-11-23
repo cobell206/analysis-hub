@@ -1,10 +1,13 @@
-// The part CFD endpoints: raw CAD uploads, JSON plans and jobs, and binary geometry and field data.
+// The part CFD endpoints: raw CAD uploads, JSON plans and jobs, and binary geometry and field data, through the
+// page's one way to the server (lib/api.js).
+import { api } from '../api.js';
+
 const ROOT = '/api/cfd';
 const partUrl = (id) => `/parts/${encodeURIComponent(id)}`;
 const jobUrl = (id) => `/part-jobs/${encodeURIComponent(id)}`;
 
 async function request(path, options, failure) {
-  const res = await fetch(ROOT + path, options);
+  const res = await api(ROOT + path, options);
   if (res.ok) return res;
   const data = await res.json().catch(() => null);
   const detail = res.status < 500 && typeof data?.error === 'string' && data.error.split(/\r?\n|\.(?= [A-Z])/, 1)[0];

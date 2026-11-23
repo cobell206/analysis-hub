@@ -31,6 +31,12 @@ export function navigate(path) {
   notifyPageChange();
 }
 
+// to a page in place of the address on screen, adding no history entry (the return from sign-in)
+export function replace(path) {
+  window.history.replaceState(null, '', path);
+  notifyPageChange();
+}
+
 // onClick for a page link: stay in the app unless the click asks for a new tab or window
 export function go(e, path) {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

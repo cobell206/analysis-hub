@@ -1,10 +1,14 @@
 // Page structure: the title row and sections that hold a bento grid of tiles.
+import { Status } from '../ui/display.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { InfoTip } from '../ui/InfoTip.jsx';
 import { cx } from '../../lib/format.js';
+import { useAuth } from '../../state/auth.js';
 
-// The title and solve summary sit in their own columns so progress and actions can change independently.
+// The title and solve summary sit in their own columns so progress and actions can change independently. A failed
+// sign-in (lib/auth.js) is a status too, shown while the page has none of its own (layout.css).
 export function TitleRow({ title, hint, what, whatControl, status, actions, className }) {
+  const signInError = useAuth((s) => s.error);
   return (
     <header className={cx('title-row', className)}>
       <div className="title-row__title">
@@ -16,15 +20,18 @@ export function TitleRow({ title, hint, what, whatControl, status, actions, clas
         {what && <span className="title-row__what-text" title={what}>{what}</span>}
       </div>
       <div className="title-row__end">
-        <div className="title-row__status" aria-live="polite">{status}</div>
+        <div className="title-row__status" aria-live="polite">
+          {status}
+          {signInError && <TitleStatus className="title-row__sign-in" icon={<Status state="crit" size="sm" label="Error" />} text={signInError} />}
+        </div>
         <div className="title-row__actions">{actions}</div>
       </div>
     </header>
   );
 }
 
-export function TitleStatus({ icon, text, children, tabIndex }) {
-  return <span className="title-row__status-content" title={text} tabIndex={tabIndex}>
+export function TitleStatus({ icon, text, children, tabIndex, className }) {
+  return <span className={cx('title-row__status-content', className)} title={text} tabIndex={tabIndex}>
     {icon}
     <span className="title-row__status-text">{children ?? text}</span>
   </span>;

@@ -5,7 +5,8 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
-import { authConfig, hostedAuth } from '../server/auth.js';
+import { authConfig, hostedAuth, pageAuthRouter } from '../server/auth.js';
+import { localOnly } from '../server/local.js';
 import { mountHosted } from '../server/hosted.js';
 import { mcpRouter } from '../server/mcp.js';
 import { openDb } from '../server/pg.js';
@@ -41,11 +42,43 @@ const call = async (name, args, bearer) => { const r = (await (await rpc('tools/
 
 test('the configuration: off without an issuer, and strict about its URLs', () => {
   assert.equal(authConfig({}), null); assert.equal(hostedAuth(null), null);
-  assert.deepEqual(cfg, { issuer: ISSUER, resource: MCP, jwksUri: `${ISSUER}/.well-known/jwks.json`, scope: SCOPE });
+  assert.deepEqual(cfg, { issuer: ISSUER, resource: MCP, jwksUri: `${ISSUER}/.well-known/jwks.json`, scope: SCOPE, page: null });
   assert.throws(() => authConfig({ AUTH_ISSUER: ISSUER }), /MCP_URL/);
   assert.throws(() => authConfig({ AUTH_ISSUER: 'http://issuer.example', MCP_URL: MCP }), /https/);
   assert.throws(() => authConfig({ AUTH_ISSUER: ISSUER, MCP_URL: 'not a url' }), /MCP_URL/);
   assert.equal(authConfig({ AUTH_ISSUER: ISSUER, MCP_URL: 'http://localhost:3100/mcp' }).resource, 'http://localhost:3100/mcp');
+});
+
+const PAGE_CLIENT = { AUTH_CLIENT_ID: 'page-client', AUTH_DOMAIN: 'https://sign-in.example.com/' };
+test('the page\'s client: its id and sign-in domain go together, and the domain is https (http only on localhost)', () => {
+  const env = { AUTH_ISSUER: ISSUER, MCP_URL: MCP, AUTH_SCOPE: SCOPE };
+  assert.deepEqual(authConfig({ ...env, ...PAGE_CLIENT }).page, { clientId: 'page-client', domain: 'https://sign-in.example.com' });
+  assert.throws(() => authConfig({ ...env, AUTH_CLIENT_ID: 'page-client' }), /AUTH_DOMAIN/);
+  assert.throws(() => authConfig({ ...env, AUTH_DOMAIN: PAGE_CLIENT.AUTH_DOMAIN }), /AUTH_CLIENT_ID/);
+  assert.throws(() => authConfig({ ...env, ...PAGE_CLIENT, AUTH_DOMAIN: 'http://sign-in.example.com' }), /AUTH_DOMAIN must be an https URL/);
+  assert.equal(authConfig({ ...env, ...PAGE_CLIENT, AUTH_DOMAIN: 'http://localhost:9229' }).page.domain, 'http://localhost:9229');
+});
+
+test('the page reads how to sign in without a token: hosted with its client, hosted without one, and local', async () => {
+  const config = async (base) => { const r = await fetch(`${base}/api/auth/config`); return { status: r.status, body: await r.json() }; };
+  const listen = async (app) => { const s = app.listen(0, '127.0.0.1'); await new Promise((r) => s.once('listening', r)); return s; };
+  // hosted without a page client (the server above): no sign-in for the page
+  assert.deepEqual(await config(base), { status: 200, body: { mode: 'hosted' } });
+  const hosted = express();
+  await mountHosted(hosted, db, createWorkspace(db), hostedAuth(authConfig({ AUTH_ISSUER: ISSUER, MCP_URL: MCP, AUTH_SCOPE: SCOPE, ...PAGE_CLIENT }), keys));
+  // local, as server.js mounts it: behind the local-only guard
+  const local = express();
+  local.use('/api', ...localOnly(), pageAuthRouter(null));
+  const [h, l] = await Promise.all([listen(hosted), listen(local)]);
+  try {
+    const at = (s) => `http://127.0.0.1:${s.address().port}`;
+    assert.deepEqual(await config(at(h)), { status: 200, body: { mode: 'hosted', domain: 'https://sign-in.example.com', clientId: 'page-client', resource: MCP, scope: SCOPE } });
+    // the rest of /api still asks for a token
+    const orgs = await fetch(`${at(h)}/api/orgs`);
+    assert.equal(orgs.status, 401);
+    await orgs.text();
+    assert.deepEqual(await config(at(l)), { status: 200, body: { mode: 'local' } });
+  } finally { for (const s of [h, l]) { s.close(); s.closeAllConnections(); } }
 });
 
 test('no token: a 401 that says where the metadata is, and the metadata names the authorization server', async () => {

@@ -1,11 +1,14 @@
 // A calculator page's place in the user's projects, beside its title: the project and name of the calculation on
 // the page, Save (lit when it has been edited since) and New (the page back to a design of no one's); or, for a
-// design not saved yet, Save, which asks for the project and a name. kind: 'heatsink' | 'cfd' | 'beam' | 'joint'.
+// design not saved yet, Save, which asks for the project and a name. Hosted and signed out, Sign in in its place.
+// kind: 'heatsink' | 'cfd' | 'beam' | 'joint'.
 import { useRef, useState } from 'react';
 import { Button, IconButton } from '../ui/Button.jsx';
 import { Field, TextInput } from '../ui/fields.jsx';
 import { Picker } from '../ui/Picker.jsx';
+import { SignIn } from './SignIn.jsx';
 import { go } from '../../lib/route.js';
+import { useNeedsSignIn } from '../../state/auth.js';
 import { addProject, loadProjects, saveNew, saveOpen, startNew, useOpen, useProjects } from '../../state/projects.js';
 
 const NAME_MAX = 48, NEW = '+';
@@ -42,7 +45,8 @@ function SaveNew({ kind }) {
 
 export function SaveBar({ kind }) {
   const { open, dirty } = useOpen(kind), error = useProjects((s) => s.error);
-  const [asking, setAsking] = useState(false), [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false), [busy, setBusy] = useState(false), signedOut = useNeedsSignIn();
+  if (signedOut) return <div className="save-bar"><SignIn size="sm" /></div>;
   if (!open) return <div className="save-bar"><SaveNew kind={kind} /></div>;
   const save = async () => { setBusy(true); await saveOpen(kind); setBusy(false); };
   return (

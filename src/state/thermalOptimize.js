@@ -3,9 +3,10 @@
 // ('queued' | 'running' | 'done' | 'cancelled' | 'failed'), progress while it runs, and once it ends the result:
 // best, start, limits, improvement, ties, notes, …}); ran is the problem it was asked (its design among it).
 import { create } from 'zustand';
+import { api } from '../lib/api.js';
 
 async function call(url, init) {
-  const res = await fetch(url, init), body = await res.json().catch(() => ({}));
+  const res = await api(url, init), body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `The server answered ${res.status}.`);
   return body;
 }

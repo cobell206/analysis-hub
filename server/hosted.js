@@ -1,5 +1,6 @@
 // The hosted routes share a database. The OAuth subject binds each call to its own projects and screens.
 import express from 'express';
+import { pageAuthRouter } from './auth.js';
 import { savedDesigns } from './library.js';
 import { hostedMcpRouter } from './mcp.js';
 import { projectsRouter } from './projects.js';
@@ -43,6 +44,8 @@ export async function mountHosted(app, db, workspace, auth) {
   const enter = async (req, res, next) => { await ensureUser(userOf(req)); next(); };
   const api = express.Router();
   api.get('/health', (req, res) => res.json({ ok: true }));
+  // (before the guard: the page reads it to sign in)
+  api.use(pageAuthRouter(auth.config));
   api.use(auth.guard);
   api.use(projectsRouter(workspace, userOf, { before: [enter], orgs: workspace.orgs, tokens: createTokens(db) }));
   api.use(hostedScreenRouter((req) => store.of(userOf(req)), enter));
