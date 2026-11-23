@@ -1,4 +1,4 @@
-// Beam and Fasteners frames with no load, with no solved design and during an invalid edit, rendered with fixture results.
+// Beam and Fasteners frames with no load, with no solved design and during an invalid edit.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
@@ -32,16 +32,11 @@ const fixtures = {
       passing: [{ name: 'IPE 200', ...verdict(), depth: 200, width: 100, size: 20000 }], failing: [],
     });
   `,
-  '/engine/joint/index.js': `
-    export function solveJoint() {
-      throw Object.assign(new Error('The joint needs valid dimensions.'), { expose: true });
-    }
-  `,
   '/hooks/useElementWidth.js': `
     export const useElementWidth = () => 480;
     export const useElementSize = () => ({ width: 480, height: 240 });
   `,
-  '/hooks/useTheme.js': `export const usePalette = () => ({ fs: { caption: 11 } });`,
+  '/hooks/useTheme.js': `export const usePalette = () => ({ fs: { caption: 11 }, 't-base': '#abc', 't-peak': '#def' });`,
 };
 
 // Use Vite's JSX transform so Node can import the same components as the app.
@@ -65,7 +60,11 @@ const { TitleRow } = await import('../src/components/layout/Bento.jsx');
 const { Solved } = await import('../src/components/layout/Solved.jsx');
 const { Ranking } = await import('../src/components/calc/Ranking.jsx');
 const { BeamContent, BeamPage } = await import('../src/features/beam/BeamPage.jsx');
+const { BoltDrawing } = await import('../src/features/joint/BoltDrawing.jsx');
+const { JointEquations } = await import('../src/features/joint/JointEquations.jsx');
 const { JointPage } = await import('../src/features/joint/JointPage.jsx');
+const { JointSettings } = await import('../src/features/joint/JointSettings.jsx');
+const { solveBolt } = await import('../src/engine/joint/bolt.js');
 const { useBeam } = await import('../src/state/beam.js');
 const { useJoint } = await import('../src/state/joint.js');
 
@@ -160,9 +159,12 @@ test('a stored design with a required factor that is not a number still renders 
 
 test('an initially unsolvable joint keeps the frame for bolted, pattern and pinned designs', () => {
   const design = useJoint.getState().design;
-  for (const [kind, pattern] of [['bolt', false], ['bolt', true], ['pin', false]]) {
-    const html = renderDesign(JointPage, useJoint, { ...design, kind, bolt: { ...design.bolt, pattern: { ...design.bolt.pattern, on: pattern } } });
-    assert.match(html, /title-row__status.*status--crit.*title-row__status-text">The joint needs valid dimensions\./);
+  for (const [kind, pattern, fastening = 'nut'] of [['bolt', false], ['bolt', true], ['bolt', false, 'tapped'], ['pin', false]]) {
+    const bolt = { ...design.bolt, fastening, length: fastening === 'tapped' ? 40 : 15, pattern: { ...design.bolt.pattern, on: pattern } };
+    const html = renderDesign(JointPage, useJoint, { ...design, kind, bolt, pin: { ...design.pin, d: 0 } });
+    const reason = kind === 'pin' ? 'The pin needs a diameter.' : fastening === 'tapped' ? 'The unthreaded shank reaches into the tapped plate. Use a shorter screw or one threaded to its head.' : 'The bolt is too short to reach through the plates.';
+    assert.match(html, /title-row__status.*status--crit/);
+    assert.ok(html.includes(`class="title-row__status-text">${reason}</`));
     assert.match(html, /title-row__actions.*aria-label="Reset to defaults"/);
     assert.match(html, /class="solved is-empty"/);
     for (const id of ['joint-results', 'joint-checks', 'joint-optimization', 'joint-equations']) assert.ok(html.includes(`id="${id}"`));
@@ -172,6 +174,61 @@ test('an initially unsolvable joint keeps the frame for bolted, pattern and pinn
     assert.equal(html.includes('<h3>Bolt pattern</h3>'), pattern);
     assert.equal(html.includes('Where the torque goes'), kind === 'bolt');
     assert.equal(html.includes('Pin moment'), kind === 'pin');
+  }
+});
+
+test('the Fasteners page renders the stock joint with either fastening', () => {
+  const design = useJoint.getState().design;
+  for (const fastening of ['nut', 'tapped']) {
+    const html = renderDesign(JointPage, useJoint, { ...design, bolt: { ...design.bolt, fastening } });
+    assert.match(html, fastening === 'nut' ? /M10 × 35\.0 mm, nut/ : /M10 × 35\.0 mm, tapped hole/);
+    assert.doesNotMatch(html, /class="solved is-empty"|aria-label="Reset to defaults"|title-row__status-text/);
+    assert.match(html, /yield while tightening governs, needs 1/);
+  }
+});
+
+test('Settings keeps all plate remove buttons visible and disables them at two plates', () => {
+  const design = useJoint.getState().design;
+  const removeButtons = (bolt) => renderDesign(JointSettings, useJoint, { ...design, bolt }).match(/<button\b[^>]*aria-label="Remove [^"]+"[^>]*>/g) ?? [];
+  for (const fastening of ['nut', 'tapped']) {
+    const bolt = { ...design.bolt, fastening };
+    const buttons = removeButtons(bolt);
+    assert.equal(buttons.length, 2);
+    for (const button of buttons) {
+      assert.match(button, /\sdisabled=""/);
+      assert.doesNotMatch(button, /\shidden\b/);
+    }
+    assert.match(buttons[0], /aria-label="Remove plate 1"/);
+    assert.match(buttons[1], fastening === 'nut' ? /aria-label="Remove plate 2"/ : /aria-label="Remove tapped plate"/);
+
+    const withThree = removeButtons({ ...bolt, members: [...bolt.members, bolt.members[0]] });
+    assert.equal(withThree.length, 3);
+    for (const button of withThree) assert.doesNotMatch(button, /\sdisabled=""/);
+  }
+});
+
+test('tapped settings show two plates and the drawing scales the last plate and screw independently', () => {
+  const design = structuredClone(useJoint.getState().design);
+  Object.assign(design.bolt, { fastening: 'tapped', length: 17, members: [{ material: 'a36', t: 10 }, { material: 'al6061', t: 9 }] });
+  const settings = renderDesign(JointSettings, useJoint, design);
+  assert.match(settings, /Fastened by.*Thread engaged.*Plate 1.*Tapped plate.*Add a plate/);
+  assert.equal((settings.match(/>Material</g) ?? []).length, 2);
+  assert.doesNotMatch(settings, /Tapped part|Member 1/);
+
+  for (const length of [17, 25]) {
+    design.bolt.length = length;
+    const result = solveBolt(design), props = { design, result };
+    const drawing = renderToStaticMarkup(createElement(BoltDrawing, props));
+    const [, plateY, plateH] = drawing.match(/fill="#abc"[^>]*><title>Tapped plate.*?<rect[^>]* y="([\d.]+)"[^>]* height="([\d.]+)"/).map(Number);
+    const [, threadY, threadH] = drawing.match(/<rect[^>]* y="([\d.]+)"[^>]* height="([\d.]+)"[^>]* fill-opacity="0.55"/).map(Number);
+    const scale = plateH / 9;
+    assert.ok(Math.abs(plateY - threadY - 10 * scale) < 1e-9);
+    assert.ok(Math.abs(threadH - length * scale) < 1e-9);
+    const arrows = [...drawing.matchAll(/stroke="#def" fill="#def"><line[^>]* y1="([\d.]+)"[^>]* y2="([\d.]+)"/g)];
+    const [, arrowStart, arrowEnd] = arrows[1].map(Number);
+    assert.ok(Math.abs(arrowStart - (plateY + plateH + 4)) < 1e-9);
+    assert.ok(Math.abs(arrowEnd - arrowStart - 24) < 1e-9);
+    assert.match(renderToStaticMarkup(createElement(JointEquations, props)), /Thread engaged.*Effective grip/);
   }
 });
 

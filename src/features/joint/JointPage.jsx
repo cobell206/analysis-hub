@@ -25,7 +25,7 @@ import { JointOptimize } from './JointOptimize.jsx';
 import { num, useUnits } from './format.js';
 
 
-const PAGE_HINT = 'A preloaded bolt and the members it clamps as two springs (Shigley, chapter 8), or a pin in shear with the parts it joins. Each way the joint can fail is a check of its own. Fatigue and the loss of preload over time are not checked.';
+const PAGE_HINT = 'A preloaded bolt and its plates as two springs (Shigley, chapter 8), or a pin in shear with the parts it joins. Each way the joint can fail is a check of its own. Fatigue and the loss of preload over time are not checked.';
 const stateOf = (c) => (c.n < 1 ? 'crit' : c.ok ? 'good' : 'warn');
 const factor = (n) => (Number.isFinite(n) ? num(n) : '–');
 const Cautions = ({ lines }) => <span className="trust-tip">{lines.map((f) => <StatusNote key={f} as="span" state="warn" label="Caution">{f}</StatusNote>)}</span>;
@@ -140,7 +140,7 @@ function LoadChart({ result: r }) {
     };
   }, [r, U, C]);
   return (
-    <Tile span={4} spanMd={12} state={r ? undefined : 'empty'} title="Bolt and clamp force" hint="Against the axial load on one bolt. The bolt takes only its share of the load while the members stay clamped; where the clamp force reaches zero they part, and the bolt carries all of it.">
+    <Tile span={4} spanMd={12} state={r ? undefined : 'empty'} title="Bolt and clamp force" hint="Against the axial load on one bolt. The bolt takes only its share of the load while the plates stay clamped; where the clamp force reaches zero they part, and the bolt carries all of it.">
       <Legend small items={[{ kind: 'line', color: C['t-peak'], label: 'Bolt, at the highest preload' }, { kind: 'line', color: C['t-fluid'], label: 'Clamp, at the lowest preload' }]} />
       <Chart plot={plot.plot} label="Bolt force and clamp force against the axial load on one bolt" xLabel="Axial load on one bolt" xUnit={plot.unit} xZero height={210} />
     </Tile>
@@ -163,7 +163,7 @@ function JointContent({ design, result: r, state }) {
   return <>
     <Section id="joint-results" title="Results">
       <Bento>
-        <Tile span={8} spanMd={12} state={empty} title={bolt ? 'Bolted joint' : 'Pinned joint'} hint={bolt ? 'To scale, in section. Dashed: the 30° pressure cone that carries the clamp force through the members.' : 'To scale. Dashed across the pin: the planes it is sheared at. On the face: the section left beside the hole, and the two planes the part tears out along.'}>
+        <Tile span={8} spanMd={12} state={empty} title={bolt ? 'Bolted joint' : 'Pinned joint'} hint={bolt ? 'Section to scale · Dashed 30° pressure cone through the plates' : 'To scale. Dashed across the pin: the planes it is sheared at. On the face: the section left beside the hole, and the two planes the part tears out along.'}>
           {r ? bolt ? <BoltDrawing design={design} result={r} /> : <PinDrawing design={design} result={r} face={face} />
             : <div className="joint-drawing" style={{ minHeight: 340 }} />}
         </Tile>

@@ -260,15 +260,15 @@ function toolServer(h, b, j, { cfd = null, hosted = false } = {}) {
   }, safe((a) => b.optimize(a)));
   // the joint calculator (server/joint.js): a bolted or a pinned joint, closed form and instant
   const joint = z.union([z.enum(['current', 'default']), z.record(z.string(), z.any())]).optional()
-    .describe('"current" (the user\'s Fasteners page, the default), "default", or a joint object (missing fields from the default): describe_joint has the fields');
+    .describe('"current" (the user\'s Fasteners page, the default), "default", or a joint object. For tapped fastening the last entry in bolt.members is the tapped plate, with material and thickness t. A legacy design with bolt.tapped is converted on input. See describe_joint for fields and edit paths.');
   server.registerTool('describe_joint', {
     title: 'Describe the joint calculator',
-    description: 'A bolted or pinned joint\'s fields (thread sizes, bolt grades, members, tightening, loads; pin sizes and the parts it joins), the units, the materials, the checks made and the factor each must have, and what the model assumes and leaves out.',
+    description: 'A bolted or pinned joint\'s fields (thread sizes, bolt grades, plates, tightening, loads; pin sizes and the parts it joins), the units, the materials, the checks made and the factor each must have, and what the model assumes and leaves out.',
     inputSchema: {}, annotations: READ,
   }, safe(() => j.describe()));
   server.registerTool('evaluate_joint', {
     title: 'Evaluate a joint',
-    description: 'Solves one bolted or pinned joint (with optional changes): every way it can fail as a check with its demand, capacity and safety factor, the check that governs, and whether all meet their factors. A bolted joint also returns the preload and its range, the tightening torque and where it goes, the bolt\'s and the members\' stiffness, the bolt\'s share of an axial load, the load that parts the members, in a tapped hole the engagement needed for the screw to break before the threads strip, and with a bolt pattern each bolt\'s share of the loads. flags: what this design strains; unchecked: what is never checked.',
+    description: 'Solves one bolted or pinned joint (with optional changes): every way it can fail as a check with its demand, capacity and safety factor, the check that governs, and whether all meet their factors. A bolted joint also returns the preload and its range, the tightening torque and where it goes, the bolt and plate stiffnesses, the bolt\'s share of an axial load, the load that parts the plates, in a tapped hole the engagement needed for the screw to break before the threads strip, and with a bolt pattern each bolt\'s share of the loads. flags: what this design strains; unchecked: what is never checked.',
     inputSchema: { design: joint, changes }, annotations: READ,
   }, safe((a) => j.evaluate(a)));
   server.registerTool('sweep_joint', {

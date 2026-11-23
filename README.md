@@ -262,17 +262,25 @@ calculation: what is given, then each formula, the formula with the joint's numb
 | --- | --- |
 | Threads | ISO metric coarse M1.6 to M36 and fine M8×1 to M36×3; Unified coarse and fine #4 to 1 in; or a custom diameter and pitch (`src/lib/joint/threads.js`) |
 | Bolt grades | ISO 898-1 classes 4.6 to 12.9, stainless A2 and A4 in classes 70 and 80, SAE grades 2, 5 and 8, or custom strengths (`src/lib/joint/grades.js`) |
-| Bolted joint | One to six clamped members, each its own material and thickness, into a nut or a tapped hole; the bolt's length, standard or full thread, head bearing diameter and clearance hole; any number of bolts sharing the loads equally |
+| Bolted joint | Two to seven plates, each with its own material and thickness. A nut clamps the full stack, or the last plate is tapped. Bolt length, standard or full thread, head bearing diameter and clearance hole. Any number of bolts sharing the loads equally |
 | Tightening | To a share of the proof load, a torque or a preload, by a nut factor or by the friction in the threads and under the head, with the scatter of the way it is tightened (±5 % measured stretch to ±35 % a torque wrench on dry threads) |
-| Loads | Bolted: an axial load that pulls the members apart and a transverse load across their interfaces, shared equally or over a bolt pattern. Pinned: the load along the joint |
+| Loads | Bolted: an axial load that pulls the plates apart and a transverse load across their interfaces, shared equally or over a bolt pattern. Pinned: the load along the joint |
 | Bolt pattern | A grid or a circle of bolts (any points through MCP) with the loads acting at one point, off the bolts' centre and above the joint's face: each bolt's tension and shear, drawn in plan, and the checks made on the most loaded |
 | Pinned joint | A solid pin of any material or a slotted spring pin (ISO 8752, 1.5 to 20 mm), in double shear (a tongue between two ears) or single shear (two plates), with each part's thickness, width, edge distance and material, the hole's clearance and the gap |
 | Materials | The beam page's twenty-nine metals, each with a tensile strength added (`src/lib/joint/materials.js`), or custom values |
 
+The default is an M10 × 35 class 8.8 bolt through two 10 mm A36 plates. Its 26 mm of thread leaves a 9 mm shank.
+With a nut, 15 mm projects past the 20 mm grip, above the model's 8 mm minimum for a full nut. With the last plate
+tapped, the shank fits in the first plate, the effective grip is 15 mm, and the threads engage 10 mm. The tapped
+plate's stripping factor is 1.76 (1.5 required). Both fastenings pass every check.
+
 **Method, bolted** (`src/engine/joint/bolt.js`). Shigley's *Mechanical Engineering Design*, chapter 8: the bolt and
-the members are two springs. The bolt's stiffness is its shank and its threaded length in the grip in series; the
-members' is the frusta of a 30° pressure cone from the head and the nut, in series. Of an axial load P the bolt takes
-C·P, with C = k<sub>b</sub> / (k<sub>b</sub> + k<sub>m</sub>), and the members lose the rest until they part. The
+the plate stack are two springs. The bolt's shank and threaded length in the grip act in series, as do the plates'
+30° pressure-cone frusta. With a nut, the grip covers all plates. With a tapped plate of thickness t₂, the effective
+grip is h + min(t₂, d) / 2 (Table 8-7), where h is the thickness of the clamped plates and d is the bolt diameter.
+The tapped plate supplies the modulus for its part of the grip. Engagement is min(L − h, t₂) for a screw of length L.
+A longer screw can protrude through the plate. Of an axial load P the bolt takes C·P, with
+C = k<sub>b</sub> / (k<sub>b</sub> + k<sub>m</sub>), and the plates lose the rest until they part. The
 torque is T = F·(P/2π + μ<sub>t</sub>·d<sub>2</sub>/(2·cos 30°) + μ<sub>h</sub>·D<sub>m</sub>/2), the form of
 ISO 16047, so the page can show how little of it stretches the bolt; a nut factor K is the same thing gathered into
 one number, and one friction for both is backed out of it. The preload's scatter is carried through: yield while
@@ -299,7 +307,7 @@ checks the preload itself drives (yield while tightening, bolt tension, bearing 
 the scatter is already in them. The check with the least factor against the one it needs governs.
 
 **Checks.** `test/joint.test.js` holds the thread areas to Shigley's Tables 8-1 and 8-2 (within 0.4 %), the 6g/6H
-limits of M10 to the ISO 965 tables (within 0.01 mm), the members' stiffness to Example 8-2 (9.378 Mlbf/in) and to
+limits of M10 to the ISO 965 tables (within 0.01 mm), the plates' stiffness to Example 8-2 (9.378 Mlbf/in) and to
 the closed form for one material, and the pressure vessel of Example 8-4 to its stiffnesses, joint constant and three
 safety factors (5.21 and 8.95 Mlbf/in, 0.368, 2.18, 1.16, 3.80). The scatter, the torque's parts, the shear plane,
 stripping and every pinned check are held to the same formulas worked by hand, and every spring pin's load to the
@@ -307,7 +315,7 @@ standard's own rule (about 700 MPa on its tube section). A bolt pattern is held 
 four bolts: 21.0 kN on the near pair, 14.8 kN on the far), to equilibrium, and to the tipping loads by hand.
 
 **What it leaves out.** Fatigue; preload lost to embedding and relaxation or changed by temperature; prying, bending
-and members too narrow for the pressure cone; gaskets; a nut's own threads (a standard nut of the bolt's class is
+and plates too narrow for the pressure cone; gaskets; a nut's own threads (a standard nut of the bolt's class is
 taken as stronger than the bolt). A bolt pattern is a rigid plate turning about the bolts' centroid: a flexible
 bracket, or one that pivots on its edge, loads its far bolts more. For a pinned joint: the stress concentration at the hole,
 splitting of the end on one plane, a pin's bending in single shear, press fits and contact stress in a loose hole.

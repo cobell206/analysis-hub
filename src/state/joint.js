@@ -2,7 +2,7 @@
 // them is shown), saved on this device. The solver (engine/joint) takes microseconds, so the page solves as it renders.
 // The unit system is the Beam page's (state/beam): one choice for both.
 import { create } from 'zustand';
-import { DEFAULT_DESIGN } from '../lib/joint/design.js';
+import { DEFAULT_DESIGN, MAX_PLATES, migrateJointDesign } from '../lib/joint/design.js';
 import { part } from '../lib/joint/materials.js';
 import { clone, loadJSON, saveJSON } from '../lib/format.js';
 
@@ -16,21 +16,26 @@ function over(base, saved) {
   for (const k of Object.keys(base)) if (saved[k] !== undefined) d[k] = plain(base[k]) ? over(base[k], saved[k]) : saved[k];
   return d;
 }
+const fromSaved = (design) => over(clone(DEFAULT_DESIGN), migrateJointDesign(design));
 
 export const useJoint = create((set, get) => {
   const put = (design) => { set({ design }); saveJSON(KEY, design); };
   const edit = (fn) => { const d = clone(get().design); fn(d); put(d); };
   return {
-    design: over(clone(DEFAULT_DESIGN), loadJSON(KEY, null)),
+    design: fromSaved(loadJSON(KEY, null)),
     // a value at a dotted path: 'kind', 'bolt.length', 'bolt.members.0.t', 'pin.inner.w'
     set: (path, v) => edit((d) => { const keys = path.split('.'); let o = d; for (const k of keys.slice(0, -1)) o = o[k]; o[keys[keys.length - 1]] = v; }),
-    // a new member under the last, a copy of it
-    addMember: () => edit((d) => { const m = d.bolt.members; m.push(m.length ? { ...m[m.length - 1] } : part('a36', { t: 10 })); }),
-    removeMember: (i) => edit((d) => { d.bolt.members.splice(i, 1); }),
+    // copy the last clamped plate and keep the tapped plate at the end
+    addPlate: () => edit(({ bolt: b }) => {
+      if (b.members.length >= MAX_PLATES) return;
+      const i = Math.max(0, b.members.length - (b.fastening === 'tapped' ? 1 : 0));
+      b.members.splice(i, 0, i > 0 ? { ...b.members[i - 1] } : part('a36', { t: 10 }));
+    }),
+    removePlate: (i) => edit(({ bolt: b }) => { if (b.members.length > 2) b.members.splice(i, 1); }),
     // the standard head and hole (null: they follow the thread), or the sizes given
     setSeat: (head, hole) => edit((d) => { d.bolt.head = head; d.bolt.hole = hole; }),
     reset: () => put(clone(DEFAULT_DESIGN)),
     // a whole design (a calculation opened from a project)
-    load: (d) => put(over(clone(DEFAULT_DESIGN), d)),
+    load: (d) => put(fromSaved(d)),
   };
 });

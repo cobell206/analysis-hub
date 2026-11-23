@@ -23,6 +23,7 @@ const SYM = {
   T: [mi('T'), 'T', 'moment'], Fi: [sub('F', 'i'), <>F<sub>i</sub></>, 'force'], Fmax: [sub('F', 'max'), <>F<sub>max</sub></>, 'force'], Fmin: [sub('F', 'min'), <>F<sub>min</sub></>, 'force'],
   Fb: [sub('F', 'b'), <>F<sub>b</sub></>, 'force'], Fs: [sub('F', 's'), <>F<sub>s</sub></>, 'force'], Pe: [mi('P'), 'P', 'force'], V: [mi('V'), 'V', 'force'],
   Su: [sub('S', 'u'), <>S<sub>u</sub></>, 'stress'], As: [sub('a', 's'), <>a<sub>s</sub></>, 'length'], Le: [sub('L', 'e'), <>L<sub>e</sub></>, 'length'],
+  h: [mi('h'), 'h', 'length'], L: [mi('L'), 'L', 'length'], t2: [sub('t', '2'), <>t<sub>2</sub></>, 'length'], grip: [mi('l′'), 'l′', 'length'],
   F: [mi('F'), 'F', 'force'], dh: [sub('d', 'h'), <>d<sub>h</sub></>, 'length'], t: [mi('t'), 't', 'length'], w: [mi('w'), 'w', 'length'], a: [mi('a'), 'a', 'length'],
   te: [sub('t', 'e'), <>t<sub>e</sub></>, 'length'], g: [mi('g'), 'g', 'length'], Sy: [sub('S', 'y'), <>S<sub>y</sub></>, 'stress'], Syp: [sub('S', 'y,pin'), <>S<sub>y,pin</sub></>, 'stress'],
   M: [mi('M'), 'M', 'moment'], tau: [mi('τ'), 'τ', 'stress'], sigma: [mi('σ'), 'σ', 'stress'], Av: [sub('A', 'v'), <>A<sub>v</sub></>, 'area'], cos: [row(mi('cos'), mi('φ')), 'cos φ', 'none'],
@@ -50,10 +51,12 @@ function BoltEquations({ design, result: r }) {
     d: th.d, p: th.P, At: th.At, Ad: th.Ad, Sp: gr.Sp, E: gr.E * 1000, ld: geo.ld, lt: geo.lt, K: q.K, f: p.share, s: tg.scatter / 100, mu: design.bolt.muSlip,
     kb: k.kb, km: k.km, C: k.C, T: q.total * 1000, Fi: p.nominal, Fmax: p.max, Fmin: p.min, Fb: r.force.bolt, Pe, V,
     // in a tapped hole: the weaker thread's tensile strength and its shear area for each unit of engagement
-    ...(r.strip ? { Su: r.strip.Su, As: r.strip.area, Le: geo.engagement } : {}),
+    ...(r.strip ? { Su: r.strip.Su, As: r.strip.area, Le: geo.engagement, h: geo.clamped, L: b.length, t2: b.members.at(-1).t } : {}),
   };
-  const given = ['d', 'p', 'At', 'Ad', 'Sp', 'E', 'ld', 'lt', 'K', tg.by === 'proof' ? 'f' : tg.by === 'torque' ? 'T' : 'Fi', 's', 'km', ...(Pe > 0 ? ['Pe'] : []), ...(V > 0 ? ['V', 'mu'] : []), ...(strip ? ['Su', 'As', 'Le'] : [])];
+  const given = ['d', 'p', 'At', 'Ad', 'Sp', 'E', 'ld', 'lt', 'K', tg.by === 'proof' ? 'f' : tg.by === 'torque' ? 'T' : 'Fi', 's', 'km', ...(Pe > 0 ? ['Pe'] : []), ...(V > 0 ? ['V', 'mu'] : []), ...(strip ? ['h', 'L', 't2', 'Su', 'As'] : [])];
   const lines = [
+    strip && ['Thread engaged', SYMBOLS.Le, ({ s }) => row(mi('min'), par(s('L'), minus, s('h'), mo(','), s('t2'))), geo && U.length(geo.engagement)],
+    strip && ['Effective grip', SYMBOLS.grip, ({ s }) => row(s('h'), plus, frac(row(mi('min'), par(s('t2'), mo(','), s('d'))), mn(2))), geo && U.length(geo.grip)],
     tg.by === 'proof' && ['Preload', SYMBOLS.Fi, ({ s, x }) => x(s('f'), s('Sp'), s('At')), p && U.force(p.nominal)],
     tg.by === 'torque' && ['Preload', SYMBOLS.Fi, ({ s, x }) => frac(s('T'), x(s('K'), s('d'))), p && U.force(p.nominal)],
     tg.by !== 'torque' && ['Tightening torque', SYMBOLS.T, ({ s, x }) => x(s('K'), s('d'), s('Fi')), q && U.torque(q.total)],
@@ -71,7 +74,7 @@ function BoltEquations({ design, result: r }) {
       SYMBOLS.Fs, ({ s, x }) => x(mn('0.6'), s('Su'), s('As'), s('Le')), r && U.force(check('strip').capacity)],
   ];
   return <Calc title="Bolted joint" given={given} stored={stored} lines={lines}
-    hint="Shigley's Mechanical Engineering Design, chapter 8. p is the thread's pitch, At its tensile stress area and Ad the shank's area; ld and lt are the unthreaded and threaded lengths in the grip; s is the preload's scatter; km is the members' stiffness, from the frusta of the 30° pressure cone in series; P and V are one bolt's axial and transverse loads; as is the weaker thread's shear area for each unit of engagement Le." />;
+    hint={`Shigley, chapter 8 · kₘ, plate stiffness · 30° pressure-cone frusta${strip ? ' · h, clamped thickness · L, screw length · t₂, tapped plate thickness' : ''}`} />;
 }
 
 function PinEquations({ design, result: r }) {
