@@ -613,7 +613,7 @@ server serves only the built page in `dist/`, never Vite's development server.
 | Hosted API route | Methods |
 | --- | --- |
 | `/api/auth/config` | `GET`, without a token: how the page signs in (`AUTH_CLIENT_ID`, `AUTH_DOMAIN`, the resource and the scope) |
-| `/api/me` | `GET` returns `{ id, name, created }`: the token's subject, the name the user gave, and when they were set up. `PATCH` with `{ "name": ... }` sets the name, trimmed, of 1 to 48 characters; `null` or `""` clears it |
+| `/api/me` | `GET` returns `{ id, name, created }`: the token's subject, the name the user gave, and when they were set up. `PATCH` with `{ "name": ... }` sets the name, trimmed, of 1 to 48 characters; `null` or `""` clears it. `DELETE` with `{ "confirm": "delete" }` deletes the account (anything else is a 400): `{ deleted: true, signIn }`, `signIn` false if Cognito's user could not be deleted; a 409 names each organization the user is the only owner of while others are in it |
 | `/api/orgs` | `GET` |
 | `/api/orgs/:id` | `PATCH` with `{ "name": ... }` renames the organization, by the project name rules. Owners and admins only: a member gets `403`, anyone else `404`. The local server has this route too |
 | `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization |
@@ -636,8 +636,17 @@ token is one the server takes. The page keeps the access and ID tokens in memory
 work, since they solve in the browser, and the page makes no `/api` call but `/api/auth/config`: saving, Projects,
 optimization and CFD show Sign in instead. Signed in, Account at the foot of the rail opens `/profile`: the email,
 the user's name, Reset password (managed login's `/forgotPassword`, which comes back as a sign-in does), Sign out, and
-each organization with the user's role and its token balance, renamed there by owners and admins. The local server
-has no sign-in and no `/profile`.
+each organization with the user's role and its token balance, renamed there by owners and admins, and Delete account,
+which asks for the account's email first. The local server has no sign-in and no `/profile`.
+
+Deleting an account (`DELETE /api/me`) ends its sign-in at once: the server deletes the Cognito user
+(`AdminDeleteUser`, `server/cognito.js`) and from then on answers the user's token, which can last up to an hour, with
+401 "Account deleted" on `/api` and `/mcp`. It is refused while the user is the only owner of an organization others
+are in. Each organization no one else is in is marked deleted with its projects, the user leaves the others, and the
+user is marked; for 30 days support can restore it all by clearing `deleted_at` on the user, those organizations and
+their projects. After that `purgeDeleted` (`server/workspace.js`) removes the organizations, everything in them and the
+user's own rows, and clears the user's row to its id (a random subject) and dates. That row stays for good, so the
+subject is refused even if its Cognito user was never deleted. Hosted, nothing runs the purge yet: it needs a schedule.
 
 `infra/user-pool.sh` sets up a Cognito test pool with managed login and a resource server named by `MCP_URL`.
 It lets MCP clients register dynamically for the authorization-code grant. The pool allows open sign-up and
@@ -653,7 +662,7 @@ The CDK app in `infra/` defines three stacks in `us-east-1`.
 | Stack | Resources |
 | --- | --- |
 | Data | An Aurora DSQL cluster with deletion protection and a private S3 files bucket. Both are retained when the stack is deleted. The bucket expires objects under `runs/` after 30 days |
-| Api | The Express server in an arm64 Lambda image with the AWS Lambda Web Adapter and a function URL. The role grants `dsql:DbConnectAdmin` on the cluster so the server can sign in with IAM and create its tables. The stack also passes `FILES_BUCKET`, which the server does not use yet |
+| Api | The Express server in an arm64 Lambda image with the AWS Lambda Web Adapter and a function URL. The role grants `dsql:DbConnectAdmin` on the cluster so the server can sign in with IAM and create its tables, and `cognito-idp:AdminDeleteUser` on the issuer's user pool so that deleting an account deletes its sign-in. The stack also passes `FILES_BUCKET`, which the server does not use yet |
 | Site | The Vite build in a private S3 bucket behind CloudFront. CloudFront forwards `/mcp`, `/api/*` and the sign-in metadata to the function URL over HTTPS with caching off and the caller's `Authorization` header |
 
 1. Choose the public hostname and get an ACM certificate for it in `us-east-1`.
@@ -793,6 +802,7 @@ whose longest test takes about 54 s.
 | `test/local.test.js` | The local-only guard on `/api` and `/mcp` |
 | `test/auth.test.js` | The hosted MCP challenge and metadata, token checks and tool list |
 | `test/hosted.test.js` | First use, project and screen isolation, and available routes and tools over HTTP as two signed-in users |
+| `test/deleteAccount.test.js` | Deleting an account over HTTP: the confirm, the only owner refused, what is marked and left, the refusal on `/api` and `/mcp` on two servers, a failed Cognito deletion, the purge after 30 days (the user's row kept bare, its subject refused for good), and the signed `AdminDeleteUser` request |
 | `test/beam.test.js` | The [beam solver](#beam-calculator) against closed forms, the section properties and the US unit conversions |
 | `test/beam-mcp.test.js` | The beam tools through the SDK's in-memory client |
 | `test/joint.test.js` | The [joint solver](#fastener-calculator) against Shigley's tables and worked examples (the joint of Example 8-4, the bolt pattern of 8-7), ISO 965 thread limits, and the pinned joint by hand |

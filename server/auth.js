@@ -62,7 +62,8 @@ export function pageAuthRouter(cfg) {
 }
 
 // Checks an access token: { verifyAccessToken(token) } for the SDK's middleware, which resolves to who is calling
-// ({ token, clientId, scopes, expiresAt, resource, extra: { sub } }) or throws InvalidTokenError.
+// ({ token, clientId, scopes, expiresAt, resource, extra: { sub, username } }) or throws InvalidTokenError. username
+// is Cognito's own name for the user (null without one), which deleting the account deletes (server/cognito.js).
 // keys: the key lookup, by default the issuer's published set (fetched once, then on an unknown key id).
 export function tokenVerifier(cfg, keys = createRemoteJWKSet(new URL(cfg.jwksUri))) {
   return {
@@ -81,7 +82,8 @@ export function tokenVerifier(cfg, keys = createRemoteJWKSet(new URL(cfg.jwksUri
       }
       return {
         token, clientId: String(claims.client_id ?? claims.azp ?? ''), scopes: typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : [],
-        expiresAt: claims.exp, resource: new URL(cfg.resource), extra: { sub: claims.sub },
+        expiresAt: claims.exp, resource: new URL(cfg.resource),
+        extra: { sub: claims.sub, username: typeof claims.username === 'string' && claims.username ? claims.username : null },
       };
     },
   };

@@ -1,7 +1,7 @@
 // The account page (src/features/profile/ProfilePage.jsx) as static markup, with fixtures in place of the server's
 // answers: signed out, Sign in and nothing else; signed in, the email, the name's field, Reset password and Sign out,
-// then the organizations, whose names are fields only for their owners and admins. /profile's page in each mode, and
-// the page's store against fetch's answers.
+// then the organizations, whose names are fields only for their owners and admins, then Delete account. /profile's page
+// in each mode, and the page's store against fetch's answers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
@@ -22,7 +22,7 @@ register(new URL(`data:text/javascript,${encodeURIComponent(`
   }
 `)}`));
 
-const { ProfileFrame } = await import('../src/features/profile/ProfilePage.jsx');
+const { DeleteAccount, ProfileFrame, confirms } = await import('../src/features/profile/ProfilePage.jsx');
 const { useAuth } = await import('../src/state/auth.js');
 const { PAGES, PROFILE, currentPage } = await import('../src/lib/route.js');
 
@@ -32,6 +32,8 @@ const sections = (html) => [...html.matchAll(/<section class="section"[^>]*><hea
 const buttons = (html) => [...html.matchAll(/<button [^>]*>(.*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''));
 const rows = (html) => [...html.matchAll(/<tbody>(.*?)<\/tbody>/g)].flatMap((m) => [...m[1].matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((r) => r[1]));
 const inputs = (html) => [...html.matchAll(/<input [^>]*>/g)].map(([tag]) => tag);
+// one section's markup, by its title
+const section = (html, title) => html.match(new RegExp(`<section class="section" aria-label="${title}">.*?</section>`))[0];
 
 test('signed out: the page\'s hidden title and Sign in, in place of its sections', (t) => {
   const initial = useAuth.getInitialState(), before = { ...initial };
@@ -48,7 +50,7 @@ test('signed in, an owner: the email, the name as a field, Reset password and Si
   const orgs = [{ id: 'o1', name: 'Personal', role: 'owner', tokens: 25 }, { id: 'o2', name: 'Acme', role: 'admin', tokens: 1200 }];
   const html = render({ orgs });
   assert.ok(html.includes('<h1 class="visually-hidden">Account</h1>'));
-  assert.deepEqual(sections(html), ['Account', 'Organizations']);
+  assert.deepEqual(sections(html), ['Account', 'Organizations', 'Delete account']);
   // the email is read only: text, not a field
   assert.match(html, /<span class="field__label">Email<\/span><span class="account__email">ada@example\.com<\/span>/);
   const [name, ...orgNames] = inputs(html);
@@ -56,7 +58,7 @@ test('signed in, an owner: the email, the name as a field, Reset password and Si
   assert.match(name, new RegExp(`id="${id}"`));
   assert.match(name, /value="Ada Lovelace"/);
   assert.ok(!name.includes('disabled'));
-  assert.deepEqual(buttons(html), ['Reset password', 'Sign out']);
+  assert.deepEqual(buttons(section(html, 'Account')), ['Reset password', 'Sign out']);
   // the organizations: a field each (an owner, an admin), the role, the tokens
   assert.deepEqual(orgNames.map((tag) => [tag.match(/aria-label="([^"]+)"/)[1], tag.match(/value="([^"]*)"/)[1]]), [['Personal: name', 'Personal'], ['Acme: name', 'Acme']]);
   assert.ok([name, ...orgNames].every((tag) => tag.includes('maxLength="48"')));
@@ -79,8 +81,9 @@ test('signed in, a member: the organization\'s name is text, with no field to re
 
 test('signed in, before the first read: the frame, waiting; and a failed save said in its tile', () => {
   const waiting = render({ me: null, orgs: null, loading: true });
-  assert.deepEqual(sections(waiting), ['Account', 'Organizations']);
-  assert.deepEqual(waiting.match(/class="tile [^"]*"/g), ['class="tile span-12 is-loading account"', 'class="tile span-12 is-loading orgs"']);
+  assert.deepEqual(sections(waiting), ['Account', 'Organizations', 'Delete account']);
+  // (deleting the account needs nothing read)
+  assert.deepEqual(waiting.match(/class="tile [^"]*"/g), ['class="tile span-12 is-loading account"', 'class="tile span-12 is-loading orgs"', 'class="tile span-12 delete-account"']);
   // the name waits for its read before it can be changed; the organizations hold a row's place
   assert.match(inputs(waiting)[0], /disabled=""/);
   assert.equal(rows(waiting).length, 1);
@@ -88,6 +91,35 @@ test('signed in, before the first read: the frame, waiting; and a failed save sa
   const failed = render({ accountError: 'name: 1–48 characters.', orgsError: 'Only an owner or an admin renames an organization.' });
   assert.match(failed, /class="tile span-12 account"><div class="tile__head"><div class="tile__title"><p class="status-note">.*name: 1–48 characters\.<\/p>/);
   assert.match(failed, /class="tile span-12 orgs"><div class="tile__head"><div class="tile__title"><p class="status-note">.*Only an owner or an admin renames an organization\.<\/p>/);
+});
+
+test('the last section, Delete account: one button, behind which the account\'s email, the final Delete account and Keep; a refusal said in its tile', () => {
+  const page = render({ orgs: [] }), last = section(page, 'Delete account');
+  assert.ok(page.endsWith(`${last}</main></div>`));
+  // the explanation behind the title's info button, and one button, a plain one with the delete icon
+  assert.match(last, /<h2>Delete account<\/h2><span class="info"><button [^>]*aria-label="About Delete account"/);
+  assert.match(last, /class="info__panel[^"]*"><p>[^<]+30 days[^<]+<\/p><\/div>/);
+  assert.match(last, /<div class="tile span-12 delete-account"><button type="button" class="btn"><svg [^>]*><path d="M2\.8 4\.6h10\.4[^"]*"[^>]*><\/path><\/svg>Delete account<\/button><\/div>/);
+  assert.deepEqual(buttons(last), ['', 'Delete account']);
+  assert.deepEqual(inputs(last), []);
+  // pressed: the email typed to confirm, then the final Delete account, off until it is, and Keep
+  const asked = renderToStaticMarkup(createElement(DeleteAccount, { email: 'ada@example.com', open: true }));
+  const [field] = inputs(asked), id = asked.match(/<label class="field__label" for="([^"]+)">Email<\/label>/)[1];
+  assert.match(field, new RegExp(`id="${id}"`));
+  assert.match(field, /aria-label="Email, to confirm"/);
+  assert.match(field, /value=""/);
+  assert.match(asked, /<form class="delete-account__confirm"><div class="field">.*<\/div><button type="submit" class="btn" disabled="">.*?Delete account<\/button><button type="button" class="btn">Keep<\/button><\/form>/);
+  assert.ok(!asked.includes('tile__head'));
+  // the email in any case, with spaces around it, and nothing else
+  assert.deepEqual(['ada@example.com', ' Ada@Example.com ', 'ada@example', 'ada@example.co', ''].map((typed) => confirms(typed, 'ada@example.com')), [true, true, false, false, false]);
+  assert.equal(confirms('', null), false);
+  // on its way: nothing more can be pressed or typed
+  const sending = renderToStaticMarkup(createElement(DeleteAccount, { email: 'ada@example.com', open: true, deleting: true }));
+  assert.match(inputs(sending)[0], /disabled=""/);
+  assert.equal(sending.match(/<button type="(submit|button)" class="btn" disabled="">/g).length, 2);
+  // refused: the server's message in the tile's head
+  const refused = render({ deleteError: 'Make another owner first: Acme.' });
+  assert.match(section(refused, 'Delete account'), /class="tile span-12 delete-account"><div class="tile__head"><div class="tile__title"><p class="status-note">.*Make another owner first: Acme\.<\/p>/);
 });
 
 test('/profile is the account page on the hosted server, not one of the rail\'s links, and anywhere else falls back as any address does', (t) => {

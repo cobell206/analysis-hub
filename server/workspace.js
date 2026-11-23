@@ -5,7 +5,9 @@
 //                 results as solved when saved
 //   a calculation  →  runs: its CFD checks, each the request, the result and where its files are (kept LIMITS.days)
 // A deleted project or calculation is hidden and its name is free. It can be restored for LIMITS.days, then it
-// and everything it holds can be removed for good.
+// and everything it holds can be removed for good. A deleted account (hosted: server/me.js) marks the user and each
+// organization no one else is in, kept LIMITS.days for support to restore by hand, then removed the same way but for
+// the user's row, kept with only its id and dates so the account is refused for good.
 // Every operation names the user it is for and reaches only what that user's organizations hold; to anyone else a
 // thing is not there (404, never 403: its existence isn't theirs to know). Roles: a member reads and writes projects;
 // an admin also manages members; an owner also makes owners. An organization always has an owner.
@@ -24,8 +26,10 @@ const iso = (d) => (d ? new Date(d).toISOString() : null);
 const days = () => LIMITS.days * 864e5;
 const expiresAt = (at) => new Date(new Date(at).getTime() + days()).toISOString();
 const past = (at) => at && expiresAt(at) < now();
-const deletedKey = (id) => `\x01${id}`;
+const deletedMark = '\x01', deletedKey = (id) => `${deletedMark}${id}`;
 const purging = '\x02';
+// rows removed per statement where a table can hold more than one transaction may write (DSQL's 3,000)
+const BATCH = 1000;
 const deletion = (row) => ({ deletedAt: iso(row.deleted_at), expiresAt: expiresAt(row.deleted_at) });
 const json = (t) => (t == null ? null : JSON.parse(t));
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -157,6 +161,58 @@ export function createWorkspace(db) {
         return rows;
       });
       for (const row of rows) files.push(row.files);
+    }
+    return files;
+  };
+
+  // Deletes the rows `where` picks from a table, BATCH at a time, each batch its own statement.
+  const drain = async (table, where, params) => {
+    let n;
+    do {
+      n = await db.run(`DELETE FROM ${table} WHERE ${where} AND id IN (SELECT id FROM ${table} WHERE ${where} LIMIT ${BATCH})`, params);
+    } while (n === BATCH);
+  };
+
+  // Accounts deleted LIMITS.days before `at`, removed for good: each organization marked with the account (what its
+  // projects hold, by purge; then its tokens, its member and itself), then the user's own rows (screens, proposals,
+  // jobs) and all that is personal on the user's row (its name). The row itself stays, as a tombstone of its id (a
+  // random sub, not personal) and its dates, so that sub is refused for good (server/hosted.js), even if its sign-in
+  // outlived the deletion. Nothing of anyone else's: an organization is marked only when no one else is in it, and
+  // the account left every other one. One that holds a project or another member again (restored by hand) is kept,
+  // with its user, for the next run; a tombstone with nothing left is not looked at again. → the run files to delete,
+  // as purge's.
+  const purgeAccounts = async (at) => {
+    const cutoff = new Date(new Date(at).getTime() - days()).toISOString(), files = [];
+    // (a column added to users that holds anything personal is cleared below and looked for here)
+    const left = await db.query(`SELECT u.id FROM users u WHERE u.deleted_at < $1 AND (u.name IS NOT NULL
+      OR EXISTS (SELECT 1 FROM members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = u.id AND o.deleted_at IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM screens s WHERE s.user_id = u.id) OR EXISTS (SELECT 1 FROM proposals p WHERE p.user_id = u.id)
+      OR EXISTS (SELECT 1 FROM jobs j WHERE j.user_id = u.id))`, [cutoff]);
+    for (const { id: user } of left) {
+      let kept = false;
+      const marked = await db.query(`SELECT o.id FROM orgs o JOIN members m ON m.org_id = o.id AND m.user_id = $1
+        WHERE o.deleted_at IS NOT NULL`, [user]);
+      for (const { id: org } of marked) {
+        files.push(...await purge(at, org));
+        if ((await db.query(`SELECT 1 FROM projects WHERE org_id = $1
+          UNION ALL SELECT 1 FROM members WHERE org_id = $1 AND user_id <> $2 LIMIT 1`, [org, user])).length) {
+          kept = true;
+          continue;
+        }
+        await drain('token_ledger', 'org_id = $1', [org]);
+        await db.tx(async (q) => {
+          await q.run('DELETE FROM token_balances WHERE org_id = $1', [org]);
+          await q.run('DELETE FROM members WHERE org_id = $1', [org]);
+          await q.run('DELETE FROM orgs WHERE id = $1', [org]);
+        });
+      }
+      if (kept) continue;
+      await drain('proposals', 'user_id = $1', [user]);
+      await drain('jobs', 'user_id = $1', [user]);
+      await db.tx(async (q) => {
+        await q.run('DELETE FROM screens WHERE user_id = $1', [user]);
+        await q.run('UPDATE users SET name = NULL WHERE id = $1', [user]);
+      });
     }
     return files;
   };
@@ -343,7 +399,37 @@ export function createWorkspace(db) {
           project: { id: c.project_id, name: c.project_name }, ...deletion(c) })),
       };
     },
-    purgeDeleted: (at = now()) => purge(at),
+    // Everything deleted LIMITS.days before `at`: projects, calculations, then accounts. → the run files to delete.
+    purgeDeleted: async (at = now()) => [...await purge(at), ...await purgeAccounts(at)],
+
+    // Deletes the user's account, all at once. Refused (409, naming them, with orgs: [{ id, name }]) while they are
+    // the only owner of an organization others are in: they make another owner first. Otherwise each organization no
+    // one else is in is marked deleted with its live projects, which hide their calculations as removeProject's do
+    // (at most LIMITS.projects rows each, well inside DSQL's per-transaction limit); the user leaves every other one;
+    // and the user is marked, for good. They stay a member of their own organizations, so clearing the marks restores
+    // it all until purgeAccounts. → { orgs: the ids marked, left: the ids left }, or null for an account already deleted.
+    removeAccount: (user) => db.tx(async (q) => {
+      const at = now();
+      // (first: of two deletions at once, the second finds it done)
+      if (!await q.run('UPDATE users SET deleted_at = $2 WHERE id = $1 AND deleted_at IS NULL', [user, at])) return null;
+      const mine = await q.query(`SELECT o.id, o.name, m.role,
+          (SELECT COUNT(*) FROM members x WHERE x.org_id = o.id)::int AS members,
+          (SELECT COUNT(*) FROM members x WHERE x.org_id = o.id AND x.role = 'owner')::int AS owners
+        FROM members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = $1 ORDER BY o.created_at, o.id`, [user]);
+      const held = mine.filter((o) => o.members > 1 && o.role === 'owner' && o.owners === 1);
+      if (held.length) {
+        throw Object.assign(bad(`Make another owner first: ${held.map((o) => o.name).join(', ')}.`, 409),
+          { orgs: held.map(({ id, name }) => ({ id, name })) });
+      }
+      const own = mine.filter((o) => o.members === 1), left = mine.filter((o) => o.members > 1);
+      for (const { id } of own) {
+        await q.run('UPDATE orgs SET deleted_at = $2 WHERE id = $1', [id, at]);
+        await q.run(`UPDATE projects SET deleted_at = $2, deleted_by = $3, name_key = $4 || id
+          WHERE org_id = $1 AND deleted_at IS NULL`, [id, at, user, deletedMark]);
+      }
+      for (const { id } of left) await q.run('DELETE FROM members WHERE org_id = $1 AND user_id = $2', [id, user]);
+      return { orgs: own.map((o) => o.id), left: left.map((o) => o.id) };
+    }),
 
     // A run of a calculation, written as it is submitted and again as it finishes (by its id):
     // { id, kind ('cfd'), status, request, result, error, files (where its files are, if kept), bytes (their size),

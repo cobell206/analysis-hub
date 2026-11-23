@@ -2,8 +2,9 @@
 // page's address, its storage and fetch stand in for the browser's, and the sign-in service and the server are
 // answers to fetch. PKCE against RFC 7636's own example; the sign-in page's state checked on the way back; the
 // token on every hosted call, none on a local one, and one refresh on a 401 before the page counts as signed out;
-// a user's state on this device forgotten on sign-out and when another user signs in, the device's preferences kept;
-// another tab's sign-out followed; a server that gives no answer is not taken for the local one.
+// a user's state on this device forgotten on sign-out, when another user signs in and when the account is deleted,
+// the device's preferences kept; another tab's sign-out followed; a server that gives no answer is not taken for the
+// local one.
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -29,6 +30,7 @@ globalThis.window = {
 const { challengeOf, randomVerifier, resetPassword, signIn, signOut, startAuth, accessToken } = await import('../src/lib/auth.js');
 const { api } = await import('../src/lib/api.js');
 const { useAuth } = await import('../src/state/auth.js');
+const { deleteAccount, useProfile } = await import('../src/state/profile.js');
 
 const DOMAIN = 'https://sign-in.example.com', MCP = 'http://localhost:3102/mcp', SCOPE = `${MCP}/tools`, CLIENT = 'page-client';
 const HOSTED = { mode: 'hosted', domain: DOMAIN, clientId: CLIENT, resource: MCP, scope: SCOPE };
@@ -216,6 +218,28 @@ test('sign-out forgets the user on this device, their state and their sign-in, a
   assert.deepEqual(localStorage.keys(), Object.keys(DEVICE).sort());
   assert.deepEqual(sessionStorage.keys(), []);
   assert.equal(new URL(page.left).pathname, '/logout');
+});
+
+test('deleting the account: the confirmed call, then the user forgotten here and the sign-in service\'s session ended with no revoke; a refusal changes nothing', async () => {
+  let reply;
+  routes = { '/api/auth/config': HOSTED, [`${DOMAIN}/oauth2/token`]: { access_token: 'a', id_token: idToken('ada@example.com', 'ada') },
+    [`${DOMAIN}/oauth2/revoke`]: {}, '/api/me': () => reply() };
+  keep({ ...USER_STATE, ...DEVICE, 'analysis-auth-refresh': 'refresh-ada', 'analysis-auth-user': 'ada' });
+  assert.equal(await startAuth(), true);
+  // refused: the server's message, and the user still here
+  reply = () => Response.json({ error: 'Make another owner first: Acme.' }, { status: 409 });
+  assert.equal(await deleteAccount(), false);
+  assert.deepEqual([useProfile.getState().deleting, useProfile.getState().deleteError], [false, 'Make another owner first: Acme.']);
+  assert.deepEqual([page.left, localStorage.getItem('analysis-auth-refresh'), useAuth.getState().status], [null, 'refresh-ada', 'signed-in']);
+  // deleted: forgotten, signed out, and off to end the sign-in service's session, which comes back to the home page
+  reply = () => Response.json({ deleted: true, signIn: true });
+  assert.equal(await deleteAccount(), true);
+  assert.deepEqual(to('/api/me').map((c) => [c.init.method, JSON.parse(c.init.body), bearer(c)]), Array(2).fill(['DELETE', { confirm: 'delete' }, 'Bearer a']));
+  assert.deepEqual(to(`${DOMAIN}/oauth2/revoke`), []);
+  assert.deepEqual(localStorage.keys(), Object.keys(DEVICE).sort());
+  assert.equal(useAuth.getState().status, 'signed-out');
+  const logout = new URL(page.left);
+  assert.deepEqual([logout.origin + logout.pathname, logout.searchParams.get('client_id'), logout.searchParams.get('logout_uri')], [`${DOMAIN}/logout`, CLIENT, `${page.origin}/`]);
 });
 
 test('another user signing in on this device: the last one\'s state is forgotten and the page loads again', async () => {

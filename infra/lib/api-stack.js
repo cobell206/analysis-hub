@@ -32,6 +32,14 @@ export class ApiStack extends cdk.Stack {
     });
     // The server signs in as the database admin because it creates its own tables.
     fn.addToRolePolicy(new iam.PolicyStatement({ actions: ['dsql:DbConnectAdmin'], resources: [clusterArn] }));
+    // Deleting an account deletes its sign-in (server/cognito.js), from the pool the issuer names and no other.
+    const [, poolRegion, poolId] = /^https:\/\/cognito-idp\.([a-z0-9-]+)\.amazonaws\.com\/([\w-]+)$/.exec(authIssuer) ?? [];
+    if (poolId) {
+      fn.addToRolePolicy(new iam.PolicyStatement({
+        actions: ['cognito-idp:AdminDeleteUser'],
+        resources: [this.formatArn({ service: 'cognito-idp', region: poolRegion, resource: 'userpool', resourceName: poolId })],
+      }));
+    }
     files.grantReadWrite(fn);
     // No IAM in front: the server checks every caller's token itself (server/auth.js). The URL also answers directly,
     // past CloudFront; nothing there is open that CloudFront's path isn't.

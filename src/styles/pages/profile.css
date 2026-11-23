@@ -1,6 +1,9 @@
 /* The account page: the email and the name side by side, as blocks in a tile; the organizations in a table, each
-   one's name a field where the user may rename it. */
+   one's name a field where the user may rename it; deleting the account. */
 .account__fields { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-6) var(--space-8); }
 /* the email is read, not edited: as tall as the name's field beside it, so the two line up */
 .account__email { display: flex; align-items: center; min-height: var(--ctl-h); font: 500 var(--fs-ui) var(--body); color: var(--ink); overflow-wrap: anywhere; }
 .orgs__table th[scope="row"] { font-weight: 500; text-align: left; }
+/* deleting the account: the email typed to confirm, then the final button and Keep, as one group of controls that
+   lines up with the field, not its label */
+.delete-account__confirm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); }

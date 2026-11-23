@@ -29,7 +29,7 @@ const deletedColumns = [
   'ALTER TABLE calculations ADD COLUMN deleted_at TIMESTAMPTZ',
   'ALTER TABLE calculations ADD COLUMN deleted_by TEXT',
 ];
-const migrationCount = 22;
+const migrationCount = 24, nameMigration = 22;
 const schemaCount = 'SELECT COUNT(*)::int AS done FROM schema_version';
 const schemaCreate = 'CREATE TABLE IF NOT EXISTS schema_version (id INTEGER PRIMARY KEY, at TIMESTAMPTZ NOT NULL)';
 const schemaRecord = 'INSERT INTO schema_version (id, at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING';
@@ -75,7 +75,8 @@ test('Postgres migrations, handle and workspace over a local wire connection', a
   const installed = statements.filter((sql) => /^(CREATE|ALTER) /.test(sql)).slice(1);
   assert.equal(installed.length, migrationCount);
   assert.deepEqual(installed.filter((sql) => sql.startsWith('ALTER TABLE')),
-    [...deletedColumns, 'ALTER TABLE jobs ADD COLUMN org_id TEXT', 'ALTER TABLE users ADD COLUMN name TEXT']);
+    [...deletedColumns, 'ALTER TABLE jobs ADD COLUMN org_id TEXT', 'ALTER TABLE users ADD COLUMN name TEXT',
+      'ALTER TABLE users ADD COLUMN deleted_at TIMESTAMPTZ', 'ALTER TABLE orgs ADD COLUMN deleted_at TIMESTAMPTZ']);
   assert.deepEqual(installed.filter((sql) => sql.startsWith('CREATE INDEX')), indexes);
   assert.equal(statements.filter((sql) => sql === schemaRecord).length, installed.length);
   const versions = () => wire.query('SELECT * FROM schema_version ORDER BY id');
@@ -117,18 +118,20 @@ test('Postgres migrations, handle and workspace over a local wire connection', a
   assert.deepEqual(await workspaceFlow(wire), await workspaceFlow(local));
 });
 
-test('the users\' name column comes to a database made before it, and the users there keep their rows', async (t) => {
+test('the users\' name and the deletion marks come to a database made before them, and the rows there stay', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analysis-pg-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  // a database at the migration before: no name column, and the schema one short
+  // a database at the migration before the name: no name column, no deletion marks, and the schema short of them
   let db = await openDb(dir);
-  await db.run('ALTER TABLE users DROP COLUMN name');
-  await db.run('DELETE FROM schema_version WHERE id = $1', [migrationCount]);
+  for (const sql of ['ALTER TABLE users DROP COLUMN name', 'ALTER TABLE users DROP COLUMN deleted_at', 'ALTER TABLE orgs DROP COLUMN deleted_at']) await db.run(sql);
+  await db.run('DELETE FROM schema_version WHERE id >= $1', [nameMigration]);
   await db.run('INSERT INTO users (id, created_at) VALUES ($1, $2)', ['early', at]);
+  await db.run('INSERT INTO orgs (id, name, created_at) VALUES ($1, $2, $3)', ['o-early', 'Early', at]);
   await db.close();
   db = await openDb(dir);
   try {
-    assert.deepEqual(await db.query('SELECT id, name FROM users'), [{ id: 'early', name: null }]);
+    assert.deepEqual(await db.query('SELECT id, name, deleted_at FROM users'), [{ id: 'early', name: null, deleted_at: null }]);
+    assert.deepEqual(await db.query('SELECT id, deleted_at FROM orgs'), [{ id: 'o-early', deleted_at: null }]);
     assert.deepEqual(await db.query('SELECT MAX(id) AS id FROM schema_version'), [{ id: migrationCount }]);
     assert.equal(await db.run('UPDATE users SET name = $2 WHERE id = $1', ['early', 'Ada']), 1);
     assert.deepEqual(await db.query('SELECT name FROM users WHERE id = $1', ['early']), [{ name: 'Ada' }]);
@@ -225,7 +228,7 @@ test('DSQL migrations use async indexes, retry conflicts and allow another opene
   assert.deepEqual(changed.filter((sql) => sql.startsWith('CREATE TABLE')),
     original.filter((sql) => sql.startsWith('CREATE TABLE')));
   assert.deepEqual(fake.statements.filter(([sql]) => sql === schemaRecord).map(([, params]) => params[0]),
-    [1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+    [1, 2, 3, 3, ...Array.from({ length: migrationCount - 3 }, (_, i) => i + 4)]);
   assert.deepEqual([builds, inserts, fake.waits.length], [2, 2, 2]);
 });
 

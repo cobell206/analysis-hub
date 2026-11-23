@@ -1,13 +1,17 @@
 // The signed-in user's account, for the profile page: their record (server/me.js: the name they give themselves) and
-// the organizations they are in (server/projects.js), each with their role and its token balance. Read each time the
-// page is shown; nothing is kept on this device. A failed read or save is said in the tile it belongs to.
+// the organizations they are in (server/projects.js), each with their role and its token balance; and deleting it.
+// Read each time the page is shown; nothing is kept on this device. A failed read or save is said in the tile it
+// belongs to.
 import { create } from 'zustand';
 import { apiJSON as call } from '../lib/api.js';
+import { signOut } from '../lib/auth.js';
 import { useProjects } from './projects.js';
 
 export const useProfile = create(() => ({
   // { id, name, created }; [{ id, name, role, tokens (null: not read) }]; the last error of each
   me: null, orgs: null, loading: false, accountError: null, orgsError: null,
+  // the account's deletion: on its way; why it was refused
+  deleting: false, deleteError: null,
 }));
 const set = useProfile.setState;
 const said = (e) => (e.message === 'Failed to fetch' ? 'The server is not reachable.' : e.message);
@@ -22,7 +26,8 @@ const readOrgs = async () => {
 let reads = 0;
 export async function loadProfile() {
   const read = ++reads;
-  set({ loading: true });
+  // (a refused deletion from an earlier visit is not said again)
+  set({ loading: true, deleteError: null });
   const [me, orgs] = await Promise.allSettled([call('/api/me'), readOrgs()]);
   if (read !== reads) return;
   set({
@@ -51,3 +56,18 @@ export async function renameOrg(id, name) {
     return true;
   } catch (e) { set({ orgsError: said(e) }); return false; }
 }
+
+// Deletes the account (DELETE /api/me, confirmed), then signs out: the user forgotten on this device and the sign-in
+// service's session ended, which lands on the home page. No revoke: the sign-in is gone with the account. A refusal
+// (an organization that needs another owner first) is the server's message: → whether it was deleted.
+export async function deleteAccount() {
+  set({ deleting: true, deleteError: null });
+  try {
+    await call('/api/me', 'DELETE', { confirm: 'delete' });
+  } catch (e) { set({ deleting: false, deleteError: said(e) }); return false; }
+  await signOut({ revoke: false });
+  return true;
+}
+
+// The deletion put aside: its refusal is no longer shown.
+export const keepAccount = () => set({ deleteError: null });
