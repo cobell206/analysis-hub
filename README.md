@@ -385,7 +385,7 @@ project holding more is removed in batches).
 
 | Table | Holds |
 | --- | --- |
-| `orgs` | Organizations, and with billing each one's plan, Stripe customer and subscription, its status, interval and period end |
+| `orgs` | Organizations, and with billing each one's plan, Stripe customer and subscription, its status, interval, period end and when a cancelled one ends |
 | `members` | Who is in each, and as what: owner, admin or member |
 | `projects` | An organization's projects, unique by name in any case |
 | `calculations` | A project's calculations: kind, name (unique in the project for its kind), inputs, results, and a version that counts its saves, so a save over someone else's newer one is refused |
@@ -616,7 +616,7 @@ server serves only the built page in `dist/`, never Vite's development server.
 | --- | --- |
 | `/api/auth/config` | `GET`, without a token: how the page signs in (`AUTH_CLIENT_ID`, `AUTH_DOMAIN`, the resource and the scope) |
 | `/api/me` | `GET` returns `{ id, name, created }`: the token's subject, the name the user gave, and when they were set up. `PATCH` with `{ "name": ... }` sets the name, trimmed, of 1 to 48 characters; `null` or `""` clears it. `DELETE` with `{ "confirm": "delete" }` deletes the account (anything else is a 400): `{ deleted: true, signIn }`, `signIn` false if Cognito's user could not be deleted, and with billing on `billing`, false if Stripe did not cancel a subscription; a 409 names each organization the user is the only owner of while others are in it |
-| `/api/orgs` | `GET`: `[{ id, name, role }]`; with billing on, each also has `plan` (`free` or `paid`), `status` (Stripe's subscription status, or `null`), `interval` (`month`, `year` or `null`), `renews` (the period's end) and `subscribed` (a live subscription) |
+| `/api/orgs` | `GET`: `[{ id, name, role }]`; with billing on, each also has `plan` (`free` or `paid`), `status` (Stripe's subscription status, or `null`), `interval` (`month`, `year` or `null`), `renews` (the period's end), `ends` (when a cancelled subscription ends instead of renewing, or `null`) and `subscribed` (a live subscription) |
 | `/api/orgs/:id` | `PATCH` with `{ "name": ... }` renames the organization, by the project name rules. Owners and admins only: a member gets `403`, anyone else `404`. The local server has this route too |
 | `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization. `entries` sets how many entries (at most 200); `entries=0` returns the balance alone, without reading the ledger |
 | `/api/projects` | `GET`, `POST`. `GET` takes an optional `org` query parameter and defaults to the user's first organization |
@@ -642,7 +642,7 @@ work, since they solve in the browser, and the page makes no `/api` call but `/a
 optimization and CFD show Sign in instead. Signed in, Account at the foot of the rail opens `/profile`: the email,
 the user's name, Reset password (managed login's `/forgotPassword`, which comes back as a sign-in does), Sign out, and
 each organization with the user's role and its token balance, renamed there by owners and admins (with
-[billing](#billing) on, also its plan and renewal date, and for owners and admins Upgrade, with monthly or annual
+[billing](#billing) on, also its plan and the date it renews or, cancelled, ends, and for owners and admins Upgrade, with monthly or annual
 picked beside it, or Billing), and Delete account, which asks for the account's email first. The local server has no sign-in and no `/profile`.
 
 Deleting an account (`DELETE /api/me`) ends its sign-in at once: the server deletes the Cognito user
@@ -678,7 +678,7 @@ and records each event's id, so an event sent again does nothing. It handles:
 | Event | Effect on the organization |
 | --- | --- |
 | `checkout.session.completed` | Links the Stripe customer and subscription to the organization in `client_reference_id` |
-| `customer.subscription.created`, `.updated`, `.deleted` | The plan, status, interval and period end: `paid` while active, trialing or past due; `free` once unpaid, cancelled or deleted. An event older than the last one applied, an incomplete status after a later one, and any event for an ended subscription change nothing |
+| `customer.subscription.created`, `.updated`, `.deleted` | The plan, status, interval, period end and, once cancelled, when it ends (`cancel_at`, else the period's end with `cancel_at_period_end`): `paid` while active, trialing or past due; `free` once unpaid, cancelled or deleted. An event older than the last one applied, an incomplete status after a later one, and any event for an ended subscription change nothing |
 | `invoice.paid` | Grants the period's tokens (`BILLING_TOKENS_MONTH` or `_YEAR`), once per invoice: the ledger reference is `invoice:<id>` |
 | `invoice.payment_failed` | Marks an active subscription past due |
 

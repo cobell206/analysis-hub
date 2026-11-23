@@ -87,6 +87,9 @@ const MIGRATIONS = [
   'CREATE INDEX IF NOT EXISTS orgs_stripe_customer ON orgs (stripe_customer)',
   // the Stripe events handled, so one sent again does nothing
   'CREATE TABLE IF NOT EXISTS stripe_events (id TEXT PRIMARY KEY, type TEXT NOT NULL, received_at TIMESTAMPTZ NOT NULL)',
+  // when the org's subscription ends instead of renewing (cancelled at its period end, or at a set time); none while
+  // it renews
+  'ALTER TABLE orgs ADD COLUMN billing_ends_at TIMESTAMPTZ',
 ];
 
 const handle = (query) => ({

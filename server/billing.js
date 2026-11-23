@@ -10,7 +10,8 @@
 //   POST /api/stripe/webhook     Stripe's signed events, without a token, on the raw body: the only way a plan changes
 //                                and paid tokens are granted. A bad signature 400; an event seen before does nothing.
 //   GET  /api/orgs               (projects.js's, through orgs here) each organization with its plan, status, interval,
-//                                renewal date and whether it has a live subscription; and the free plan's monthly grant.
+//                                renewal date, the date it ends instead (cancelled), and whether it has a live
+//                                subscription; and the free plan's monthly grant.
 // Stripe is called over its REST API with fetch (no Stripe package): form-encoded, the secret key as a Bearer token, an
 // Idempotency-Key on every create. fetch is injectable, so the tests answer for Stripe.
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -188,17 +189,19 @@ export function createBilling(db, cfg, { origin, userOf, before = [], fetch, str
   };
 
   // The user's organizations as workspace.orgs lists them, each with its billing:
-  // [{ id, name, role, plan: 'free' | 'paid', status, interval, renews, subscribed }]
+  // [{ id, name, role, plan: 'free' | 'paid', status, interval, renews (the period's end), ends (when the subscription
+  // ends instead of renewing, or null), subscribed }]
   const orgs = async (user) => {
     const ref = `free:${monthOf(now())}`;
     const rows = await db.query(`SELECT o.id, o.name, m.role, o.plan, o.billing_status, o.billing_interval,
-        o.billing_period_end, o.deleted_at, EXISTS (SELECT 1 FROM token_ledger l
+        o.billing_period_end, o.billing_ends_at, o.deleted_at, EXISTS (SELECT 1 FROM token_ledger l
           WHERE l.org_id = o.id AND l.kind = 'grant' AND l.ref = $2) AS granted
       FROM orgs o JOIN members m ON m.org_id = o.id WHERE m.user_id = $1 ORDER BY o.created_at, o.id`, [user, ref]);
     for (const o of rows) if (o.plan !== 'paid' && !o.granted && !o.deleted_at) await grantFree(o.id);
     return rows.map((o) => ({
       id: o.id, name: o.name, role: o.role, plan: o.plan === 'paid' ? 'paid' : 'free', status: o.billing_status ?? null,
-      interval: o.billing_interval ?? null, renews: iso(o.billing_period_end), subscribed: LIVE.has(o.billing_status),
+      interval: o.billing_interval ?? null, renews: iso(o.billing_period_end), ends: iso(o.billing_ends_at),
+      subscribed: LIVE.has(o.billing_status),
     }));
   };
 
@@ -237,14 +240,16 @@ export function createBilling(db, cfg, { origin, userOf, before = [], fetch, str
     const interval = items.map((it) => priceInterval(it.price) ?? priceInterval(it.plan)).find(Boolean) ?? priceInterval(sub.plan);
     // (the period's end is on the subscription in older API versions, on its items from 2025-03-31)
     const end = seconds(sub.current_period_end) ?? seconds(Math.max(0, ...items.map((it) => it.current_period_end).filter(Number.isFinite)));
+    // cancelled but still running: it ends at cancel_at (the portal sets it from 2025-03-31), or at the period's end
+    const ends = ENDED.has(status) ? null : seconds(sub.cancel_at) ?? (sub.cancel_at_period_end === true ? end : null);
     const at = seconds(event.created) ?? new Date(now()).toISOString();
     const changed = await db.tx(async (q) => {
       await lock(q, o.id);
       const current = await row(q, o.id);
       if (!applies(current, id, status, at)) return false;
       await q.run(`UPDATE orgs SET plan = $2, billing_status = $3, billing_interval = $4, billing_period_end = $5,
-        stripe_subscription = $6, stripe_customer = COALESCE(stripe_customer, $7), billing_event_at = $8 WHERE id = $1`,
-      [o.id, PAID.has(status) ? 'paid' : 'free', status, interval, end, id, customer, at]);
+        stripe_subscription = $6, stripe_customer = COALESCE(stripe_customer, $7), billing_event_at = $8, billing_ends_at = $9
+        WHERE id = $1`, [o.id, PAID.has(status) ? 'paid' : 'free', status, interval, end, id, customer, at, ends]);
       return true;
     });
     // A subscription that goes on for an organization deleted meanwhile (its checkout finished after the account went)
@@ -268,7 +273,8 @@ export function createBilling(db, cfg, { origin, userOf, before = [], fetch, str
       await q.run('UPDATE orgs SET stripe_customer = COALESCE(stripe_customer, $2) WHERE id = $1', [o.id, customer]);
       // A new subscription takes the place of an ended one; its own events then set the plan, from no status.
       if (sub && current.stripe_subscription !== sub && !LIVE.has(current.billing_status)) {
-        await q.run(`UPDATE orgs SET stripe_subscription = $2, billing_status = NULL, billing_event_at = NULL WHERE id = $1`, [o.id, sub]);
+        await q.run(`UPDATE orgs SET stripe_subscription = $2, billing_status = NULL, billing_event_at = NULL, billing_ends_at = NULL
+          WHERE id = $1`, [o.id, sub]);
       }
     });
   };

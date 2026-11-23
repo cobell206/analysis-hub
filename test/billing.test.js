@@ -215,7 +215,7 @@ test('events move the plan: checkout links the subscription, then created, updat
   assert.deepEqual(await billingOf(org.id), paid);
   // the org as the page reads it
   const [listed] = (await api('/orgs', bearer)).body;
-  assert.deepEqual(listed, { id: org.id, name: 'Personal', role: 'owner', plan: 'paid', status: 'active', interval: 'month', renews: new Date(end * 1000).toISOString(), subscribed: true });
+  assert.deepEqual(listed, { id: org.id, name: 'Personal', role: 'owner', plan: 'paid', status: 'active', interval: 'month', renews: new Date(end * 1000).toISOString(), ends: null, subscribed: true });
   // subscribed: Checkout again is a 409 that points to Billing, and Stripe is not asked
   reset();
   assert.deepEqual(await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'year' }), { status: 409, body: { error: 'Already subscribed: manage it in Billing.', portal: true } });
@@ -252,6 +252,29 @@ test('events move the plan: checkout links the subscription, then created, updat
   // and a late event of the old one does not touch it
   await deliver(event('customer.subscription.updated', subscription('sub_1', cus, 'canceled', { end }), t0 + 70));
   assert.deepEqual(await billingOf(org.id), { ...paid, stripe_subscription: 'sub_2' });
+});
+
+test('a subscription cancelled at its period end, or at a set time, ends then instead of renewing; resumed, it renews again', async () => {
+  const { bearer, org } = await personal('cara');
+  await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' });
+  const cus = (await billingOf(org.id)).stripe_customer, end = T() + 30 * DAY, t0 = T();
+  const listed = async () => { const [o] = (await api('/orgs', bearer)).body; return [o.plan, o.subscribed, o.renews, o.ends]; };
+  const at = (s) => new Date(s * 1000).toISOString();
+  await deliver(event('customer.subscription.created', subscription('sub_c', cus, 'active', { end }), t0));
+  assert.deepEqual(await listed(), ['paid', true, at(end), null]);
+  // cancelled in the portal at the period's end: still paid until then, and it ends rather than renews
+  await deliver(event('customer.subscription.updated', { ...subscription('sub_c', cus, 'active', { end }), cancel_at_period_end: true, cancel_at: null }, t0 + 1));
+  assert.deepEqual(await listed(), ['paid', true, at(end), at(end)]);
+  // at a set time (cancel_at, as Stripe's API from 2025-03-31 has the portal set it)
+  await deliver(event('customer.subscription.updated', { ...subscription('sub_c', cus, 'active', { end, basil: true }), cancel_at_period_end: false, cancel_at: end - DAY }, t0 + 2));
+  assert.deepEqual(await listed(), ['paid', true, at(end), at(end - DAY)]);
+  // resumed: it renews again
+  await deliver(event('customer.subscription.updated', { ...subscription('sub_c', cus, 'active', { end }), cancel_at_period_end: false, cancel_at: null }, t0 + 3));
+  assert.deepEqual(await listed(), ['paid', true, at(end), null]);
+  // cancelled, then ended: free, and nothing ends any more
+  await deliver(event('customer.subscription.updated', { ...subscription('sub_c', cus, 'active', { end }), cancel_at_period_end: true }, t0 + 4));
+  await deliver(event('customer.subscription.deleted', { ...subscription('sub_c', cus, 'canceled', { end }), cancel_at_period_end: true }, t0 + 5));
+  assert.deepEqual(await listed(), ['free', false, at(end), null]);
 });
 
 test('invoice.paid grants the period\'s tokens once per invoice; a replayed event does nothing', async () => {

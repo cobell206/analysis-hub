@@ -37,7 +37,7 @@ const buttons = (html) => [...html.matchAll(/<button [^>]*>(.*?)<\/button>/g)].m
 const day = (iso) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(iso));
 
 const RENEWS = '2026-12-23T09:00:00.000Z';
-const plan = (o) => ({ plan: 'free', status: null, interval: null, renews: null, subscribed: false, tokens: 100, ...o });
+const plan = (o) => ({ plan: 'free', status: null, interval: null, renews: null, ends: null, subscribed: false, tokens: 100, ...o });
 const ORGS = [
   plan({ id: 'o1', name: 'Personal', role: 'owner' }),
   plan({ id: 'o2', name: 'Acme', role: 'admin', plan: 'paid', status: 'active', interval: 'month', renews: RENEWS, subscribed: true, tokens: 2000 }),
@@ -54,14 +54,14 @@ test('billing off: the organizations have no plan column and no actions, whateve
 
 test('billing on, an owner or admin: the plan, its renewal date, a mark when past due or unpaid, and one action each', () => {
   const html = render({ orgs: ORGS, billing: true });
-  assert.deepEqual(head(html), ['Name', 'Role', 'Plan', 'Renews', 'Tokens', '']);
-  assert.match(html, /<th scope="col">Plan<\/th><th scope="col" class="num">Renews<\/th><th scope="col" class="num">Tokens<\/th><th><\/th>/);
+  assert.deepEqual(head(html), ['Name', 'Role', 'Plan', 'Period', 'Tokens', '']);
+  assert.match(html, /<th scope="col">Plan<\/th><th scope="col" class="num">Period<\/th><th scope="col" class="num">Tokens<\/th><th><\/th>/);
   const [free, paid, pastDue, unpaid] = rows(html);
   // free: Upgrade, with Monthly or Annual picked beside it (monthly first), and no date
   assert.deepEqual(cells(free).slice(1, 5).map(words), ['Owner', 'Free', '', '100']);
   assert.match(free, /<td class="orgs__billing"><span class="orgs__upgrade"><span class="ctl-wrap ctl-wrap--select ctl-wrap--compact"><select class="ctl" aria-label="Personal: billing interval"><option value="month" selected="">Monthly<\/option><option value="year">Annual<\/option><\/select><\/span><button type="button" class="btn btn--sm">Upgrade<\/button><\/span><\/td>$/);
   // paid, monthly: the date it renews, and Billing
-  assert.deepEqual(cells(paid).slice(1, 5).map(words), ['Admin', 'Paid, monthly', day(RENEWS), '2000']);
+  assert.deepEqual(cells(paid).slice(1, 5).map(words), ['Admin', 'Paid, monthly', `Renews ${day(RENEWS)}`, '2000']);
   assert.match(paid, /<td class="orgs__billing"><button type="button" class="btn btn--sm">Billing<\/button><\/td>$/);
   assert.ok(!paid.includes('class="status'));
   // past due: still paid, with a warning mark before it
@@ -71,6 +71,12 @@ test('billing on, an owner or admin: the plan, its renewal date, a mark when pas
   assert.match(cells(unpaid)[2], /^<span class="status status--crit status--sm" role="img" aria-label="Unpaid" title="Unpaid">.*<\/span>Free$/);
   assert.equal(words(cells(unpaid)[3]), '');
   assert.deepEqual(buttons(unpaid).filter(Boolean), ['Billing']);
+  // cancelled in the portal: still paid until it ends, the date it ends in place of the renewal, and Billing to resume
+  const ENDS = '2026-12-20T09:00:00.000Z';
+  const [ending] = rows(render({ orgs: [{ ...ORGS[1], ends: ENDS }], billing: true }));
+  assert.deepEqual(cells(ending).slice(2, 4).map(words), ['Paid, monthly', `Ends ${day(ENDS)}`]);
+  assert.ok(!words(ending).includes('Renews'));
+  assert.deepEqual(buttons(ending).filter(Boolean), ['Billing']);
   // one action per organization, and none of them sentences
   assert.deepEqual(buttons(html.match(/<tbody>.*<\/tbody>/)[0]), ['Upgrade', 'Billing', 'Billing', 'Billing']);
   // while one is being asked for, every action waits
@@ -83,7 +89,7 @@ test('billing on, a member: the plan and its marks, without an action', () => {
   const html = render({ orgs, billing: true });
   const [free, paid, pastDue] = rows(html);
   assert.deepEqual(cells(free).map(words), ['Personal', 'Member', 'Free', '', '100', '']);
-  assert.deepEqual(cells(paid).map(words), ['Acme', 'Member', 'Paid, monthly', day(RENEWS), '2000', '']);
+  assert.deepEqual(cells(paid).map(words), ['Acme', 'Member', 'Paid, monthly', `Renews ${day(RENEWS)}`, '2000', '']);
   assert.match(cells(pastDue)[2], /aria-label="Past due".*Paid, annual$/);
   assert.ok(rows(html).every((r) => r.endsWith('<td class="orgs__billing"></td>')));
   assert.ok(!/<select|Upgrade|Billing</.test(html));
@@ -91,7 +97,7 @@ test('billing on, a member: the plan and its marks, without an action', () => {
 
 test('billing on, before the first read: the plan\'s columns are there, waiting', () => {
   const html = render({ orgs: null, loading: true, billing: true });
-  assert.deepEqual(head(html), ['Name', 'Role', 'Plan', 'Renews', 'Tokens', '']);
+  assert.deepEqual(head(html), ['Name', 'Role', 'Plan', 'Period', 'Tokens', '']);
   const [row] = rows(html);
   assert.equal(cells(row).length, 6);
   assert.equal(row.match(/<span class="ph"/g).length, 5);

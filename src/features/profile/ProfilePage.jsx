@@ -19,7 +19,7 @@ const ROLES = { owner: 'Owner', admin: 'Admin', member: 'Member' };
 const INTERVALS = [['month', 'Monthly'], ['year', 'Annual']];
 // a subscription's status that wants its owners' attention, as a mark before the plan
 const PLAN_MARKS = { past_due: ['warn', 'Past due'], unpaid: ['crit', 'Unpaid'] };
-const renewal = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 // a value that could not be read, as against one on its way (Ph)
 const NOT_READ = '—';
 
@@ -82,6 +82,9 @@ function Account({ email, me, loading, error }) {
 }
 
 const planName = (org) => (org.plan !== 'paid' ? 'Free' : org.interval === 'year' ? 'Paid, annual' : org.interval === 'month' ? 'Paid, monthly' : 'Paid');
+// a paid plan's period: the date it renews, or, cancelled, the date it ends instead
+const periodText = (org) => (org.plan !== 'paid' ? null : org.ends ? `Ends ${day.format(new Date(org.ends))}`
+  : org.renews ? `Renews ${day.format(new Date(org.renews))}` : null);
 
 // An owner's or an admin's one action on the plan: on the free plan, Upgrade, with the interval picked beside it
 // (Stripe Checkout); while subscribed, Billing (Stripe's portal: the card, the interval, cancelling, invoices).
@@ -97,7 +100,8 @@ function PlanAction({ org, busy }) {
 }
 
 // One organization: its name, a field for its owners and admins; the user's role; with billing, its plan (a mark
-// when past due or unpaid) and the date a paid one renews; its tokens; with billing, the owners' and admins' action.
+// when past due or unpaid) and the date a paid one renews or ends; its tokens; with billing, the owners' and admins'
+// action.
 // busy: a Checkout or portal is being asked for.
 function Org({ org, billing, busy }) {
   const renames = org.role === 'owner' || org.role === 'admin', mark = PLAN_MARKS[org.status];
@@ -108,7 +112,7 @@ function Org({ org, billing, busy }) {
         : org.name}</th>
       <td>{ROLES[org.role] ?? org.role}</td>
       {billing && <td>{mark && <Status state={mark[0]} label={mark[1]} size="sm" />}{planName(org)}</td>}
-      {billing && <td className="num">{org.plan === 'paid' && org.renews ? renewal.format(new Date(org.renews)) : null}</td>}
+      {billing && <td className="num">{periodText(org)}</td>}
       {/* (null: the balance could not be read, which no wait will change) */}
       <td className="num">{org.tokens ?? NOT_READ}</td>
       {billing && <td className="orgs__billing">{renames && <PlanAction org={org} busy={busy} />}</td>}
@@ -124,7 +128,7 @@ function Organizations({ orgs, loading, error, billing, billingOrg }) {
         <Tile className="orgs" state={tileState(orgs, loading)} title={failed(error)}>
           <Table className="orgs__table" reservedRows={1}>
             <thead><tr><th scope="col">Name</th><th scope="col">Role</th>
-              {billing && <><th scope="col">Plan</th><th scope="col" className="num">Renews</th></>}
+              {billing && <><th scope="col">Plan</th><th scope="col" className="num">Period</th></>}
               <th scope="col" className="num">Tokens</th>{billing && <th />}</tr></thead>
             <tbody>
               {orgs ? orgs.map((o) => <Org key={o.id} org={o} billing={billing} busy={Boolean(billingOrg)} />)
