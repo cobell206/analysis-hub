@@ -2,7 +2,7 @@
 // sections at #th-*; the duct solver at /cfd; the beam calculator at /beam; the fasteners at /joints; projects at /projects), the
 // Settings drawer beside a calculator and, on the heat sink page, an agent's cards over it (where to look, a design
 // to load).
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Navbar } from './components/layout/Navbar.jsx';
 import { SettingsDrawer } from './features/settings/SettingsDrawer.jsx';
 import { ThermalPage } from './features/thermal/ThermalPage.jsx';
@@ -38,6 +38,9 @@ function start(page) {
 export default function Pages() {
   const page = useSettingsDrawer((s) => s.page), thermal = page === 'thermal', calculator = page !== 'projects', open = useSettingsDrawer((s) => s.open) && calculator;
   useEffect(() => { start(page); }, [page]);
+  // a failed sign-in's status (lib/auth.js) lasts until the user goes to another page
+  const firstPage = useRef(page);
+  useEffect(() => { if (page !== firstPage.current) useAuth.setState({ error: null }); }, [page]);
   return <>
     <Navbar page={page} />
     <div className={open ? 'workspace workspace--open' : 'workspace'}>

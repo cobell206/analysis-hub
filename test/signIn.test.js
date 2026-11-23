@@ -2,7 +2,8 @@
 // page's address, its storage and fetch stand in for the browser's, and the sign-in service and the server are
 // answers to fetch. PKCE against RFC 7636's own example; the sign-in page's state checked on the way back; the
 // token on every hosted call, none on a local one, and one refresh on a 401 before the page counts as signed out;
-// a user's state on this device forgotten on sign-out and when another user signs in, the device's preferences kept.
+// a user's state on this device forgotten on sign-out and when another user signs in, the device's preferences kept;
+// another tab's sign-out followed; a server that gives no answer is not taken for the local one.
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,11 +13,18 @@ const storage = () => {
     key: (i) => [...items.keys()][i] ?? null, get length() { return items.size; }, keys: () => [...items.keys()].sort() };
 };
 for (const area of ['localStorage', 'sessionStorage']) Object.defineProperty(globalThis, area, { value: storage(), configurable: true, writable: true });
-// the page's address: assign() is a trip to another site, replaceState a change of address in place, reload() counted
+// the page's address: assign() is a trip to another site, replaceState a change of address in place (refused: throws),
+// reload() counted; the window's listeners, by event
 const at = (path) => { const u = new URL(path, page.origin); Object.assign(page, { pathname: u.pathname, search: u.search, hash: u.hash }); };
 const page = { origin: 'http://localhost:3102', pathname: '/', search: '', hash: '', left: null, reloads: 0, assign(url) { this.left = url; }, reload() { this.reloads++; } };
 globalThis.location = page;
-globalThis.window = { location: page, history: { replaceState: (state, title, path) => at(path) } };
+let refused = () => false;
+const listeners = {};
+globalThis.window = {
+  location: page,
+  history: { replaceState: (state, title, path) => { if (refused(path)) throw new DOMException('Refused', 'SecurityError'); page.replaced = path; at(path); } },
+  addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); },
+};
 
 const { challengeOf, randomVerifier, signIn, signOut, startAuth, accessToken } = await import('../src/lib/auth.js');
 const { api } = await import('../src/lib/api.js');
@@ -27,8 +35,8 @@ const HOSTED = { mode: 'hosted', domain: DOMAIN, clientId: CLIENT, resource: MCP
 const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const idToken = (email, sub) => `${part({ alg: 'none' })}.${part({ email, sub, token_use: 'id' })}.`;
 
-// fetch, answered by path: a value is sent as JSON with 200, a number is a bare status, a function is called with
-// the request. calls: every request made, as { url, init, form }.
+// fetch, answered by path: a value is sent as JSON with 200, a number is a bare status, a Response as it is, a
+// function is called with the request (and may wait, or throw). calls: every request made, as { url, init, form }.
 let routes, calls;
 globalThis.fetch = async (url, init = {}) => {
   const call = { url: String(url), init, form: init.body instanceof URLSearchParams ? Object.fromEntries(init.body) : null };
@@ -36,7 +44,8 @@ globalThis.fetch = async (url, init = {}) => {
   const route = Object.keys(routes).find((path) => call.url === path || call.url.startsWith(`${path}?`));
   if (!route) throw new TypeError(`Failed to fetch ${call.url}`);
   let answer = routes[route];
-  if (typeof answer === 'function') answer = answer(call);
+  if (typeof answer === 'function') answer = await answer(call);
+  if (answer instanceof Response) return answer;
   return typeof answer === 'number' ? new Response(null, { status: answer }) : Response.json(answer);
 };
 const to = (path) => calls.filter((c) => c.url.startsWith(path));
@@ -45,7 +54,7 @@ const bearer = (call) => new Headers(call.init.headers).get('Authorization');
 beforeEach(() => {
   routes = {}; calls = [];
   localStorage.clear(); sessionStorage.clear();
-  at('/'); page.left = null; page.reloads = 0;
+  at('/'); page.left = null; page.reloads = 0; refused = () => false;
 });
 
 test('PKCE: RFC 7636\'s example verifier gives its S256 challenge, and a new verifier is 43 random URL-safe characters', async () => {
@@ -55,7 +64,8 @@ test('PKCE: RFC 7636\'s example verifier gives its S256 challenge, and a new ver
   assert.notEqual(a, b);
 });
 
-test('the server says which mode: local without a server or with the local one, hosted with or without a sign-in', async () => {
+test('the server says which mode: local where the route is missing or with the local one, hosted with or without a sign-in', async () => {
+  routes = { '/api/auth/config': 404 };
   await startAuth();
   assert.deepEqual([useAuth.getState().mode, useAuth.getState().status], ['local', 'signed-out']);
   routes = { '/api/auth/config': { mode: 'local' } };
@@ -228,4 +238,115 @@ test('the same user, or a first sign-in on this device, keeps what the page hold
   assert.equal(await startAuth(), true);
   assert.equal(page.reloads, 0);
   for (const key of Object.keys(USER_STATE)) assert.equal(localStorage.getItem(key), USER_STATE[key], key);
+});
+
+test('a server that gives no answer is asked once more, then taken as hosted with no sign-in, never as the local one', async () => {
+  const hosted = () => [useAuth.getState().mode, useAuth.getState().status, useAuth.getState().canSignIn];
+  for (const failure of [503, () => { throw new TypeError('Failed to fetch'); }, () => { throw new DOMException('Timed out', 'TimeoutError'); }]) {
+    calls = [];
+    routes = { '/api/auth/config': failure };
+    assert.equal(await startAuth(), true);
+    assert.deepEqual(hosted(), ['hosted', 'signed-out', false]);
+    assert.equal(to('/api/auth/config').length, 2);
+    // and nothing goes out without a token
+    await assert.rejects(api('/api/screen', { method: 'PUT' }), { status: 401 });
+    assert.equal(to('/api/screen').length, 0);
+  }
+  // a cold start: the second answer is the server's
+  let tries = 0;
+  routes = { '/api/auth/config': () => (++tries === 1 ? 502 : HOSTED) };
+  await startAuth();
+  assert.deepEqual(hosted(), ['hosted', 'signed-out', true]);
+  // the route missing: a 404, or a page in place of JSON (a static build, Vite's preview): the local page, asked once
+  for (const missing of [404, () => new Response('<!DOCTYPE html><html></html>', { headers: { 'Content-Type': 'text/html' } })]) {
+    calls = [];
+    routes = { '/api/auth/config': missing };
+    await startAuth();
+    assert.equal(useAuth.getState().mode, 'local');
+    assert.equal(to('/api/auth/config').length, 1);
+  }
+});
+
+test('another tab signing out or in as someone else: this tab loads again; other keys and a cleared session store do not', async () => {
+  routes = { '/api/auth/config': HOSTED };
+  await startAuth();
+  await startAuth();
+  // (one listener, however often the page starts)
+  assert.equal(listeners.storage.length, 1);
+  const [onStorage] = listeners.storage;
+  onStorage({ key: 'analysis-beam-v1', storageArea: localStorage });
+  onStorage({ key: null, storageArea: sessionStorage });
+  assert.equal(page.reloads, 0);
+  onStorage({ key: 'analysis-auth-user', storageArea: localStorage });
+  onStorage({ key: null, storageArea: localStorage });
+  assert.equal(page.reloads, 2);
+});
+
+test('the way back goes only to an address on this site, and an address the browser refuses still renders the page', async () => {
+  routes = { '/api/auth/config': HOSTED, [`${DOMAIN}/oauth2/token`]: { access_token: 'a', id_token: idToken('ada@example.com', 'ada') } };
+  for (const [back, landed] of [['/\\evil.example', '/'], ['//evil.example', '/'], ['/beam', '/beam']]) {
+    sessionStorage.setItem('analysis-auth-pending', JSON.stringify({ verifier: 'v', state: 's', back }));
+    at('/auth/callback?code=c&state=s');
+    assert.equal(await startAuth(), true);
+    // (as given to the browser, which reads /\ as //)
+    assert.equal(page.replaced, landed, back);
+  }
+  refused = (path) => path !== '/';
+  sessionStorage.setItem('analysis-auth-pending', JSON.stringify({ verifier: 'v', state: 's', back: '/beam' }));
+  at('/auth/callback?code=c&state=s');
+  assert.equal(await startAuth(), true);
+  assert.equal(page.pathname, '/');
+  assert.equal(useAuth.getState().status, 'signed-in');
+});
+
+test('api: two calls refused together refresh once; the second is sent again with the first one\'s new token', async () => {
+  let n = 0, release;
+  const held = new Promise((r) => { release = r; });
+  routes = {
+    '/api/auth/config': HOSTED,
+    [`${DOMAIN}/oauth2/token`]: () => ({ access_token: `access-${++n}`, id_token: idToken('ada@example.com', 'ada') }),
+    '/api/a': (call) => (bearer(call) === 'Bearer access-1' ? 401 : {}),
+    // b's 401 arrives after a's refresh is done
+    '/api/b': async (call) => { if (bearer(call) !== 'Bearer access-1') return {}; await held; return 401; },
+  };
+  localStorage.setItem('analysis-auth-refresh', 'refresh-1');
+  await startAuth();
+  const a = api('/api/a'), b = api('/api/b');
+  assert.equal((await a).status, 200);
+  release();
+  assert.equal((await b).status, 200);
+  assert.equal(to(DOMAIN).length, 2);
+  assert.deepEqual(to('/api/b').map(bearer), ['Bearer access-1', 'Bearer access-2']);
+});
+
+test('api: the sign-in service not reached on a 401: signed out, and the refresh token kept for the next load', async () => {
+  let tries = 0;
+  routes = {
+    '/api/auth/config': HOSTED,
+    [`${DOMAIN}/oauth2/token`]: () => { if (++tries > 1) throw new TypeError('Failed to fetch'); return { access_token: 'a1', id_token: idToken('ada@example.com', 'ada') }; },
+    '/api/orgs': 401,
+  };
+  localStorage.setItem('analysis-auth-refresh', 'refresh-1');
+  await startAuth();
+  assert.equal(useAuth.getState().status, 'signed-in');
+  assert.equal((await api('/api/orgs')).status, 401);
+  assert.equal(to('/api/orgs').length, 1);
+  assert.equal(useAuth.getState().status, 'signed-out');
+  assert.equal(localStorage.getItem('analysis-auth-refresh'), 'refresh-1');
+});
+
+test('api: a refresh mid-session that comes back as another user forgets the last one\'s state and loads the page again', async () => {
+  let n = 0;
+  routes = {
+    '/api/auth/config': HOSTED,
+    [`${DOMAIN}/oauth2/token`]: () => (++n === 1 ? { access_token: 'a1', id_token: idToken('ada@example.com', 'ada') } : { access_token: 'b1', id_token: idToken('bo@example.com', 'bo') }),
+    '/api/orgs': (call) => (bearer(call) === 'Bearer a1' ? 401 : []),
+  };
+  keep({ ...USER_STATE, ...DEVICE, 'analysis-auth-refresh': 'refresh-1', 'analysis-auth-user': 'ada' });
+  assert.equal(await startAuth(), true);
+  assert.equal(page.reloads, 0);
+  await api('/api/orgs');
+  assert.equal(page.reloads, 1);
+  assert.deepEqual(localStorage.keys(), [...Object.keys(DEVICE), 'analysis-auth-refresh', 'analysis-auth-user'].sort());
+  assert.equal(localStorage.getItem('analysis-auth-user'), 'bo');
 });
