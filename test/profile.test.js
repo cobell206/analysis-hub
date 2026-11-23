@@ -138,7 +138,7 @@ test('/profile is the account page on the hosted server, not one of the rail\'s 
   assert.deepEqual([at('/profile'), at('/no-such-page'), at('/beam')], ['thermal', 'thermal', 'beam']);
 });
 
-const { loadProfile, rename, renameOrg, useProfile } = await import('../src/state/profile.js');
+const { SIGN_IN_KEPT, deleteAccount, loadProfile, rename, renameOrg, useProfile } = await import('../src/state/profile.js');
 const { useProjects } = await import('../src/state/projects.js');
 
 // fetch, answered by method and path: a value is sent as JSON, an Error as a 400 with its message
@@ -233,4 +233,18 @@ test('the store: a rename that finishes while a read is out keeps its answer, an
   r.open();
   await r.read;
   assert.deepEqual(shown(), { name: 'Old', orgs: [['Personal', 7]], loading: false });
+});
+
+test('the store: a deletion done ends its wait even where the page stays (no sign-in service to leave for); one not finished says what is left', async (t) => {
+  const calls = [];
+  let answer = { deleted: true, signIn: false };
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => { calls.push([`${init.method} ${url}`, JSON.parse(init.body)]); return Response.json(answer); });
+  assert.equal(await deleteAccount(), false);
+  assert.deepEqual([useProfile.getState().deleting, useProfile.getState().deleteError], [false, SIGN_IN_KEPT]);
+  // said in the tile, over the final button, which stays on with the email typed
+  assert.match(render({ deleteError: SIGN_IN_KEPT }), /class="tile span-12 delete-account"><div class="tile__head"><div class="tile__title"><p class="status-note">.*Sign-in not removed<\/p>/);
+  answer = { deleted: true, signIn: true };
+  assert.equal(await deleteAccount(), true);
+  assert.deepEqual([useProfile.getState().deleting, useProfile.getState().deleteError], [false, null]);
+  assert.deepEqual(calls, Array(2).fill(['DELETE /api/me', { confirm: 'delete' }]));
 });

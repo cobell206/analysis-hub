@@ -45,11 +45,13 @@ function enrollment(db) {
 // A deleted account (DELETE /api/me) is refused on every call, as soon as the token is checked, for good: its access
 // token can outlive its sign-in by up to an hour, and a sign-in Cognito failed to delete can outlive the account. One read of the user's row by its key per call, not the enrollment's memory,
 // since a deletion made on one server must hold at once on all the others. The answer is the guard's own 401 (an
-// invalid token, for an MCP client), saying why.
-function refuseDeleted(db, auth) {
+// invalid token, for an MCP client), saying why. `allowed(req)`: a call let through all the same (deleting the account
+// again, to finish it: server/me.js).
+function refuseDeleted(db, auth, allowed = () => false) {
   const challenge = ['Bearer error="invalid_token"', 'error_description="Account deleted"',
     ...(auth.config.scope ? [`scope="${auth.config.scope}"`] : []), `resource_metadata="${auth.metadataUrl}"`].join(', ');
   return async (req, res, next) => {
+    if (allowed(req)) return next();
     let deleted;
     try {
       deleted = (await db.query('SELECT deleted_at FROM users WHERE id = $1', [userOf(req)]))[0]?.deleted_at;
@@ -65,13 +67,14 @@ function refuseDeleted(db, auth) {
 // deleteSignIn(username): deletes the person's sign-in when their account is deleted; by default from the Cognito user
 // pool that issues the tokens (server/cognito.js).
 export async function mountHosted(app, db, workspace, auth, { deleteSignIn = cognitoSignIn(auth.config.issuer) } = {}) {
-  const ensureUser = enrollment(db), store = createStore(db), live = refuseDeleted(db, auth);
+  const ensureUser = enrollment(db), store = createStore(db);
+  const live = refuseDeleted(db, auth), liveOrDeleting = refuseDeleted(db, auth, (req) => req.method === 'DELETE' && req.path === '/me');
   const enter = async (req, res, next) => { await ensureUser(userOf(req)); next(); };
   const api = express.Router();
   api.get('/health', (req, res) => res.json({ ok: true }));
   // (before the guard: the page reads it to sign in)
   api.use(pageAuthRouter(auth.config));
-  api.use(auth.guard, live);
+  api.use(auth.guard, liveOrDeleting);
   api.use(projectsRouter(workspace, userOf, { before: [enter], orgs: workspace.orgs, tokens: createTokens(db) }));
   api.use(meRouter(db, userOf, { before: [enter], workspace, steps: deletionSteps({ deleteSignIn }) }));
   api.use(hostedScreenRouter((req) => store.of(userOf(req)), enter));

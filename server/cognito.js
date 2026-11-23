@@ -5,6 +5,7 @@
 // environment or a profile elsewhere). Both packages come with @aws-sdk/dsql-signer. The function's role may call it
 // on its own pool only (infra/lib/api-stack.js).
 import { createHash, createHmac } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
 import { SignatureV4 } from '@smithy/signature-v4';
 
@@ -35,20 +36,41 @@ export async function adminDeleteUserRequest({ region, poolId }, username, { cre
   return { url: `https://${host}/`, method: 'POST', headers, body };
 }
 
+// Cognito's answers worth asking again: too many requests at once, and its own failures (5xx)
+const THROTTLED = new Set(['TooManyRequestsException', 'ThrottlingException', 'LimitExceededException']);
+export const RETRIES = 2;
+// the wait before each retry, in ms: about a quarter second, then a second
+const backoff = (attempt) => 250 * 4 ** attempt + Math.floor(Math.random() * 100);
+
 // deleteSignIn(username) for the pool the issuer names: resolves once the user is gone (one already gone counts),
-// throws otherwise. credentials and fetch stand in for the real ones in the tests.
-export function cognitoSignIn(issuer, { credentials = defaultProvider(), fetch = globalThis.fetch } = {}) {
+// throws otherwise. Throttling, Cognito's own failures (5xx), a timeout or a failed connection are tried RETRIES more
+// times, each freshly signed, after a backoff; any other refusal is final. credentials, fetch and sleep stand in for
+// the real ones in the tests.
+export function cognitoSignIn(issuer, { credentials = defaultProvider(), fetch = globalThis.fetch, sleep = delay, timeout = 5000 } = {}) {
   const pool = cognitoPool(issuer);
   return async (username) => {
     if (!pool) throw new Error('The sign-in is not a Cognito user pool.');
     if (typeof username !== 'string' || !username) throw new Error('The token names no Cognito user.');
-    // (fetch writes the host from the URL, the same one signed)
-    const { url, method, headers: { host, ...headers }, body } = await adminDeleteUserRequest(pool, username, { credentials });
-    const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(10_000) });
-    if (res.ok) return;
-    const answer = await res.json().catch(() => ({}));
-    // (__type may carry a namespace before a #)
-    if (String(answer.__type ?? '').endsWith('UserNotFoundException')) return;
-    throw new Error(`Cognito answered ${res.status}: ${answer.__type ?? ''} ${answer.message ?? answer.Message ?? ''}`.trim());
+    for (let attempt = 0; ; attempt++) {
+      // (fetch writes the host from the URL, the same one signed)
+      const { url, method, headers: { host, ...headers }, body } = await adminDeleteUserRequest(pool, username, { credentials });
+      let res;
+      try {
+        res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(timeout) });
+      } catch (e) {
+        if (attempt === RETRIES) throw e;
+        await sleep(backoff(attempt));
+        continue;
+      }
+      if (res.ok) return;
+      const answer = await res.json().catch(() => ({}));
+      // (__type may carry a namespace before a #)
+      const type = String(answer.__type ?? '').split('#').pop();
+      if (type === 'UserNotFoundException') return;
+      if (attempt === RETRIES || !(res.status >= 500 || res.status === 429 || THROTTLED.has(type))) {
+        throw new Error(`Cognito answered ${res.status}: ${answer.__type ?? ''} ${answer.message ?? answer.Message ?? ''}`.trim());
+      }
+      await sleep(backoff(attempt));
+    }
   };
 }

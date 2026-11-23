@@ -113,14 +113,15 @@ function Organizations({ orgs, loading, error }) {
 export const confirms = (typed, email) => !!email && typed.trim().toLowerCase() === email.toLowerCase();
 
 // One button. Pressed, it gives way to the account's email, the final Delete account (on once the email is typed) and
-// Keep, as a delete on the Projects page gives way to its choice and Keep. A refusal is said in the tile. open: start
-// with the email asked for.
+// Keep, as a delete on the Projects page gives way to its choice and Keep. A refusal is said in the tile, and so is a
+// sign-in the server could not remove, when the same final button, still on, tries again. open: start with the email
+// asked for.
 export function DeleteAccount({ email, deleting, error, open: opened = false }) {
   const [open, setOpen] = useState(opened), [typed, setTyped] = useState(''), id = useId();
   const keep = () => { setOpen(false); setTyped(''); keepAccount(); };
   const remove = (e) => { e.preventDefault(); if (!deleting && confirms(typed, email)) deleteAccount(); };
   return (
-    <Section title="Delete account" hint="Ends your sign-in at once. Organizations no one else is in are deleted with the account; support can restore them for 30 days. You leave the others. Type the account's email to delete it.">
+    <Section title="Delete account" hint="Ends your sign-in at once. Organizations no one else is in are deleted with the account; for 30 days, support can give them back to a new account. You leave the others. Type the account's email to delete it. If the sign-in is not removed, delete the account again.">
       <Bento>
         <Tile className="delete-account" title={failed(error)}>
           {open

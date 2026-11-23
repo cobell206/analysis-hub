@@ -64,15 +64,27 @@ export async function renameOrg(id, name) {
   } catch (e) { set({ orgsError: said(e) }); return false; }
 }
 
+// What the tile says when the account is deleted but its sign-in is not: Delete account again finishes it.
+export const SIGN_IN_KEPT = 'Sign-in not removed';
+
 // Deletes the account (DELETE /api/me, confirmed), then signs out: the user forgotten on this device and the sign-in
 // service's session ended, which lands on the home page. No revoke: the sign-in is gone with the account. A refusal
-// (an organization that needs another owner first) is the server's message: → whether it was deleted.
+// (an organization that needs another owner first) is the server's message. Deleted, but with a step the server could
+// not finish (its answer names it false: the sign-in), the user stays signed in here, so the same button can ask
+// again. → whether it was all done.
 export async function deleteAccount() {
   set({ deleting: true, deleteError: null });
+  let answer;
   try {
-    await call('/api/me', 'DELETE', { confirm: 'delete' });
+    answer = await call('/api/me', 'DELETE', { confirm: 'delete' });
   } catch (e) { set({ deleting: false, deleteError: said(e) }); return false; }
+  if (Object.values(answer).includes(false)) {
+    set({ deleting: false, deleteError: answer.signIn === false ? SIGN_IN_KEPT : 'Deletion not finished' });
+    return false;
+  }
   await signOut({ revoke: false });
+  // (in case the page stays: a sign-in service the page was never told of has no session to end)
+  set({ deleting: false });
   return true;
 }
 

@@ -4,7 +4,9 @@
 //   PATCH  /api/me        { name } → the same: a name (trimmed, 1 to LIMITS.name characters), or null or '' to clear it
 //   DELETE /api/me        { confirm: 'delete' } → { deleted: true, <step>: whether it was done, for each step }
 //                         Anything else is a 400, so a stray call deletes nothing. 409 with { error, orgs } while the
-//                         user is the only owner of an organization others are in (workspace.removeAccount).
+//                         user is the only owner of an organization others are in (workspace.removeAccount). The one
+//                         call a deleted account may still make (hosted.js): a repeat finishes what the first left and
+//                         runs every step again, so a sign-in that was not deleted can be.
 import express from 'express';
 import { sendErrors } from './projects.js';
 import { personName } from './workspace.js';
@@ -17,7 +19,8 @@ const view = (u) => ({ id: u.id, name: u.name ?? null, created: new Date(u.creat
 
 // What else deleting an account undoes, once its rows are marked: steps run in order, each { name, run(account) },
 // account { user, username }. A step that fails is logged and answered as false; the account stays deleted, and
-// hosted.js refuses it from then on. Billing adds its own here (cancel the subscription).
+// hosted.js refuses it from then on but for DELETE /api/me, which runs every step again: each must be safe to repeat.
+// Billing adds its own here (cancel the subscription).
 export const deletionSteps = ({ deleteSignIn }) => [
   { name: 'signIn', run: ({ username }) => deleteSignIn(username) },
 ];
@@ -38,8 +41,7 @@ export function meRouter(db, userOf, { before = [], workspace, steps = [] } = {}
   if (workspace) r.delete('/me', ...before, body, async (req, res) => {
     if ((req.body || {}).confirm !== 'delete') throw bad('confirm: "delete".');
     const account = { user: userOf(req), username: req.auth?.extra?.username ?? null };
-    // (two at once: the second finds it done)
-    if (!await workspace.removeAccount(account.user)) throw bad('Account deleted', 401);
+    await workspace.removeAccount(account.user);
     const done = {};
     for (const step of steps) {
       try {
