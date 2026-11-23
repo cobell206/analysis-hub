@@ -9,7 +9,7 @@ import { Segmented } from '../../components/ui/Segmented.jsx';
 import { SettingGroup } from '../settings/SettingGroup.jsx';
 import { useBeam } from '../../state/beam.js';
 import { useJoint } from '../../state/joint.js';
-import { FASTENINGS, FRICTION, NUT_FACTORS, PATTERNS, PIN_KINDS, PIN_SHEAR, SCATTER, TIGHTEN_BY, boltLengths, designErrors, partNames, requiredSafety } from '../../lib/joint/design.js';
+import { FASTENINGS, FRICTION, MAX_PLATES, NUT_FACTORS, PATTERNS, PIN_KINDS, PIN_SHEAR, SCATTER, TIGHTEN_BY, boltLengths, designErrors, partNames, plateName, requiredSafety } from '../../lib/joint/design.js';
 import { GRADES, gradeOf } from '../../lib/joint/grades.js';
 import { MATERIALS, materialOf } from '../../lib/joint/materials.js';
 import { SPRING_PINS } from '../../lib/joint/pins.js';
@@ -43,10 +43,10 @@ function Plain({ label, value, unit, step, min, max, onChange }) {
 }
 
 // A part's material: the choice and, for a custom one, its three values. path: the part's path in the design.
-function Material({ path, part, label = 'Material' }) {
+function Material({ path, part }) {
   const set = useJoint.getState().set, U = useUnits(), m = materialOf(part);
   return <>
-    <PickerField row label={label} value={part.material} options={MATERIAL_OPTIONS} onChange={(v) => set(`${path}.material`, v)} />
+    <PickerField row label="Material" value={part.material} options={MATERIAL_OPTIONS} onChange={(v) => set(`${path}.material`, v)} />
     {part.material === 'custom' ? <>
       <Num label="Young's modulus" value={part.E} kind="modulus" steps={[5, 0.5]} min={0.01} max={2000} onChange={(v) => set(`${path}.E`, v)} />
       <Num label="Yield strength" value={part.Sy} kind="stress" steps={[10, 1]} min={1} max={1e5} onChange={(v) => set(`${path}.Sy`, v)} />
@@ -65,7 +65,7 @@ function Units() {
 }
 
 function BoltSettings({ b }) {
-  const { set, setSeat, addMember, removeMember } = useJoint.getState(), U = useUnits();
+  const { set, setSeat, addPlate, removePlate } = useJoint.getState(), U = useUnits();
   const t = threadOf(b), ok = t && t.d > 0 && t.P > 0, g = ok ? gradeOf(b, t.d) : null, l = ok ? boltLengths(b) : null, standardSeat = b.head === null && b.hole === null;
   return <>
     <SettingGroup title="Bolt">
@@ -96,21 +96,18 @@ function BoltSettings({ b }) {
     </SettingGroup>
     <SettingGroup title="Fastened by">
       <Segmented label="Fastened by" value={b.fastening} onChange={(v) => set('bolt.fastening', v)} options={FASTENINGS} />
-      {b.fastening === 'tapped' && <>
-        <Material path="bolt.tapped" part={b.tapped} label="Tapped part" />
-        {l && <KeyValues items={[['Thread engaged', U.length(Math.max(0, l.engagement))]]} />}
-      </>}
+      {b.fastening === 'tapped' && l ? <KeyValues items={[['Thread engaged', U.length(Math.max(0, l.engagement))]]} /> : null}
     </SettingGroup>
     {b.members.map((m, i) => (
-      <SettingGroup key={i} title={`Member ${i + 1}`} tag={i === 0 ? 'under the head' : undefined}>
+      <SettingGroup key={i} title={plateName(b, i)} tag={i === 0 ? 'under the head' : undefined}>
         <div className="load-kind">
           <Num label="Thickness" value={m.t} kind="length" steps={[1, 0.0625]} min={0.1} max={2000} onChange={(v) => set(`bolt.members.${i}.t`, v)} />
-          <IconButton icon="trash" label={`Remove member ${i + 1}`} disabled={b.members.length < 2} onClick={() => removeMember(i)} />
+          <IconButton icon="trash" label={`Remove ${plateName(b, i).toLowerCase()}`} disabled={b.members.length <= 2} onClick={() => removePlate(i)} />
         </div>
         <Material path={`bolt.members.${i}`} part={m} />
       </SettingGroup>
     ))}
-    <div className="settings-drawer__foot"><Button size="sm" icon="plus" disabled={b.members.length >= 6} onClick={addMember}>Add a member</Button></div>
+    <div className="settings-drawer__foot"><Button size="sm" icon="plus" disabled={b.members.length >= MAX_PLATES} onClick={addPlate}>Add a plate</Button></div>
   </>;
 }
 
@@ -187,10 +184,10 @@ export function JointLoads() {
   const whole = (path) => (v) => set(path, Math.round(v));
   return <>
     {d.kind === 'bolt' ? <>
-      <SettingGroup title="Loads" hint={`The whole joint's loads${pt.on ? ', shared over its bolt pattern' : b.count > 1 ? `, shared equally by its ${b.count} bolts` : ''}. The axial load pulls the members apart; the transverse load acts across each interface between them (for a member between two others, half the load).`}>
+      <SettingGroup title="Loads" hint={`Joint loads${pt.on ? ' over the bolt pattern' : b.count > 1 ? ` shared equally by ${b.count} bolts` : ''} · Transverse load per plate interface`}>
         <Num label="Axial load" value={b.load.axial} kind="force" steps={[500, 100]} max={1e9} onChange={(v) => set('bolt.load.axial', v)} />
         <Num label="Transverse load" value={b.load.shear} kind="force" steps={[500, 100]} max={1e9} onChange={(v) => set('bolt.load.shear', v)} />
-        <Plain label="Friction between the members" value={b.muSlip} step={0.05} min={0} max={1} onChange={(v) => set('bolt.muSlip', v)} />
+        <Plain label="Plate friction coefficient" value={b.muSlip} step={0.05} min={0} max={1} onChange={(v) => set('bolt.muSlip', v)} />
       </SettingGroup>
       <SettingGroup title="Bolt pattern" hint="For loads that don't act through the middle of the bolts (a bracket, a flange under a moment): each bolt takes an equal share plus what the loads' moment about the bolts' centroid adds, and the checks use the most loaded bolt.">
         <Switch checked={pt.on} onChange={(v) => set('bolt.pattern.on', v)}>Share the loads over a pattern</Switch>

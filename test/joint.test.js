@@ -7,12 +7,13 @@ import assert from 'node:assert/strict';
 import { solveJoint } from '../src/engine/joint/index.js';
 import { frustum, memberStiffness } from '../src/engine/joint/bolt.js';
 import { patternBolts, patternLoads } from '../src/engine/joint/pattern.js';
-import { DEFAULT_DESIGN, designErrors } from '../src/lib/joint/design.js';
+import { DEFAULT_DESIGN, designErrors, migrateJointDesign } from '../src/lib/joint/design.js';
 import { GRADES, gradeOf } from '../src/lib/joint/grades.js';
 import { MATERIALS } from '../src/lib/joint/materials.js';
 import { PRELOAD_DRIVEN, changed, designChanges, verdict } from '../src/lib/joint/optimize.js';
 import { SPRING_PINS } from '../src/lib/joint/pins.js';
 import { THREADS, stripAreas, threadGeometry, threadLength, threadLimits, threadNamed, threadOf } from '../src/lib/joint/threads.js';
+import { useJoint } from '../src/state/joint.js';
 
 const IN = 25.4, LBF = 4.4482216152605, PSI = LBF / IN / IN, MLBF_IN = 1e6 * LBF / IN;
 const design = (bolt = {}, top = {}) => { const d = structuredClone(DEFAULT_DESIGN); Object.assign(d.bolt, bolt); return Object.assign(d, top); };
@@ -143,44 +144,150 @@ test('the required factor: on the applied loads, not on the preload\'s own check
 });
 
 test('bolt shear: through the shank or the threads, by where the interface is', () => {
-  // M10 × 40 has 26 mm of thread, a 14 mm shank: the interface at 10 mm is in the shank, at 16 mm in the threads
-  const shank = solveJoint(design()), c = checkOf(shank, 'shear');
+  // M10 × 40 has a 14 mm shank. The stock M10 × 35 has a 9 mm shank, so its 10 mm interface crosses the threads.
+  const shank = solveJoint(design({ length: 40 })), c = checkOf(shank, 'shear');
   assert.equal(c.threads, false);
   close(c.demand, 1000 / shank.thread.Ad);
   close(c.capacity, 580 / Math.sqrt(3));
-  const threads = solveJoint(design({ members: [{ material: 'a36', t: 16 }, { material: 'a36', t: 4 }] }));
+  const threads = solveJoint(design());
   assert.equal(checkOf(threads, 'shear').threads, true);
   close(checkOf(threads, 'shear').demand, 1000 / threads.thread.Ar);
   assert.equal(solveJoint(design({ fullThread: true })).geometry.shank, 0);
 });
 
+test('the stock bolted joint passes with a nut or with the last plate tapped', () => {
+  const nut = solveJoint(DEFAULT_DESIGN), tapped = solveJoint(design({ fastening: 'tapped' }));
+  for (const r of [nut, tapped]) {
+    assert.ok(r.ok, r.checks.filter((c) => !c.ok).map((c) => c.label).join(', '));
+    assert.deepEqual(r.flags, []);
+    close(r.geometry.LT, 2 * 10 + 6);
+    close(r.geometry.shank, 35 - (2 * 10 + 6));
+  }
+  close(nut.geometry.grip, 20);
+  assert.ok(DEFAULT_DESIGN.bolt.length - nut.geometry.grip >= 0.8 * 10);
+  close(tapped.geometry.clamped, 10);
+  close(tapped.geometry.grip, 10 + 10 / 2);
+  close(tapped.geometry.engagement, 10);
+  const strip = checkOf(tapped, 'strip');
+  assert.equal(strip.mode, 'internal');
+  close(strip.capacity, 0.6 * 400 * stripAreas(tapped.thread).internal * 10);
+  close(strip.n, strip.capacity / tapped.force.bolt);
+  assert.ok(strip.n >= strip.required);
+  assert.ok(tapped.geometry.engagement >= tapped.strip.needed);
+});
+
 test('a tapped hole: the grip, stripping and the engagement the screw needs', () => {
-  const d = design({ fastening: 'tapped', members: [{ material: 'a36', t: 10 }], length: 25 });
+  const d = design({ fastening: 'tapped', members: [{ material: 'a36', t: 10 }, { material: 'al6061', t: 15 }], length: 25 });
   const r = solveJoint(d), t = r.thread, a = stripAreas(t), c = checkOf(r, 'strip');
-  // 15 mm engaged: the grip ends half a diameter into the tapped part
+  // 15 mm engaged: the grip ends half a diameter into the tapped plate
   close(r.geometry.engagement, 15); close(r.geometry.grip, 15);
   close(r.strip.internal, 0.6 * 310 * a.internal * 15);
   close(r.strip.external, 0.6 * 800 * a.external * 15);
   assert.equal(r.strip.mode, 'internal');
+  close(checkOf(r, 'bearing').capacity, 400);
   close(c.capacity, r.strip.internal); close(c.demand, r.force.bolt);
   // the screw breaks first once the hole's threads carry its tensile strength
   close(r.strip.needed, 800 * t.At / (0.6 * 310 * a.internal));
   assert.ok(r.strip.needed > 10 && r.strip.needed < 15, 'about 1.2 diameters in 6061-T6');
   assert.ok(!r.flags.some((f) => /strip/.test(f)));
   // a short engagement strips first, and says so; into steel the screw's own threads go first
-  const short = solveJoint(design({ fastening: 'tapped', members: [{ material: 'a36', t: 10 }], length: 17 }));
+  const short = solveJoint(changed(d, 'bolt.length', 17));
+  close(short.geometry.engagement, 7); close(short.geometry.grip, 15);
   assert.ok(short.flags.some((f) => /strip before the screw breaks/.test(f)));
   assert.equal(checkOf(short, 'strip').ok, false);
-  const steel = solveJoint(design({ fastening: 'tapped', members: [{ material: 'a36', t: 10 }], length: 25, tapped: { material: 'st4140' } }));
+  const steel = solveJoint(changed(d, 'bolt.members.1.material', 'st4140'));
+  close(steel.strip.internal, 0.6 * 1020 * a.internal * 15);
   assert.equal(steel.strip.mode, 'external');
-  // a thin engagement shortens the grip: half the engagement, not half a diameter
-  close(solveJoint(design({ fastening: 'tapped', members: [{ material: 'a36', t: 10 }], length: 16 })).geometry.grip, 13);
+});
+
+test('a protruding screw engages only the tapped plate and its shear planes stop at the plate interfaces', () => {
+  const members = [{ material: 'a36', t: 4 }, { material: 'st4140', t: 6 }, { material: 'al6061', t: 6 }];
+  const r = solveJoint(design({ fastening: 'tapped', members, length: 32 }));
+  close(r.geometry.clamped, 10); close(r.geometry.engagement, 6); close(r.geometry.grip, 13);
+  close(r.strip.internal, 0.6 * 310 * stripAreas(r.thread).internal * 6);
+  assert.deepEqual(r.geometry.planes, [{ z: 4, threads: false }, { z: 10, threads: true }]);
+  const k = r.stiffness.pieces.at(-1);
+  close(k.z0, 10); close(k.z1, 13);
+  close(k.k, frustum(MATERIALS.al6061.E * 1000, 10, 15, 3));
+});
+
+test('a legacy tapped design preserves the old engagement, grip, stiffness and stripping', () => {
+  const tapped = { material: 'custom', E: 71, Sy: 260, Su: 320 };
+  const members = [{ material: 'a36', t: 8 }, { material: 'st4140', t: 4 }];
+  const legacy = design({ fastening: 'tapped', members, tapped, length: 20 });
+  const migrated = migrateJointDesign(legacy), r = solveJoint(migrated);
+  assert.deepEqual(migrated.bolt.members, [...members, { ...tapped, t: 8 }]);
+  assert.equal(Object.hasOwn(migrated.bolt, 'tapped'), false);
+  assert.equal(legacy.bolt.tapped, tapped);
+  assert.equal(legacy.bolt.members.length, 2);
+
+  // Old model: 12 mm clamped, 8 mm engaged, 16 mm grip. The cone halves meet at the first interface.
+  const t = threadOf(legacy.bolt), a = stripAreas(t), E = 207000, D = 15, d = 10;
+  const kb = t.At * E / 16;
+  const km = 1 / (1 / frustum(MATERIALS.a36.E * 1000, d, D, 8)
+    + 1 / frustum(MATERIALS.st4140.E * 1000, d, D + 8 * Math.tan(Math.PI / 6), 4)
+    + 1 / frustum(tapped.E * 1000, d, D, 4));
+  const Fb = 1.25 * 0.65 * 580 * t.At + kb / (kb + km) * 8000;
+  const strip = Math.min(0.6 * 800 * a.external, 0.6 * tapped.Su * a.internal) * 8;
+  close(r.geometry.engagement, 8); close(r.geometry.grip, 16);
+  close(r.stiffness.kb, kb); close(r.stiffness.km, km); close(r.force.bolt, Fb);
+  close(checkOf(r, 'strip').capacity, strip); close(checkOf(r, 'strip').n, strip / Fb);
+  assert.deepEqual(r.geometry.planes, [{ z: 8, threads: true }, { z: 12, threads: true }]);
+});
+
+test('migration is idempotent, preserves a six-plate clamp and drops the legacy nut material', () => {
+  const members = Array.from({ length: 6 }, () => ({ material: 'a36', t: 4 }));
+  const tapped = { material: 'al6061' }, legacy = design({ fastening: 'tapped', members, tapped, length: 33 });
+  const migrated = migrateJointDesign(legacy);
+  assert.equal(migrateJointDesign(migrated), migrated);
+  assert.equal(migrated.bolt.members.length, 7);
+  close(solveJoint(migrated).geometry.engagement, 9);
+  assert.ok(migrateJointDesign(changed(legacy, 'bolt.length', 20)).bolt.members.at(-1).t > 0);
+  const nut = migrateJointDesign(design({ tapped }));
+  assert.deepEqual(nut, DEFAULT_DESIGN);
+  assert.equal(migrateJointDesign(nut), nut);
+});
+
+test('the Fasteners store switches fastening with the same plates, adds above the tapped plate and keeps two', (t) => {
+  const { load, set, addPlate, removePlate } = useJoint.getState();
+  t.after(() => useJoint.getState().reset());
+  const members = [{ material: 'a36', t: 10 }, { material: 'al6061', t: 8 }];
+  const current = () => useJoint.getState().design;
+  load(design({ members, length: 25 }));
+  close(solveJoint(current()).geometry.clamped, 18);
+  set('bolt.fastening', 'tapped');
+  assert.deepEqual(current().bolt.members, members);
+  close(solveJoint(current()).geometry.clamped, 10);
+  set('bolt.fastening', 'nut');
+  assert.deepEqual(current().bolt.members, members);
+  set('bolt.fastening', 'tapped');
+  addPlate();
+  assert.deepEqual(current().bolt.members, [members[0], members[0], members[1]]);
+  removePlate(1); removePlate(1);
+  assert.deepEqual(current().bolt.members, members);
+});
+
+test('browser startup and opening a saved calculation migrate before applying defaults', async (t) => {
+  const legacy = { bolt: { fastening: 'tapped', length: 18, members: [{ material: 'a36', t: 10 }], tapped: { material: 'al6061' } } };
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const storage = new Map([['analysis-joint-v1', JSON.stringify(legacy)]]);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) } });
+  t.after(() => { if (saved) Object.defineProperty(globalThis, 'localStorage', saved); else delete globalThis.localStorage; });
+  const { useJoint: startup } = await import('../src/state/joint.js?startup');
+  const migrated = startup.getState().design;
+  assert.equal(Object.hasOwn(migrated.bolt, 'tapped'), false);
+  assert.equal(migrated.bolt.members.at(-1).material, 'al6061');
+  close(solveJoint(migrated).geometry.engagement, 8);
+  startup.getState().reset();
+  startup.getState().load(legacy);
+  assert.deepEqual(startup.getState().design, migrated);
+  assert.deepEqual(JSON.parse(storage.get('analysis-joint-v1')), migrated);
 });
 
 test('flags: past proof, parting and slipping', () => {
   const hot = design(); hot.bolt.tighten.percent = 90;
   assert.ok(solveJoint(hot).flags.some((f) => /past its proof load/.test(f)));
-  assert.ok(solveJoint(design({ load: { axial: 60000, shear: 0 } })).flags.some((f) => /members part/.test(f)));
+  assert.ok(solveJoint(design({ load: { axial: 60000, shear: 0 } })).flags.some((f) => /plates part/.test(f)));
   assert.ok(solveJoint(design({ load: { axial: 0, shear: 9000 } })).flags.some((f) => /slips/.test(f)));
   assert.deepEqual(solveJoint(design()).flags, []);
 });
@@ -222,9 +329,10 @@ test('design errors, as sentences', () => {
   assert.match(designErrors(design({ thread: 'M11' })).join(' '), /Unknown thread/);
   assert.match(designErrors(design({ length: 15 })).join(' '), /too short to reach through/);
   assert.match(designErrors(design({ length: 150 })).join(' '), /nut runs out of thread/);
-  assert.match(designErrors(design({ members: [{ material: 'a36', t: 10 }] })).join(' '), /at least two members/);
+  assert.deepEqual(designErrors(design({ length: 40, fastening: 'tapped' })), ['Shorter or fully threaded screw']);
+  for (const fastening of ['nut', 'tapped']) assert.match(designErrors(design({ fastening, members: [{ material: 'a36', t: 10 }] })).join(' '), /2–7 plates/);
   assert.match(designErrors(design({ load: { axial: -1, shear: 0 } })).join(' '), /can't be negative/);
-  assert.match(designErrors(design({ members: [{ material: 'custom', t: 10 }, { material: 'a36', t: 10 }] })).join(' '), /Member 1 needs/);
+  assert.match(designErrors(design({ members: [{ material: 'custom', t: 10 }, { material: 'a36', t: 10 }] })).join(' '), /Plate 1 needs/);
   assert.match(designErrors(design({}, { safety: 0.5 })).join(' '), /safety factor/);
   assert.match(designErrors(pinned({ inner: { material: 'a36', t: 12, w: 9, e: 18 } })).join(' '), /wider than the hole/);
   assert.throws(() => solveJoint(design({ grade: 'nope' })), /Unknown bolt grade/);
@@ -292,9 +400,11 @@ test('design changes: each single change to the joint, solved again', () => {
   for (let i = 1; i < failing.length; i++) assert.ok(failing[i].margin <= failing[i - 1].margin);
   const row = (lever, value) => rows.find((r) => r.lever === lever && r.value === value);
   // one step each way of each lever
-  for (const [lever, value] of [['size', 'M12'], ['size', 'M8'], ['pitch', 'M10×1.25'], ['grade', '10.9'], ['grade', '5.8'], ['count', 2], ['preload', 75], ['preload', 55], ['method', 15], ['finish', 0.18], ['threaded', true], ['washer', 20]]) assert.ok(row(lever, value), `${lever} ${value}`);
-  // a bolt 5 mm longer or shorter clamps the same members with the same force: no row
-  assert.ok(!rows.some((r) => r.lever === 'length'));
+  for (const [lever, value] of [['size', 'M12'], ['size', 'M8'], ['pitch', 'M10×1.25'], ['grade', '10.9'], ['grade', '5.8'], ['count', 2], ['preload', 75], ['preload', 55], ['method', 15], ['finish', 0.18], ['washer', 20]]) assert.ok(row(lever, value), `${lever} ${value}`);
+  // The changes to shank length at 30 mm, 40 mm or with full thread move the slip factor by less than 2 %.
+  assert.ok(!rows.some((r) => r.lever === 'length' || r.lever === 'threaded'));
+  const longerNut = designChanges(design({ length: 40 }));
+  assert.ok(longerNut.passing.some((r) => r.lever === 'threaded' && r.value === true));
   // M8 slips; a second bolt halves each one's load; fine pitch holds a little more (its stress area is 6 % more)
   assert.deepEqual(row('size', 'M8').fails, ['load']); assert.equal(row('size', 'M8').governs, 'Slip');
   assert.ok(passing.includes(row('count', 2)) && row('count', 2).n > 2 * now.n);
@@ -305,11 +415,13 @@ test('design changes: each single change to the joint, solved again', () => {
   // a washer spreads it
   assert.ok(row('washer', 20).preload > now.preload);
 
-  // a tapped hole too shallow: only the longer screw clears the threads' stripping
-  const t = design({ fastening: 'tapped', members: [d.bolt.members[0]], length: 18, load: { axial: 12000, shear: 0 } }), tapped = designChanges(t);
+  // a longer screw improves stripping up to the tapped plate's thickness
+  const t = design({ fastening: 'tapped', members: [d.bolt.members[0], { material: 'al6061', t: 10 }], length: 18, load: { axial: 12000, shear: 0 } }), tapped = designChanges(t);
   assert.equal(tapped.now.governs, 'Thread stripping');
   const longer = [...tapped.passing, ...tapped.failing].find((r) => r.lever === 'length' && r.value === 20);
   assert.ok(longer && longer.margin > tapped.now.margin);
+  const full = designChanges(changed(t, 'bolt.length', 20));
+  assert.ok(![...full.passing, ...full.failing].some((r) => r.lever === 'length' && r.value === 25));
   assert.ok([...tapped.passing, ...tapped.failing].filter((r) => r.lever === 'grade' && r.value === '10.9').every((r) => r.margin < tapped.now.margin));
   // the bolts of a pattern are counted by its layout, a custom thread has no next size, torque is stepped by a tenth
   assert.ok(!designChanges(design({ pattern: { ...d.bolt.pattern, on: true } })).passing.some((r) => r.lever === 'count'));

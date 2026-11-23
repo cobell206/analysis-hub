@@ -1,9 +1,9 @@
 // The joint design: a bolted joint or a pinned joint (kind), each kept whole so switching between them loses nothing.
 // Units are the inputs' own: mm, N, N·m (a torque), MPa, GPa, and per cent where a setting is a share.
 //
-// A bolted joint: one bolt of `count` that share the loads equally, through the members it clamps (listed from under
-// the head), into a nut or a tapped hole in one more part. It is tightened to a share of its proof load, a torque or a
-// preload, and then carries an axial load that pulls the members apart and a transverse load across their interfaces.
+// A bolted joint: one bolt of `count` that share the loads equally, through the plates listed from under the head.
+// A nut clamps the whole stack, or the last plate is tapped. Tightening preloads the bolt before the axial and
+// transverse loads act across the plate interfaces.
 // A pinned joint: a pin through a tongue between two ears (double shear), or through two lapped plates (single shear).
 import { gradeOf } from './grades.js';
 import { materialOf, part } from './materials.js';
@@ -43,6 +43,8 @@ export const SCATTER = [
 // the required safety factor of a design that names none
 export const SAFETY = 1.5;
 export const requiredSafety = (d) => d.safety ?? SAFETY;
+// Older tapped joints could have six clamped plates before the tapped plate.
+export const MAX_PLATES = 7;
 
 export const DEFAULT_DESIGN = {
   kind: 'bolt',
@@ -54,15 +56,13 @@ export const DEFAULT_DESIGN = {
     // a class of lib/joint/grades, or 'custom' with customGrade's strengths
     grade: '8.8', customGrade: { Sp: 600, Sy: 660, Su: 830, E: 207 },
     // the length under the head; fullThread: threaded to the head (else the standard thread length)
-    length: 40, fullThread: false,
+    length: 35, fullThread: false,
     // the bearing diameter under the head and the clearance hole: null takes 1.5 diameters and the standard hole
     head: null, hole: null,
     // how many bolts share the loads
     count: 1,
     fastening: 'nut',
     members: [part('a36', { t: 10 }), part('a36', { t: 10 })],
-    // the part a tapped hole is in (fastening 'tapped')
-    tapped: part('al6061'),
     // by: the tightening's target. friction 'nut': the nut factor K; 'coefficients': the threads' and the head's own.
     // scatter: how far the preload can be from the target either way, %
     tighten: { by: 'proof', percent: 65, torque: 50, preload: 25000, friction: 'nut', K: 0.2, muThread: 0.12, muHead: 0.12, scatter: 25 },
@@ -93,17 +93,35 @@ export const DEFAULT_DESIGN = {
   },
 };
 
+// The old tapped part had no thickness. Use its former engagement to preserve the solved geometry.
+export function migrateJointDesign(design) {
+  if (!design?.bolt || !Object.hasOwn(design.bolt, 'tapped')) return design;
+  const { tapped, ...bolt } = design.bolt;
+  const { members = DEFAULT_DESIGN.bolt.members } = bolt;
+  if (bolt.fastening === 'tapped' && tapped?.material && Array.isArray(members)) {
+    // A partial legacy design used the old 40 mm default.
+    const { length = 40 } = bolt;
+    const engagement = length - members.reduce((s, m) => s + (m?.t || 0), 0);
+    bolt.length = length;
+    bolt.members = [...members, part(tapped.material, { ...tapped, t: Math.max(engagement, 1e-6) })];
+  }
+  return { ...design, bolt };
+}
+
+export const plateName = (b, i) => (b.fastening === 'tapped' && i === b.members.length - 1 ? 'Tapped plate' : `Plate ${i + 1}`);
+
 // what a pinned joint's two parts are called, by its arrangement
 export const partNames = (pin) => (pin.shear === 'single' ? { inner: 'Plate 1', outer: 'Plate 2' } : { inner: 'Tongue', outer: 'Each ear' });
 
-// The bolt's lengths, mm: clamped (the members' thickness), LT (of thread), shank (unthreaded, under the head),
+// The bolt's lengths, mm: clamped (the clamped plates' thickness), LT (of thread), shank (unthreaded, under the head),
 // engagement (in a tapped hole), dw and dh (the head's bearing diameter and the hole). Null without a thread.
 export function boltLengths(b) {
   const t = threadOf(b);
   if (!t || !(t.d > 0) || !(t.P > 0)) return null;
-  const clamped = (b.members || []).reduce((s, m) => s + (m.t || 0), 0);
+  const members = Array.isArray(b.members) ? b.members : [], tapped = b.fastening === 'tapped';
+  const clamped = (tapped ? members.slice(0, -1) : members).reduce((s, m) => s + (m?.t || 0), 0);
   const LT = b.fullThread ? b.length : threadLength(t, b.length);
-  return { thread: t, clamped, LT, shank: Math.max(0, b.length - LT), engagement: b.fastening === 'tapped' ? b.length - clamped : 0, dw: b.head ?? 1.5 * t.d, dh: b.hole ?? t.hole };
+  return { thread: t, clamped, LT, shank: Math.max(0, b.length - LT), engagement: tapped ? Math.min(b.length - clamped, members.at(-1)?.t ?? 0) : 0, dw: b.head ?? 1.5 * t.d, dh: b.hole ?? t.hole };
 }
 
 const within = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
@@ -122,14 +140,12 @@ function boltErrors(b) {
   else if (!(g.Sp > 0 && g.Sy > 0 && g.Su > 0 && g.E > 0)) e.push('The bolt grade needs its proof, yield and tensile strengths and a Young\'s modulus.');
   if (!(b.length > 0)) return [...e, 'The bolt needs a length.'];
   if (!FASTENINGS.some((f) => f.value === b.fastening)) e.push('fastening: nut or tapped.');
-  const members = b.members || [];
-  if (!members.length || members.length > 6) e.push('A bolt clamps one to six members.');
-  else if (b.fastening === 'nut' && members.length < 2) e.push('A bolt and nut clamp at least two members.');
-  members.forEach((m, i) => { if (!(m.t > 0)) e.push(`Member ${i + 1} needs a thickness.`); e.push(...materialErrors(m, `Member ${i + 1}`)); });
-  if (b.fastening === 'tapped') e.push(...materialErrors(b.tapped, 'The tapped part'));
+  const members = Array.isArray(b.members) ? b.members : [];
+  if (members.length < 2 || members.length > MAX_PLATES) e.push(`A bolted joint needs 2–${MAX_PLATES} plates.`);
+  members.forEach((m, i) => { const name = plateName(b, i); if (!(m?.t > 0)) e.push(`${name} needs a thickness.`); e.push(...materialErrors(m, name)); });
   const l = boltLengths(b);
-  if (b.length <= l.clamped) e.push(b.fastening === 'tapped' ? 'The screw is too short to reach the tapped hole.' : 'The bolt is too short to reach through the members.');
-  else if (l.shank > l.clamped) e.push(b.fastening === 'tapped' ? 'The screw\'s unthreaded shank is longer than the members are thick: it can\'t enter the tapped hole. Use a shorter screw or one threaded to its head.' : 'The bolt\'s unthreaded shank is longer than the members are thick: the nut runs out of thread. Use a shorter bolt or one threaded to its head.');
+  if (b.length <= l.clamped) e.push(b.fastening === 'tapped' ? 'The screw is too short to reach the tapped plate.' : 'The bolt is too short to reach through the plates.');
+  else if (l.shank > l.clamped) e.push(b.fastening === 'tapped' ? 'Shorter or fully threaded screw' : 'The bolt\'s unthreaded shank is longer than the plates are thick: the nut runs out of thread. Use a shorter bolt or one threaded to its head.');
   if (!(l.dh >= t.d)) e.push('The hole is smaller than the bolt.');
   if (!(l.dw > l.dh)) e.push('The head must bear on more than the hole.');
   if (!(Number.isInteger(b.count) && b.count >= 1)) e.push('The number of bolts must be a whole number, 1 or more.');
@@ -148,7 +164,7 @@ function boltErrors(b) {
   if (!within(tg.scatter, 0, 60)) e.push('The preload scatter must be 0–60 %.');
   if (!(b.load?.axial >= 0)) e.push('The axial load pulls the joint apart: it can\'t be negative.');
   if (typeof b.load?.shear !== 'number') e.push('The transverse load must be a number.');
-  if (!within(b.muSlip, 0, 1)) e.push('The friction between the members must be 0–1.');
+  if (!within(b.muSlip, 0, 1)) e.push('The friction between the plates must be 0–1.');
   return e;
 }
 
