@@ -2,7 +2,8 @@
 // on this machine, or the caller whose token was checked by the hosted server.
 //   GET    /api/orgs                           [{ id, name, role }]
 //   PATCH  /api/orgs/:id                       { name } → { id, name, role }: an owner or an admin renames it
-//   GET    /api/tokens?org=                    an organization's balance, holds and newest ledger entries
+//   GET    /api/tokens?org=&entries=           an organization's balance, holds and newest ledger entries (entries:
+//                                              how many, 50 by default, 200 at most; 0 for the balance alone)
 //   GET    /api/projects?org=                  an organization's projects (the user's first, with no org)
 //   POST   /api/projects                       { org?, name, note? } → the project
 //   GET    /api/projects/:id                   the project with its calculations
@@ -51,7 +52,8 @@ export function projectsRouter(workspace, userOf = localUser,
   route('patch', '/orgs/:id', body, async (req, res) => res.json(await workspace.renameOrg(userOf(req), req.params.id, (req.body || {}).name)));
   if (tokens) route('get', '/tokens', async (req, res) => {
     const u = userOf(req), org = await orgOf(u, req.query.org);
-    const [balance, entries] = await Promise.all([tokens.balance(u, org), tokens.entries(u, org)]);
+    const limit = req.query.entries === undefined ? undefined : Number(req.query.entries);
+    const [balance, entries] = await Promise.all([tokens.balance(u, org), limit === 0 ? [] : tokens.entries(u, org, { limit })]);
     res.json({ ...balance, entries });
   });
   route('get', '/projects', async (req, res) => { const u = userOf(req); res.json(await workspace.projects(u, await orgOf(u, req.query.org))); });

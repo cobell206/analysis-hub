@@ -11,6 +11,8 @@ import { sendErrors } from './projects.js';
 import { personName } from './workspace.js';
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { expose: true, status });
+// (reachable though `before` makes a user's row: hosted.js skips the check for a user it saw lately, so a row taken
+// away since, by hand or by another server, is not made again here; the caller then gets a 404, not a 500)
 const gone = () => bad('No such user.', 404);
 const view = (u) => ({ id: u.id, name: u.name ?? null, created: new Date(u.created_at).toISOString() });
 

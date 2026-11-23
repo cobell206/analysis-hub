@@ -618,7 +618,7 @@ server serves only the built page in `dist/`, never Vite's development server.
 | `/api/me` | `GET` returns `{ id, name, created }`: the token's subject, the name the user gave, and when they were set up. `PATCH` with `{ "name": ... }` sets the name, trimmed, of 1 to 48 characters; `null` or `""` clears it. `DELETE` with `{ "confirm": "delete" }` deletes the account (anything else is a 400): `{ deleted: true, signIn }`, `signIn` false if Cognito's user could not be deleted, and with billing on `billing`, false if Stripe did not cancel a subscription; a 409 names each organization the user is the only owner of while others are in it |
 | `/api/orgs` | `GET`: `[{ id, name, role }]`; with billing on, each also has `plan` (`free` or `paid`), `status` (Stripe's subscription status, or `null`), `interval` (`month`, `year` or `null`), `renews` (the period's end) and `subscribed` (a live subscription) |
 | `/api/orgs/:id` | `PATCH` with `{ "name": ... }` renames the organization, by the project name rules. Owners and admins only: a member gets `403`, anyone else `404`. The local server has this route too |
-| `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization |
+| `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization. `entries` sets how many entries (at most 200); `entries=0` returns the balance alone, without reading the ledger |
 | `/api/projects` | `GET`, `POST`. `GET` takes an optional `org` query parameter and defaults to the user's first organization |
 | `/api/projects/:id` | `GET`, `PATCH`, `DELETE` (restorable for 30 days) |
 | `/api/projects/:id/restore` | `POST` |

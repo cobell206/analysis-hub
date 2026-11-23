@@ -64,6 +64,11 @@ test('an organization member can read its token balance and ledger', async (t) =
   assert.deepEqual(await call('GET', '/tokens'), { status: 200, body: { tokens: 17, held: 3, entries: [hold, grant] } });
   assert.deepEqual(await call('GET', `/tokens?org=${org.id}`, null, 'outsider'),
     { status: 404, body: { error: 'No such organization.' } });
+  // entries: how many of the ledger's newest; 0, the balance alone
+  assert.deepEqual(await call('GET', '/tokens?entries=0'), { status: 200, body: { tokens: 17, held: 3, entries: [] } });
+  assert.deepEqual(await call('GET', `/tokens?org=${org.id}&entries=1`), { status: 200, body: { tokens: 17, held: 3, entries: [hold] } });
+  assert.deepEqual(await call('GET', '/tokens?entries=many'), { status: 400, body: { error: 'Limit must be a whole number of entries.' } });
+  assert.equal((await call('GET', `/tokens?org=${org.id}&entries=0`, null, 'outsider')).status, 404);
 });
 
 test('deleted routes return the organization’s trash and restore projects and calculations', async () => {

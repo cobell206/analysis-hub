@@ -20,27 +20,40 @@ const INTERVALS = [['month', 'Monthly'], ['year', 'Annual']];
 // a subscription's status that wants its owners' attention, as a mark before the plan
 const PLAN_MARKS = { past_due: ['warn', 'Past due'], unpaid: ['crit', 'Unpaid'] };
 const renewal = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+// a value that could not be read, as against one on its way (Ph)
+const NOT_READ = '—';
+
+// A name field's state: text (what is in it), shown (the name saved that it last took) and sent (the text last sent,
+// trimmed). When the name saved changes (a save's answer, or a read), the field takes it only if the user has not
+// typed since: the text is still the name shown, or, trimmed, the one sent. Typing is never overwritten.
+export function nameFieldTakes(field, saved) {
+  if (saved === field.shown) return field;
+  const untouched = field.text === field.shown || field.text.trim() === field.sent;
+  return { ...field, shown: saved, text: untouched ? saved : field.text };
+}
 
 // A name, saved as the Projects page saves one (trimmed, and nothing sent when it is unchanged), on Enter or when the
 // field is left; Escape puts back the name saved. An emptied field clears the name (onSave(null)), or, if required,
 // puts it back. onSave → whether it was saved: if not, what was typed stays, to be put right.
 function NameField({ id, label, from, onSave, required, size, disabled }) {
   const saved = from ?? '';
-  const [text, setText] = useState(saved), [shown, setShown] = useState(saved), sending = useRef(null);
-  // (a name saved or read since: the field takes it)
-  if (saved !== shown) { setShown(saved); setText(saved); }
+  const [field, setField] = useState({ text: saved, shown: saved, sent: null }), sending = useRef(null);
+  const next = nameFieldTakes(field, saved);
+  if (next !== field) setField(next);
+  const setText = (text) => setField((f) => ({ ...f, text }));
   const save = async (e) => {
     e?.preventDefault();
-    const nm = text.trim();
+    const nm = next.text.trim();
     if (nm === saved || (!nm && required)) { setText(saved); return; }
     // (Enter, then leaving the field before the answer: one request)
     if (sending.current === nm) return;
     sending.current = nm;
+    setField((f) => ({ ...f, sent: nm }));
     try { await onSave(nm || null); } finally { sending.current = null; }
   };
   return (
     <form className="name-field" onSubmit={save} onBlur={() => save()} onKeyDown={(e) => { if (e.key === 'Escape') setText(saved); }}>
-      <TextInput id={id} value={text} onChange={setText} label={label} maxLength={NAME_MAX} size={size} disabled={disabled} />
+      <TextInput id={id} value={next.text} onChange={setText} label={label} maxLength={NAME_MAX} size={size} disabled={disabled} />
     </form>
   );
 }
@@ -96,7 +109,8 @@ function Org({ org, billing, busy }) {
       <td>{ROLES[org.role] ?? org.role}</td>
       {billing && <td>{mark && <Status state={mark[0]} label={mark[1]} size="sm" />}{planName(org)}</td>}
       {billing && <td className="num">{org.plan === 'paid' && org.renews ? renewal.format(new Date(org.renews)) : null}</td>}
-      <td className="num">{org.tokens ?? <Ph n={4} />}</td>
+      {/* (null: the balance could not be read, which no wait will change) */}
+      <td className="num">{org.tokens ?? NOT_READ}</td>
       {billing && <td className="orgs__billing">{renames && <PlanAction org={org} busy={busy} />}</td>}
     </tr>
   );
@@ -153,23 +167,23 @@ export function DeleteAccount({ email, deleting, error, open: opened = false }) 
 }
 
 export function ProfilePage() {
-  const state = useProfile(), email = useAuth((s) => s.email), signedOut = useNeedsSignIn();
-  const billing = useAuth((s) => s.billing);
+  const state = useProfile(), { email, error, billing } = useAuth(), signedOut = useNeedsSignIn();
   // (before the first paint, so what an earlier visit read is already marked as being read again when seen)
   useLayoutEffect(() => { if (!signedOut) loadProfile(); }, [signedOut]);
   // back from Checkout: the plan is read again until Stripe has said
   useEffect(() => { if (!signedOut) followCheckout(); }, [signedOut]);
-  return <ProfileFrame {...state} email={email} signIn={signedOut} billing={billing} />;
+  return <ProfileFrame {...state} email={email} signIn={signedOut} signInError={error} billing={billing} />;
 }
 
-// signIn: no one is signed in, and Sign in takes the place of the sections. billing: the server has paid plans.
-export function ProfileFrame({ email, me, orgs, loading, accountError, orgsError, deleting, deleteError, signIn, billing = false, billingOrg = null }) {
+// signIn: no one is signed in, and Sign in takes the place of the sections, with why the last sign-in failed
+// (signInError, lib/auth.js) beside it. billing: the server has paid plans.
+export function ProfileFrame({ email, me, orgs, loading, accountError, orgsError, deleting, deleteError, signIn, signInError, billing = false, billingOrg = null }) {
   return (
     <div className="page profile-page">
       <main className="page__body">
         {/* the navbar marks the page */}
         <h1 className="visually-hidden">Account</h1>
-        {signIn ? <div><SignIn /></div> : <>
+        {signIn ? <div className="profile-page__sign-in"><SignIn />{failed(signInError)}</div> : <>
           <Account email={email} me={me} loading={loading} error={accountError} />
           <Organizations orgs={orgs} loading={loading} error={orgsError} billing={billing} billingOrg={billingOrg} />
           <DeleteAccount email={email} deleting={deleting} error={deleteError} />
