@@ -3,6 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import pg from 'pg';
@@ -26,7 +29,7 @@ const deletedColumns = [
   'ALTER TABLE calculations ADD COLUMN deleted_at TIMESTAMPTZ',
   'ALTER TABLE calculations ADD COLUMN deleted_by TEXT',
 ];
-const migrationCount = 21;
+const migrationCount = 22;
 const schemaCount = 'SELECT COUNT(*)::int AS done FROM schema_version';
 const schemaCreate = 'CREATE TABLE IF NOT EXISTS schema_version (id INTEGER PRIMARY KEY, at TIMESTAMPTZ NOT NULL)';
 const schemaRecord = 'INSERT INTO schema_version (id, at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING';
@@ -72,7 +75,7 @@ test('Postgres migrations, handle and workspace over a local wire connection', a
   const installed = statements.filter((sql) => /^(CREATE|ALTER) /.test(sql)).slice(1);
   assert.equal(installed.length, migrationCount);
   assert.deepEqual(installed.filter((sql) => sql.startsWith('ALTER TABLE')),
-    [...deletedColumns, 'ALTER TABLE jobs ADD COLUMN org_id TEXT']);
+    [...deletedColumns, 'ALTER TABLE jobs ADD COLUMN org_id TEXT', 'ALTER TABLE users ADD COLUMN name TEXT']);
   assert.deepEqual(installed.filter((sql) => sql.startsWith('CREATE INDEX')), indexes);
   assert.equal(statements.filter((sql) => sql === schemaRecord).length, installed.length);
   const versions = () => wire.query('SELECT * FROM schema_version ORDER BY id');
@@ -112,6 +115,24 @@ test('Postgres migrations, handle and workspace over a local wire connection', a
     { day: new Date('2026-01-02'), at: new Date(at), count: 1, int_count: 1, bytes: 1234, large: 9007199254740993n },
   ]);
   assert.deepEqual(await workspaceFlow(wire), await workspaceFlow(local));
+});
+
+test('the users\' name column comes to a database made before it, and the users there keep their rows', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analysis-pg-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // a database at the migration before: no name column, and the schema one short
+  let db = await openDb(dir);
+  await db.run('ALTER TABLE users DROP COLUMN name');
+  await db.run('DELETE FROM schema_version WHERE id = $1', [migrationCount]);
+  await db.run('INSERT INTO users (id, created_at) VALUES ($1, $2)', ['early', at]);
+  await db.close();
+  db = await openDb(dir);
+  try {
+    assert.deepEqual(await db.query('SELECT id, name FROM users'), [{ id: 'early', name: null }]);
+    assert.deepEqual(await db.query('SELECT MAX(id) AS id FROM schema_version'), [{ id: migrationCount }]);
+    assert.equal(await db.run('UPDATE users SET name = $2 WHERE id = $1', ['early', 'Ada']), 1);
+    assert.deepEqual(await db.query('SELECT name FROM users WHERE id = $1', ['early']), [{ name: 'Ada' }]);
+  } finally { await db.close(); }
 });
 
 const failure = (code) => Object.assign(new Error(`Postgres error ${code}`), { code });
@@ -204,7 +225,7 @@ test('DSQL migrations use async indexes, retry conflicts and allow another opene
   assert.deepEqual(changed.filter((sql) => sql.startsWith('CREATE TABLE')),
     original.filter((sql) => sql.startsWith('CREATE TABLE')));
   assert.deepEqual(fake.statements.filter(([sql]) => sql === schemaRecord).map(([, params]) => params[0]),
-    [1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+    [1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
   assert.deepEqual([builds, inserts, fake.waits.length], [2, 2, 2]);
 });
 

@@ -2,6 +2,7 @@
 import express from 'express';
 import { pageAuthRouter } from './auth.js';
 import { savedDesigns } from './library.js';
+import { meRouter } from './me.js';
 import { hostedMcpRouter } from './mcp.js';
 import { projectsRouter } from './projects.js';
 import { hostedScreenRouter, screenState } from './screen.js';
@@ -48,6 +49,7 @@ export async function mountHosted(app, db, workspace, auth) {
   api.use(pageAuthRouter(auth.config));
   api.use(auth.guard);
   api.use(projectsRouter(workspace, userOf, { before: [enter], orgs: workspace.orgs, tokens: createTokens(db) }));
+  api.use(meRouter(db, userOf, { before: [enter] }));
   api.use(hostedScreenRouter((req) => store.of(userOf(req)), enter));
   api.use((req, res) => res.status(404).json({ error: 'Not part of the hosted service yet.' }));
   app.use(auth.metadata);

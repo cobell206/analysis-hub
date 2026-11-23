@@ -2,6 +2,8 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { pageAuthRouter } from '../server/auth.js';
+import { localOnly } from '../server/local.js';
 import { openDb } from '../server/pg.js';
 import { createTokens } from '../server/tokens.js';
 import { createWorkspace } from '../server/workspace.js';
@@ -111,4 +113,31 @@ test('deleted routes return the organization’s trash and restore projects and 
     updatedAt: rail.body.updatedAt, project: { id: p.id, name: 'Frame (2)' } });
   assert.deepEqual((await get(calculation)).body.inputs, c.inputs);
   assert.deepEqual((await get('/deleted')).body, { projects: [], calculations: [] });
+});
+
+test('the local server, as server.js mounts it: its one user renames the Local organization, and there is no /api/me', async (t) => {
+  const local = express();
+  local.use('/api', ...localOnly(), pageAuthRouter(null), projectsRouter(ws, undefined, { tokens }));
+  const s = local.listen(0, '127.0.0.1');
+  await new Promise((r) => s.once('listening', r));
+  t.after(() => { s.close(); s.closeAllConnections(); });
+  const at = `http://127.0.0.1:${s.address().port}/api`;
+  const send = async (method, path, body) => {
+    const res = await fetch(at + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+    return { status: res.status, type: res.headers.get('content-type'), body: await res.text() };
+  };
+  const [org] = JSON.parse((await send('GET', '/orgs')).body);
+  assert.deepEqual([org.name, org.role], ['Local', 'owner']);
+  const renamed = await send('PATCH', `/orgs/${org.id}`, { name: ' Bench ' });
+  assert.equal(renamed.status, 200);
+  assert.deepEqual(JSON.parse(renamed.body), { id: org.id, name: 'Bench', role: 'owner' });
+  assert.equal(JSON.parse((await send('GET', '/orgs')).body)[0].name, 'Bench');
+  assert.equal((await send('PATCH', `/orgs/${org.id}`, { name: '' })).status, 400);
+  // the person's routes are the hosted server's: here no route answers them
+  for (const [method, body] of [['GET'], ['PATCH', { name: 'Ada' }]]) {
+    const r = await send(method, '/me', body);
+    assert.equal(r.status, 404, method);
+    assert.ok(!r.type?.includes('json'), `${method}: no route of ours answered`);
+  }
+  await send('PATCH', `/orgs/${org.id}`, { name: 'Local' });
 });

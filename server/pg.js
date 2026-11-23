@@ -66,6 +66,8 @@ const MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS token_balances (
      org_id TEXT PRIMARY KEY REFERENCES orgs (id), tokens BIGINT NOT NULL, updated_at TIMESTAMPTZ NOT NULL)`,
   'ALTER TABLE jobs ADD COLUMN org_id TEXT',
+  // the name a user gives themselves (server/me.js); none until they do
+  'ALTER TABLE users ADD COLUMN name TEXT',
 ];
 
 const handle = (query) => ({

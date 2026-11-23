@@ -18,7 +18,7 @@ const page = { origin: 'http://localhost:3102', pathname: '/', search: '', hash:
 globalThis.location = page;
 globalThis.window = { location: page, history: { replaceState: (state, title, path) => at(path) } };
 
-const { challengeOf, randomVerifier, signIn, signOut, startAuth, accessToken } = await import('../src/lib/auth.js');
+const { challengeOf, randomVerifier, resetPassword, signIn, signOut, startAuth, accessToken } = await import('../src/lib/auth.js');
 const { api } = await import('../src/lib/api.js');
 const { useAuth } = await import('../src/state/auth.js');
 
@@ -111,6 +111,24 @@ test('sign-in sends the code challenge, a state and the resource, and the way ba
   await startAuth();
   assert.equal(to(DOMAIN).length, 1);
   assert.equal(useAuth.getState().status, 'signed-out');
+});
+
+test('Reset password goes to the managed login\'s /forgotPassword with what a sign-in sends, and comes back as a sign-in does', async () => {
+  routes = { '/api/auth/config': HOSTED, [`${DOMAIN}/oauth2/token`]: { access_token: 'access-r', id_token: idToken('ada@example.com', 'ada'), refresh_token: 'refresh-r' } };
+  at('/profile');
+  await startAuth();
+  await resetPassword();
+  const sent = new URL(page.left), q = sent.searchParams, pending = JSON.parse(sessionStorage.getItem('analysis-auth-pending'));
+  assert.equal(sent.origin + sent.pathname, `${DOMAIN}/forgotPassword`);
+  assert.deepEqual([q.get('client_id'), q.get('response_type'), q.get('redirect_uri')], [CLIENT, 'code', 'http://localhost:3102/auth/callback']);
+  assert.deepEqual([q.get('state'), q.get('code_challenge'), q.get('code_challenge_method'), q.get('resource')], [pending.state, await challengeOf(pending.verifier), 'S256', MCP]);
+  assert.equal(pending.back, '/profile');
+  // the password reset, the service signs the user in and sends them back with a code
+  at(`/auth/callback?code=r1&state=${q.get('state')}`);
+  await startAuth();
+  assert.deepEqual(to(DOMAIN).map((c) => [c.form.grant_type, c.form.code, c.form.code_verifier]), [['authorization_code', 'r1', pending.verifier]]);
+  assert.deepEqual([useAuth.getState().status, useAuth.getState().email], ['signed-in', 'ada@example.com']);
+  assert.equal(page.pathname, '/profile');
 });
 
 test('api: a local call goes as it is, with no token', async () => {
