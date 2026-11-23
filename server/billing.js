@@ -188,16 +188,18 @@ export function createBilling(db, cfg, { origin, userOf, before = [], fetch, str
     } catch (e) { console.error(`billing: free tokens for ${org}, ${month}:`, e?.message ?? e); }
   };
 
-  // The user's organizations as workspace.orgs lists them, each with its billing:
+  // The user's organizations as workspace.orgs lists them (not those an account's deletion marked), each with its billing:
   // [{ id, name, role, plan: 'free' | 'paid', status, interval, renews (the period's end), ends (when the subscription
   // ends instead of renewing, or null), subscribed }]
   const orgs = async (user) => {
     const ref = `free:${monthOf(now())}`;
     const rows = await db.query(`SELECT o.id, o.name, m.role, o.plan, o.billing_status, o.billing_interval,
-        o.billing_period_end, o.billing_ends_at, o.deleted_at, EXISTS (SELECT 1 FROM token_ledger l
+        o.billing_period_end, o.billing_ends_at, EXISTS (SELECT 1 FROM token_ledger l
           WHERE l.org_id = o.id AND l.kind = 'grant' AND l.ref = $2) AS granted
-      FROM orgs o JOIN members m ON m.org_id = o.id WHERE m.user_id = $1 ORDER BY o.created_at, o.id`, [user, ref]);
-    for (const o of rows) if (o.plan !== 'paid' && !o.granted && !o.deleted_at) await grantFree(o.id);
+      FROM orgs o JOIN members m ON m.org_id = o.id WHERE m.user_id = $1 AND o.deleted_at IS NULL
+      ORDER BY o.created_at, o.id`, [user, ref]);
+    // (a marked organization is not listed, so it is granted nothing: nothing is written into it before its purge)
+    for (const o of rows) if (o.plan !== 'paid' && !o.granted) await grantFree(o.id);
     return rows.map((o) => ({
       id: o.id, name: o.name, role: o.role, plan: o.plan === 'paid' ? 'paid' : 'free', status: o.billing_status ?? null,
       interval: o.billing_interval ?? null, renews: iso(o.billing_period_end), ends: iso(o.billing_ends_at),
@@ -373,8 +375,8 @@ export function createBilling(db, cfg, { origin, userOf, before = [], fetch, str
   router.use((e, req, res, next) => (e.expose && e.portal ? res.status(e.status).json({ error: e.message, portal: true }) : next(e)));
   router.use(sendErrors('billing'));
 
-  // Deleting an account (server/me.js's steps): the subscription of each organization it deleted, cancelled at once.
-  // Each is tried; one Stripe no longer has counts as done. Throws, naming those that failed, so the step is false.
+  // The subscription of each organization in ids, cancelled at once. Each is tried; one already ended is skipped and
+  // one Stripe no longer has counts as done, so a repeat sends nothing twice. Throws, naming those that failed.
   const cancelOrgs = async (ids = []) => {
     const failed = [];
     for (const id of ids) {
@@ -391,5 +393,15 @@ export function createBilling(db, cfg, { origin, userOf, before = [], fetch, str
     if (failed.length) throw new Error(`Stripe did not cancel the subscription of ${failed.join(', ')}`);
   };
 
-  return { webhook, router, orgs, cancelOrgs, grantFree };
+  // Deleting an account (server/me.js's steps; account: { user, deletedAt }): the subscriptions of the organizations
+  // its deletion marked, found by the moment they were marked, as restoreAccount finds them. A repeated DELETE /api/me
+  // runs the steps again with no organizations newly marked, so this finds them again and retries any that failed.
+  const cancelAccount = async ({ user, deletedAt } = {}) => {
+    if (!deletedAt) return;
+    const ids = await db.query(`SELECT o.id FROM orgs o JOIN members m ON m.org_id = o.id AND m.user_id = $1
+      WHERE o.deleted_at = $2 ORDER BY o.created_at, o.id`, [user, deletedAt]);
+    await cancelOrgs(ids.map((o) => o.id));
+  };
+
+  return { webhook, router, orgs, cancelOrgs, cancelAccount, grantFree };
 }

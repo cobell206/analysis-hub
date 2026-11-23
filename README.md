@@ -615,7 +615,7 @@ server serves only the built page in `dist/`, never Vite's development server.
 | Hosted API route | Methods |
 | --- | --- |
 | `/api/auth/config` | `GET`, without a token: how the page signs in (`AUTH_CLIENT_ID`, `AUTH_DOMAIN`, the resource and the scope) |
-| `/api/me` | `GET` returns `{ id, name, created }`: the token's subject, the name the user gave, and when they were set up. `PATCH` with `{ "name": ... }` sets the name, trimmed, of 1 to 48 characters; `null` or `""` clears it. `DELETE` with `{ "confirm": "delete" }` deletes the account (anything else is a 400): `{ deleted: true, signIn }`, `signIn` false if Cognito's user could not be deleted, and with billing on `billing`, false if Stripe did not cancel a subscription; a 409 names each organization the user is the only owner of while others are in it |
+| `/api/me` | `GET` returns `{ id, name, created }`: the token's subject, the name the user gave, and when they were set up. `PATCH` with `{ "name": ... }` sets the name, trimmed, of 1 to 48 characters; `null` or `""` clears it. `DELETE` with `{ "confirm": "delete" }` deletes the account (anything else is a 400): `{ deleted: true, signIn }`, `signIn` false if Cognito's user could not be deleted, when the same call, which a deleted account may still make, tries again; with billing on also `billing`, false if Stripe did not cancel a subscription, which the same call also tries again; a 409 names each organization the user is the only owner of while others are in it |
 | `/api/orgs` | `GET`: `[{ id, name, role }]`; with billing on, each also has `plan` (`free` or `paid`), `status` (Stripe's subscription status, or `null`), `interval` (`month`, `year` or `null`), `renews` (the period's end), `ends` (when a cancelled subscription ends instead of renewing, or `null`) and `subscribed` (a live subscription) |
 | `/api/orgs/:id` | `PATCH` with `{ "name": ... }` renames the organization, by the project name rules. Owners and admins only: a member gets `403`, anyone else `404`. The local server has this route too |
 | `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization. `entries` sets how many entries (at most 200); `entries=0` returns the balance alone, without reading the ledger |
@@ -646,13 +646,32 @@ each organization with the user's role and its token balance, renamed there by o
 picked beside it, or Billing), and Delete account, which asks for the account's email first. The local server has no sign-in and no `/profile`.
 
 Deleting an account (`DELETE /api/me`) ends its sign-in at once: the server deletes the Cognito user
-(`AdminDeleteUser`, `server/cognito.js`) and from then on answers the user's token, which can last up to an hour, with
-401 "Account deleted" on `/api` and `/mcp`. It is refused while the user is the only owner of an organization others
-are in. Each organization no one else is in is marked deleted with its projects, the user leaves the others, and the
-user is marked; for 30 days support can restore it all by clearing `deleted_at` on the user, those organizations and
-their projects. After that `purgeDeleted` (`server/workspace.js`) removes the organizations, everything in them and the
-user's own rows, and clears the user's row to its id (a random subject) and dates. That row stays for good, so the
-subject is refused even if its Cognito user was never deleted. Hosted, nothing runs the purge yet: it needs a schedule.
+(`AdminDeleteUser`, `server/cognito.js`, tried twice more on throttling, a 5xx or a timeout) and from then on answers
+the user's token, which can last up to an hour, with 401 "Account deleted" on `/api` and `/mcp`. The one call it still
+takes is `DELETE /api/me` itself: if the Cognito user could not be deleted (`signIn: false`, which the profile shows as
+"Sign-in not removed"), deleting the account again tries once more. It is refused while the user is the only owner of
+an organization others are in. Each organization no one else is in is marked deleted with its live projects, out of
+everyone's reach; the user leaves the others; the user is marked.
+
+For 30 days support can give that work back. The person signs up again, which gives them a new subject (a deleted
+Cognito user does not come back), and signs in once. The old subject is the member of the deleted organization they
+name (`orgs.deleted_at` set). Then, from the repository with the hosted database's settings (`DSQL_ENDPOINT`, or
+`DATABASE_URL`) and credentials that may connect to it:
+
+```sh
+node --input-type=module -e "
+import { dbConfig, openPostgres } from './server/pg.js';
+import { createWorkspace } from './server/workspace.js';
+const ws = createWorkspace(await openPostgres(dbConfig()));
+try { console.log(await ws.restoreAccount(...process.argv.slice(1))); } finally { await ws.close(); }" <old subject> <new subject>
+```
+
+The new subject becomes the owner of the organizations the deletion marked, and they and the projects it marked come
+back under their names; projects deleted before stay deleted, restorable as ever. After the 30 days `purgeDeleted`
+(`server/workspace.js`) removes the organizations, everything in them and the user's own rows (every job they ran,
+in organizations they had left too), and clears the user's row to its id (a random subject) and dates. That row stays
+for good, so the subject is refused even if its Cognito user was never deleted. Hosted, nothing runs the purge yet: it
+needs a schedule.
 
 `infra/user-pool.sh` sets up a Cognito test pool with managed login and a resource server named by `MCP_URL`.
 It lets MCP clients register dynamically for the authorization-code grant. The pool allows open sign-up and
@@ -686,7 +705,8 @@ Other events get `200` and are ignored. An event whose customer no organization 
 `200` and is logged. An organization on the free plan gets `BILLING_TOKENS_FREE` once each calendar month (UTC),
 granted when one of its members next lists their organizations (ledger reference `free:<YYYY-MM>`). Deleting an
 account cancels the subscription of each organization it deletes; if Stripe fails, the account is still deleted, the
-failure is logged and the answer says `billing: false`. A subscription that starts for an organization already deleted
+failure is logged and the answer says `billing: false`, and the same call again retries it (one already cancelled is
+not sent twice). A subscription that starts for an organization already deleted
 is cancelled when its event arrives.
 
 To try it in Stripe's test mode:
@@ -859,7 +879,7 @@ whose longest test takes about 54 s.
 | `test/hosted.test.js` | First use, project and screen isolation, and available routes and tools over HTTP as two signed-in users |
 | `test/billing.test.js` | Billing over HTTP with a stand-in for Stripe: the configuration, the webhook's signature, each event's effect on the plan, replays, the tokens granted once, the Checkout and portal requests and who may make them, the free plan's tokens, cancelling on account deletion, and billing off |
 | `test/profileBilling.test.js` | The profile's plan column and actions for owners and members, free, paid, past due and unpaid, and the store's Upgrade, Billing and return from Checkout |
-| `test/deleteAccount.test.js` | Deleting an account over HTTP: the confirm, the only owner refused, what is marked and left, the refusal on `/api` and `/mcp` on two servers, a failed Cognito deletion, the purge after 30 days (the user's row kept bare, its subject refused for good), and the signed `AdminDeleteUser` request |
+| `test/deleteAccount.test.js` | Deleting an account over HTTP: the confirm, the only owner refused, what is marked and left, the refusal on `/api` and `/mcp` on two servers, a failed Cognito deletion, the purge after 30 days (the user's row kept bare, its subject refused for good), a restore to a new account, deleting again after a failed Cognito deletion, the retries, batches inside DSQL's row limit, and the signed `AdminDeleteUser` request |
 | `test/beam.test.js` | The [beam solver](#beam-calculator) against closed forms, the section properties and the US unit conversions |
 | `test/beam-mcp.test.js` | The beam tools through the SDK's in-memory client |
 | `test/joint.test.js` | The [joint solver](#fastener-calculator) against Shigley's tables and worked examples (the joint of Example 8-4, the bolt pattern of 8-7), ISO 965 thread limits, and the pinned joint by hand |

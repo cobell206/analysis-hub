@@ -46,11 +46,13 @@ function enrollment(db) {
 // A deleted account (DELETE /api/me) is refused on every call, as soon as the token is checked, for good: its access
 // token can outlive its sign-in by up to an hour, and a sign-in Cognito failed to delete can outlive the account. One read of the user's row by its key per call, not the enrollment's memory,
 // since a deletion made on one server must hold at once on all the others. The answer is the guard's own 401 (an
-// invalid token, for an MCP client), saying why.
-function refuseDeleted(db, auth) {
+// invalid token, for an MCP client), saying why. `allowed(req)`: a call let through all the same (deleting the account
+// again, to finish it: server/me.js).
+function refuseDeleted(db, auth, allowed = () => false) {
   const challenge = ['Bearer error="invalid_token"', 'error_description="Account deleted"',
     ...(auth.config.scope ? [`scope="${auth.config.scope}"`] : []), `resource_metadata="${auth.metadataUrl}"`].join(', ');
   return async (req, res, next) => {
+    if (allowed(req)) return next();
     let deleted;
     try {
       deleted = (await db.query('SELECT deleted_at FROM users WHERE id = $1', [userOf(req)]))[0]?.deleted_at;
@@ -67,7 +69,8 @@ function refuseDeleted(db, auth) {
 // pool that issues the tokens (server/cognito.js). billing: billingConfig's (server/billing.js), or null for no paid
 // plans: no billing routes, and the organizations without their plans. stripeFetch: fetch for Stripe's API (the tests').
 export async function mountHosted(app, db, workspace, auth, { deleteSignIn = cognitoSignIn(auth.config.issuer), billing = null, stripeFetch } = {}) {
-  const ensureUser = enrollment(db), store = createStore(db), live = refuseDeleted(db, auth), tokens = createTokens(db);
+  const ensureUser = enrollment(db), store = createStore(db), tokens = createTokens(db);
+  const live = refuseDeleted(db, auth), liveOrDeleting = refuseDeleted(db, auth, (req) => req.method === 'DELETE' && req.path === '/me');
   const enter = async (req, res, next) => { await ensureUser(userOf(req)); next(); };
   // (Checkout and the portal come back to the public site, the MCP URL's origin, not to whatever host was asked)
   const plans = billing && createBilling(db, billing, { origin: new URL(auth.config.resource).origin, userOf, before: [enter], fetch: stripeFetch, tokens });
@@ -77,10 +80,10 @@ export async function mountHosted(app, db, workspace, auth, { deleteSignIn = cog
   api.use(pageAuthRouter(auth.config, { billing: Boolean(plans) }));
   // (before the guard too: Stripe signs its events and has no token)
   if (plans) api.use(plans.webhook);
-  api.use(auth.guard, live);
+  api.use(auth.guard, liveOrDeleting);
   api.use(projectsRouter(workspace, userOf, { before: [enter], orgs: plans ? plans.orgs : workspace.orgs, tokens }));
   if (plans) api.use(plans.router);
-  api.use(meRouter(db, userOf, { before: [enter], workspace, steps: deletionSteps({ deleteSignIn, cancelBilling: plans?.cancelOrgs }) }));
+  api.use(meRouter(db, userOf, { before: [enter], workspace, steps: deletionSteps({ deleteSignIn, cancelBilling: plans?.cancelAccount }) }));
   api.use(hostedScreenRouter((req) => store.of(userOf(req)), enter));
   api.use((req, res) => res.status(404).json({ error: 'Not part of the hosted service yet.' }));
   app.use(auth.metadata);

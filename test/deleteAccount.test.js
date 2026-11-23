@@ -124,15 +124,15 @@ test('deleted: their own organizations marked with their projects, the others le
   const at = await marked('dora');
   assert.ok(at && at.getTime() >= before - 1 && at.getTime() <= Date.now());
 
-  // marked at that moment: the organizations no one else is in, and their live projects (by her, their names freed),
-  // whose calculations they hide; a project deleted before keeps its own date
+  // marked at that moment: the organizations no one else is in, and their live projects (by her, their names kept for
+  // a restore), whose calculations they hide; a project deleted before keeps its own date
   for (const org of [personal, side]) assert.deepEqual(await one('SELECT deleted_at FROM orgs WHERE id = $1', [org.id]), { deleted_at: at });
-  for (const p of [first, bracket]) {
-    assert.deepEqual(await one('SELECT deleted_at, deleted_by, name_key FROM projects WHERE id = $1', [p.id]), { deleted_at: at, deleted_by: 'dora', name_key: `\x01${p.id}` });
+  for (const [p, key] of [[first, 'first project'], [bracket, 'bracket']]) {
+    assert.deepEqual(await one('SELECT deleted_at, deleted_by, name_key FROM projects WHERE id = $1', [p.id]), { deleted_at: at, deleted_by: 'dora', name_key: key });
   }
   assert.deepEqual(await one('SELECT deleted_at FROM projects WHERE id = $1', [old.id]), { deleted_at: oldDeleted });
   assert.deepEqual(await one('SELECT deleted_at FROM calculations WHERE id = $1', [calc.id]), { deleted_at: null });
-  // she is still a member of her own (support restores it by clearing the marks), and has left Tess's
+  // she is still a member of her own (for a restore, restoreAccount), and has left Tess's
   const memberships = await db.query('SELECT org_id, role FROM members WHERE user_id = $1', ['dora']);
   assert.deepEqual(memberships.map((m) => [m.org_id, m.role]).sort(), [[personal.id, 'owner'], [side.id, 'owner']].sort());
   // Tess's are as they were, and keep what Dora made in them
@@ -143,7 +143,7 @@ test('deleted: their own organizations marked with their projects, the others le
 
   // every later call with her token, still good for minutes: refused on /api and /mcp, on this server and another
   for (const call of [api, otherApi]) {
-    for (const [path, method, body] of [['/orgs'], ['/me'], ['/me', 'PATCH', { name: 'Dora' }], ['/me', 'DELETE', { confirm: 'delete' }],
+    for (const [path, method, body] of [['/orgs'], ['/me'], ['/me', 'PATCH', { name: 'Dora' }], ['/me/', 'DELETE', { confirm: 'delete' }],
       [`/projects?org=${personal.id}`], [`/calculations/${calc.id}`], ['/screen', 'PUT', { design: {} }], ['/elsewhere']]) {
       const refused = await call(path, dora, method, body);
       assert.deepEqual([refused.status, refused.body], [401, { error: 'Account deleted' }], `${method ?? 'GET'} ${path}`);
@@ -153,15 +153,19 @@ test('deleted: their own organizations marked with their projects, the others le
   const viaMcp = await mcp(dora);
   assert.deepEqual([viaMcp.status, viaMcp.body], [401, { error: 'Account deleted' }]);
   assert.match(viaMcp.challenge, /error_description="Account deleted"/);
-  // nothing made again (no new Personal organization), and the sign-in was asked to go once
+  // but deleting it again, on either server: done, and the sign-in asked to go again; still nothing but a stray call's 400
+  assert.deepEqual(await otherApi('/me', dora, 'DELETE', {}).then((r) => r.status), 400);
+  for (const call of [api, otherApi]) assert.deepEqual(await call('/me', dora, 'DELETE', { confirm: 'delete' }).then((r) => [r.status, r.body]), [200, { deleted: true, signIn: true }]);
+  assert.deepEqual(signIns.deleted, Array(3).fill('cognito-dora'));
+  assert.deepEqual(await marked('dora'), at);
+  // nothing made again (no new Personal organization)
   assert.deepEqual((await db.query('SELECT org_id FROM members WHERE user_id = $1', ['dora'])).map((m) => m.org_id).sort(), memberships.map((m) => m.org_id).sort());
   assert.equal((await one(`SELECT COUNT(*)::int AS n FROM orgs o JOIN members m ON m.org_id = o.id WHERE m.user_id = 'dora' AND o.deleted_at IS NULL`)).n, 0);
-  assert.deepEqual(signIns.deleted, ['cognito-dora']);
   // and anyone else carries on
   assert.equal((await otherApi('/orgs', tess)).status, 200);
 });
 
-test('a sign-in that cannot be deleted leaves the account deleted: 200 with signIn false, logged, and refused from then on', async (t) => {
+test('a sign-in that cannot be deleted leaves the account deleted: 200 with signIn false, logged, refused from then on, and deleted by deleting the account again', async (t) => {
   signIns.deleted = [];
   signIns.fails = true;
   t.after(() => { signIns.fails = false; });
@@ -175,6 +179,14 @@ test('a sign-in that cannot be deleted leaves the account deleted: 200 with sign
   assert.equal((await api('/orgs', finn)).status, 401);
   assert.equal((await otherApi('/me', finn)).status, 401);
   assert.equal((await mcp(finn)).status, 401);
+  // again, still failing, then through: the account as it was marked, the sign-in gone at last
+  const first = await marked('finn');
+  assert.deepEqual(await remove(finn).then((r) => [r.status, r.body]), [200, { deleted: true, signIn: false }]);
+  signIns.fails = false;
+  assert.deepEqual(await remove(finn).then((r) => [r.status, r.body]), [200, { deleted: true, signIn: true }]);
+  assert.deepEqual(signIns.deleted, Array(3).fill('cognito-finn'));
+  assert.deepEqual(await marked('finn'), first);
+  assert.equal((await api('/orgs', finn)).status, 401);
 });
 
 // every table a user's or an organization's rows are in
@@ -268,7 +280,8 @@ test('purged 30 days on: everything of the account\'s own organizations and the 
   for (const sub of ['pia', 'rex']) {
     const bearer = await token(sub);
     assert.deepEqual(await call('/orgs', bearer).then((r) => [r.status, r.body]), [401, { error: 'Account deleted' }], sub);
-    assert.equal((await call('/me', bearer, 'DELETE', { confirm: 'delete' })).status, 401);
+    // (deleting it again only asks for the sign-in to go, in case it outlived the account)
+    assert.deepEqual(await call('/me', bearer, 'DELETE', { confirm: 'delete' }).then((r) => [r.status, r.body]), [200, { deleted: true, signIn: true }]);
   }
   assert.deepEqual(await pdb.query("SELECT user_id FROM members WHERE user_id IN ('pia', 'rex')"), []);
   assert.deepEqual(text(await dump()), purged);
@@ -310,7 +323,7 @@ test('deleting the sign-in sends that request once; a user already gone counts a
   const sent = [];
   let answer;
   const fetch = async (url, init) => { sent.push({ url, init }); return answer(); };
-  const deleteUser = cognitoSignIn(issuer, { credentials, fetch });
+  const deleteUser = cognitoSignIn(issuer, { credentials, fetch, sleep: async () => {} });
   answer = () => Response.json({});
   await deleteUser('cognito-ada');
   assert.equal(sent.length, 1);
@@ -327,8 +340,164 @@ test('deleting the sign-in sends that request once; a user already gone counts a
   await assert.rejects(deleteUser('cognito-ada'), /^Error: Cognito answered 400: NotAuthorizedException Not allowed\.$/);
   answer = () => new Response('', { status: 503 });
   await assert.rejects(deleteUser('cognito-ada'), /Cognito answered 503/);
+  assert.equal(sent.length, 6);
   sent.length = 0;
   await assert.rejects(deleteUser(null), /names no Cognito user/);
   await assert.rejects(cognitoSignIn('https://issuer.example', { credentials, fetch })('cognito-ada'), /not a Cognito user pool/);
   assert.equal(sent.length, 0);
+});
+
+// a workspace on its own database, with users enrolled as the hosted server enrolls them
+const fresh = async (t) => {
+  const own = await openDb(), ws = createWorkspace(own);
+  t.after(() => own.close());
+  const enroll = async (user) => {
+    await own.run('INSERT INTO users (id, created_at) VALUES ($1, $2)', [user, new Date().toISOString()]);
+    return (await ws.enter(user))[0];
+  };
+  return { own, ws, enroll };
+};
+
+test('a marked organization is out of everyone\'s reach: nothing is written into it, and the user lists none', async (t) => {
+  const { ws, enroll } = await fresh(t);
+  const org = await enroll('wes'), frame = await ws.createProject('wes', org.id, { name: 'Frame' });
+  const old = await ws.createProject('wes', org.id, { name: 'Old' });
+  const calc = await ws.createCalculation('wes', frame.id, { kind: 'beam', name: 'Arm', inputs: {} });
+  await ws.removeProject('wes', old.id);
+  await ws.removeAccount('wes');
+  // as a request already past the account check would try, each refused as if the organization were not there
+  for (const write of [() => ws.createProject('wes', org.id, { name: 'Late' }), () => ws.renameOrg('wes', org.id, 'Mine'),
+    () => ws.setMember('wes', org.id, 'xan', 'member'), () => ws.restoreProject('wes', old.id),
+    () => ws.createCalculation('wes', frame.id, { kind: 'beam', name: 'Late', inputs: {} }),
+    () => ws.saveCalculation('wes', calc.id, { name: 'Late' }), () => ws.restoreCalculation('wes', calc.id),
+    () => ws.putRun('wes', calc.id, { id: 'late', kind: 'cfd', status: 'done' }), () => ws.projects('wes', org.id)]) {
+    await assert.rejects(write(), (e) => e.status === 404, String(write));
+  }
+  assert.deepEqual(await ws.orgs('wes'), []);
+  assert.deepEqual((await ws.members('wes', org.id).catch((e) => e.status)), 404);
+});
+
+test('support gives a deleted account\'s work to the person\'s new account: the organizations and the projects the deletion marked, names and all; nothing else', async (t) => {
+  const { own, ws, enroll } = await fresh(t);
+  const personal = await enroll('uma'), side = await ws.createOrg('uma', 'Side');
+  const frame = await ws.createProject('uma', personal.id, { name: 'Frame' });
+  const arm = await ws.createCalculation('uma', frame.id, { kind: 'beam', name: 'Arm', inputs: { L: 2 } });
+  const old = await ws.createProject('uma', personal.id, { name: 'Old' }), bracket = await ws.createProject('uma', side.id, { name: 'Bracket' });
+  await ws.removeProject('uma', old.id);
+  const team = (await enroll('vic')).id;
+  await ws.setMember('vic', team, 'uma', 'member');
+  await ws.removeAccount('uma');
+  // the person signs up again: a new sub, with an organization of their own
+  const mine = await enroll('uma-2');
+  // refused: the wrong way round, the same sub twice, no such account, a new one never signed in, after the 30 days
+  for (const [from, to, status] of [['uma-2', 'uma', 404], ['uma', 'uma', 400], ['nobody', 'uma-2', 404], ['uma', 'ghost', 404], ['uma', '', 400]]) {
+    await assert.rejects(ws.restoreAccount(from, to), (e) => e.status === status, `${from} → ${to}`);
+  }
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + (LIMITS.days + 1) * 864e5 });
+  await assert.rejects(ws.restoreAccount('uma', 'uma-2'), (e) => e.status === 404);
+  t.mock.timers.reset();
+
+  assert.deepEqual((await ws.restoreAccount('uma', 'uma-2')).orgs.sort(), [personal.id, side.id].sort());
+  assert.deepEqual((await ws.orgs('uma-2')).map((o) => [o.id, o.role]).sort(), [[mine.id, 'owner'], [personal.id, 'owner'], [side.id, 'owner']].sort());
+  // the projects the deletion marked are back, under their names; one deleted before is still deleted, restorable as ever
+  assert.deepEqual((await ws.projects('uma-2', personal.id)).map((p) => p.name).sort(), ['First project', 'Frame']);
+  assert.deepEqual((await ws.projects('uma-2', side.id)).map((p) => p.name), ['Bracket']);
+  assert.deepEqual((await ws.deleted('uma-2', personal.id)).projects.map((p) => p.id), [old.id]);
+  // names resolve again: by name, as an agent asks; taken, as a new project finds
+  assert.deepEqual((await ws.named('uma-2', 'beam', 'arm', 'frame')).map((c) => c.id), [arm.id]);
+  await assert.rejects(ws.createProject('uma-2', personal.id, { name: 'FRAME' }), (e) => e.status === 409);
+  assert.equal((await ws.updateProject('uma-2', bracket.id, { name: 'Bracket B' })).name, 'Bracket B');
+  assert.equal((await ws.restoreProject('uma-2', old.id)).name, 'Old');
+  // what she had left stays left, and the old sub is in nothing, still deleted
+  assert.deepEqual((await ws.members('vic', team)).map((m) => m.user), ['vic']);
+  assert.deepEqual(await own.query("SELECT org_id FROM members WHERE user_id = 'uma'"), []);
+  assert.ok((await own.query("SELECT deleted_at FROM users WHERE id = 'uma'"))[0].deleted_at);
+  assert.deepEqual(await ws.restoreAccount('uma', 'uma-2'), { orgs: [] });
+  // and the purge, in time, takes only the old sub's own rows
+  await ws.purgeDeleted(new Date(Date.now() + (LIMITS.days + 1) * 864e5).toISOString());
+  assert.deepEqual((await ws.projects('uma-2', personal.id)).map((p) => p.name).sort(), ['First project', 'Frame', 'Old']);
+  assert.deepEqual((await own.query('SELECT COUNT(*)::int AS n FROM orgs WHERE id = ANY($1)', [[personal.id, side.id]]))[0].n, 2);
+});
+
+test('the purge keeps an organization that holds a live project or another member all the same, and its user, until it holds neither', async (t) => {
+  const { own, ws, enroll } = await fresh(t);
+  const [kim, lou] = [await enroll('kim'), await enroll('lou')];
+  const keep = await ws.createProject('kim', kim.id, { name: 'Keep' });
+  await own.run("UPDATE users SET name = 'Kim' WHERE id = 'kim'");
+  await own.run("UPDATE users SET name = 'Lou' WHERE id = 'lou'");
+  await ws.removeAccount('kim');
+  await ws.removeAccount('lou');
+  // half a restore by hand: Kim's project live again, a member put in Lou's
+  await own.run('UPDATE projects SET deleted_at = NULL WHERE id = $1', [keep.id]);
+  await own.run("INSERT INTO members (org_id, user_id, role, joined_at) VALUES ($1, 'mo', 'member', $2)", [lou.id, new Date().toISOString()]);
+  const later = (days) => new Date(Date.now() + days * 864e5).toISOString();
+  await ws.purgeDeleted(later(LIMITS.days + 1));
+  const state = async () => ({
+    orgs: (await own.query('SELECT id FROM orgs ORDER BY id')).map((o) => o.id),
+    users: (await own.query('SELECT id, name FROM users ORDER BY id')).map((u) => [u.id, u.name]),
+  });
+  assert.deepEqual(await state(), { orgs: [kim.id, lou.id].sort(), users: [['kim', 'Kim'], ['lou', 'Lou']] });
+  // put right: the next run takes both
+  await own.run('UPDATE projects SET deleted_at = (SELECT deleted_at FROM users WHERE id = $2) WHERE id = $1', [keep.id, 'kim']);
+  await own.run("DELETE FROM members WHERE user_id = 'mo'");
+  await ws.purgeDeleted(later(LIMITS.days + 1));
+  assert.deepEqual(await state(), { orgs: [], users: [['kim', null], ['lou', null]] });
+});
+
+test('deleting an account with more organizations of its own than one transaction may write goes in batches, each inside 3,000 rows', async (t) => {
+  const base = await openDb(), at = new Date().toISOString(), n = 45;
+  t.after(() => base.close());
+  // the rows each transaction writes
+  const writes = [];
+  const counted = { ...base, tx: (fn) => base.tx(async (q) => {
+    let rows = 0;
+    const value = await fn({ ...q, run: async (sql, params) => { const changed = await q.run(sql, params); rows += changed; return changed; } });
+    writes.push(rows);
+    return value;
+  }) };
+  await base.run("INSERT INTO users (id, created_at) VALUES ('nia', $1)", [at]);
+  await base.run("INSERT INTO orgs (id, name, created_at) SELECT 'org-' || i, 'Org ' || i, $1 FROM generate_series(1, $2::int) AS i", [at, n]);
+  await base.run("INSERT INTO members (org_id, user_id, role, joined_at) SELECT 'org-' || i, 'nia', 'owner', $1 FROM generate_series(1, $2::int) AS i", [at, n]);
+  await base.run(`INSERT INTO projects (id, org_id, name, name_key, created_by, created_at, updated_at)
+    SELECT 'p-' || i || '-' || j, 'org-' || i, 'P ' || j, 'p ' || j, 'nia', $1, $1
+    FROM generate_series(1, $2::int) AS i CROSS JOIN generate_series(1, $3::int) AS j`, [at, n, LIMITS.projects]);
+  const done = await createWorkspace(counted).removeAccount('nia');
+  assert.equal(done.orgs.length, n);
+  assert.deepEqual(await base.query('SELECT COUNT(*)::int AS n FROM projects WHERE deleted_at IS NULL'), [{ n: 0 }]);
+  assert.deepEqual(await base.query('SELECT COUNT(*)::int AS n FROM orgs WHERE deleted_at = $1', [done.deletedAt]), [{ n }]);
+  assert.ok(writes.length >= 4, String(writes));
+  assert.ok(Math.max(...writes) <= 3000, String(writes));
+});
+
+test('a throttled, failing or unreachable Cognito is asked twice more, each after a longer wait; any other refusal is final', async () => {
+  const sent = [], waits = [];
+  let answers;
+  const fetch = async (url, init) => { sent.push(init); const next = answers.shift(); if (next instanceof Error) throw next; return next(); };
+  const deleteUser = cognitoSignIn(issuer, { credentials, fetch, sleep: async (ms) => { waits.push(ms); } });
+  const again = () => { sent.length = 0; waits.length = 0; };
+  // a failed connection, then Cognito's own failure, then done
+  answers = [new TypeError('fetch failed'), () => Response.json({ __type: 'InternalErrorException' }, { status: 500 }), () => Response.json({})];
+  await deleteUser('cognito-ada');
+  assert.equal(sent.length, 3);
+  assert.ok(waits.length === 2 && waits[0] >= 250 && waits[0] < 350 && waits[1] >= 1000 && waits[1] < 1100, String(waits));
+  assert.ok(sent.every((init) => init.signal instanceof AbortSignal && /^AWS4-HMAC-SHA256 /.test(init.headers.authorization)));
+  // throttled each time, or timed out each time: the last answer is the failure
+  again();
+  answers = Array.from({ length: 3 }, () => () => Response.json({ __type: 'com.amazonaws#TooManyRequestsException', message: 'Rate exceeded' }, { status: 400 }));
+  await assert.rejects(deleteUser('cognito-ada'), /^Error: Cognito answered 400: com\.amazonaws#TooManyRequestsException Rate exceeded$/);
+  assert.deepEqual([sent.length, waits.length], [3, 2]);
+  again();
+  answers = Array.from({ length: 3 }, () => new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+  await assert.rejects(deleteUser('cognito-ada'), { name: 'TimeoutError' });
+  assert.equal(sent.length, 3);
+  // a 429 counts as throttling
+  again();
+  answers = [() => new Response('', { status: 429 }), () => Response.json({ __type: 'UserNotFoundException' }, { status: 400 })];
+  await deleteUser('cognito-ada');
+  assert.equal(sent.length, 2);
+  // refused outright: no second try
+  again();
+  answers = [() => Response.json({ __type: 'NotAuthorizedException', message: 'Not allowed.' }, { status: 400 })];
+  await assert.rejects(deleteUser('cognito-ada'), /NotAuthorizedException/);
+  assert.deepEqual([sent.length, waits.length], [1, 0]);
 });

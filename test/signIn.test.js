@@ -30,7 +30,7 @@ globalThis.window = {
 const { challengeOf, randomVerifier, resetPassword, signIn, signOut, startAuth, accessToken } = await import('../src/lib/auth.js');
 const { api } = await import('../src/lib/api.js');
 const { useAuth } = await import('../src/state/auth.js');
-const { deleteAccount, useProfile } = await import('../src/state/profile.js');
+const { SIGN_IN_KEPT, deleteAccount, useProfile } = await import('../src/state/profile.js');
 
 const DOMAIN = 'https://sign-in.example.com', MCP = 'http://localhost:3102/mcp', SCOPE = `${MCP}/tools`, CLIENT = 'page-client';
 const HOSTED = { mode: 'hosted', domain: DOMAIN, clientId: CLIENT, resource: MCP, scope: SCOPE };
@@ -247,7 +247,7 @@ test('sign-out forgets the user on this device, their state and their sign-in, a
   assert.equal(new URL(page.left).pathname, '/logout');
 });
 
-test('deleting the account: the confirmed call, then the user forgotten here and the sign-in service\'s session ended with no revoke; a refusal changes nothing', async () => {
+test('deleting the account: the confirmed call, then the user forgotten here and the sign-in service\'s session ended with no revoke; a refusal changes nothing, and a sign-in not removed leaves the way to ask again', async () => {
   let reply;
   routes = { '/api/auth/config': HOSTED, [`${DOMAIN}/oauth2/token`]: { access_token: 'a', id_token: idToken('ada@example.com', 'ada') },
     [`${DOMAIN}/oauth2/revoke`]: {}, '/api/me': () => reply() };
@@ -258,10 +258,16 @@ test('deleting the account: the confirmed call, then the user forgotten here and
   assert.equal(await deleteAccount(), false);
   assert.deepEqual([useProfile.getState().deleting, useProfile.getState().deleteError], [false, 'Make another owner first: Acme.']);
   assert.deepEqual([page.left, localStorage.getItem('analysis-auth-refresh'), useAuth.getState().status], [null, 'refresh-ada', 'signed-in']);
+  // deleted, but its sign-in not: said so, and the user kept signed in here, so the same button can ask again
+  reply = () => Response.json({ deleted: true, signIn: false });
+  assert.equal(await deleteAccount(), false);
+  assert.deepEqual([useProfile.getState().deleting, useProfile.getState().deleteError], [false, SIGN_IN_KEPT]);
+  assert.deepEqual([page.left, localStorage.getItem('analysis-auth-refresh'), useAuth.getState().status], [null, 'refresh-ada', 'signed-in']);
   // deleted: forgotten, signed out, and off to end the sign-in service's session, which comes back to the home page
   reply = () => Response.json({ deleted: true, signIn: true });
   assert.equal(await deleteAccount(), true);
-  assert.deepEqual(to('/api/me').map((c) => [c.init.method, JSON.parse(c.init.body), bearer(c)]), Array(2).fill(['DELETE', { confirm: 'delete' }, 'Bearer a']));
+  assert.deepEqual(to('/api/me').map((c) => [c.init.method, JSON.parse(c.init.body), bearer(c)]), Array(3).fill(['DELETE', { confirm: 'delete' }, 'Bearer a']));
+  assert.deepEqual([useProfile.getState().deleting, useProfile.getState().deleteError], [false, null]);
   assert.deepEqual(to(`${DOMAIN}/oauth2/revoke`), []);
   assert.deepEqual(localStorage.keys(), Object.keys(DEVICE).sort());
   assert.equal(useAuth.getState().status, 'signed-out');

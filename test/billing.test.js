@@ -327,7 +327,7 @@ test('an event finds its organization by the stored customer, else by the metada
   assert.equal(warned.mock.calls.length, 2);
 });
 
-test('the free plan\'s tokens: granted once a month to each free organization when its members list them; none to a paid one', async () => {
+test('the free plan\'s tokens: granted once a month to each free organization when its members list them; none to a paid or a marked one', async () => {
   const { bearer, org } = await personal('fay');
   assert.deepEqual(await grants(org.id), [[freeRef(), 100]]);
   await api('/orgs', bearer);
@@ -339,9 +339,14 @@ test('the free plan\'s tokens: granted once a month to each free organization wh
   await db.run("UPDATE orgs SET plan = 'paid', billing_status = 'active' WHERE id = $1", [paid.id]);
   await api('/orgs', bearer);
   assert.deepEqual(await grants(paid.id), []);
+  // an organization an account's deletion marked is not listed, and is granted nothing
+  const marked = await workspace.createOrg('fay', 'Marked');
+  await db.run('UPDATE orgs SET deleted_at = $2 WHERE id = $1', [marked.id, new Date().toISOString()]);
+  assert.deepEqual((await api('/orgs', bearer)).body.map((o) => o.name), ['Personal', 'Paid Co']);
+  assert.deepEqual(await grants(marked.id), []);
 });
 
-test('deleting an account cancels the subscription of each organization it deletes; a Stripe failure does not stop it', async (t) => {
+test('deleting an account cancels the subscription of each organization it deletes; a Stripe failure does not stop it, and the same call again retries it', async (t) => {
   const { bearer: dan, org } = await personal('dan');
   await db.run("UPDATE orgs SET plan = 'paid', stripe_customer = 'cus_dan', stripe_subscription = 'sub_dan', billing_status = 'active' WHERE id = $1", [org.id]);
   // a shared organization he leaves keeps its subscription
@@ -365,6 +370,15 @@ test('deleting an account cancels the subscription of each organization it delet
   assert.equal((await billingOf(finOrg.id)).billing_status, 'past_due');
   assert.match(logged.mock.calls.map((c) => c.arguments.join(' ')).join('\n'), new RegExp(`account fin deleted, but not its billing: Stripe did not cancel the subscription of ${finOrg.id} \\(Stripe answered 500: Stripe is down\\)`));
   assert.equal((await api('/orgs', fin)).status, 401);
+  // the same call again, which a deleted account may still make: the steps run again, and the cancel goes through
+  reset();
+  assert.deepEqual(await api('/me', fin, 'DELETE', { confirm: 'delete' }), { status: 200, body: { deleted: true, signIn: true, billing: true } });
+  assert.deepEqual(stripe.calls.map((c) => [c.method, c.path]), [['DELETE', '/v1/subscriptions/sub_fin']]);
+  assert.deepEqual([(await billingOf(finOrg.id)).plan, (await billingOf(finOrg.id)).billing_status], ['free', 'canceled']);
+  // and again: nothing more is sent to Stripe
+  reset();
+  assert.deepEqual((await api('/me', fin, 'DELETE', { confirm: 'delete' })).body, { deleted: true, signIn: true, billing: true });
+  assert.deepEqual(stripe.calls, []);
 
   // a subscription that starts for an organization deleted meanwhile is cancelled
   reset();
