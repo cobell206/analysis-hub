@@ -7,10 +7,12 @@
 //     a fin. Pins: a column of half-pin cells, numbers only so far
 //   an open sink (air, with clearances; plate or strip fins): the whole sink in its duct, the flow only; the pictures
 //     its speed and streamlines from the side and from above, the split marked (DuctVisuals)
+import { SignIn } from '../../components/calc/SignIn.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Note, Status, StatusNote } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
 import { useCfd, startCfd } from '../../state/cfd.js';
+import { useNeedsSignIn } from '../../state/auth.js';
 import { useThermal } from '../../state/thermal.js';
 import { isPin } from '../../lib/thermal/design.js';
 import { fmt } from '../../lib/format.js';
@@ -47,9 +49,9 @@ function duration(d) {
 }
 
 // Before there is a result for this design: the button and how long the run takes, or why it can't run here; its
-// progress while it runs; why it failed.
+// progress while it runs; why it failed. Hosted and signed out, Sign in in the button's place.
 function CfdStart() {
-  const { d, job, error, why, busy } = useCheck(), p = job?.progress;
+  const { d, job, error, why, busy } = useCheck(), p = job?.progress, signedOut = useNeedsSignIn();
   const failed = error || (job?.status === 'failed' ? job.error || 'The run failed.' : null);
   let body;
   if (why) body = <p className="cfd-start__why"><Icon name="info" />{why}</p>;
@@ -65,7 +67,7 @@ function CfdStart() {
     body = <>
       {failed && <StatusNote state="crit" label="Problem">{failed}</StatusNote>}
       <div className="cfd-start__go">
-        <Button variant="primary" icon="play" onClick={() => startCfd('base')}>{failed ? 'Run again' : 'Run CFD check'}</Button>
+        {signedOut ? <SignIn /> : <Button variant="primary" icon="play" onClick={() => startCfd('base')}>{failed ? 'Run again' : 'Run CFD check'}</Button>}
         <span className="cfd-start__time">{duration(d)}</span>
       </div>
     </>;

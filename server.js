@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { createScreen } from './server/screen.js';
 import { mcpRouter } from './server/mcp.js';
 import { optimizeRouter, studyHandlers } from './server/study.js';
-import { authConfig, hostedAuth } from './server/auth.js';
+import { authConfig, hostedAuth, pageAuthRouter } from './server/auth.js';
 import { mountHosted } from './server/hosted.js';
 import { localOnly } from './server/local.js';
 import { dbConfig, openDb, openPostgres } from './server/pg.js';
@@ -72,6 +72,7 @@ if (auth) {
   const parts = createParts(root, { keep: () => workspace.cfdParts() }), partJobs = createPartJobs(root, state, { parts, runs: { put } });
   app.get('/api/health', (req, res) => res.json({ ok: true }));
   app.use('/api', ...localOnly());
+  app.use('/api', pageAuthRouter(null));
   app.use('/api', projectsRouter(workspace, undefined, { tokens: createTokens(db) }));
   app.use('/api', screen.router);
   app.use('/api/cfd/parts', parts.router);

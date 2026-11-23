@@ -1,13 +1,16 @@
 // The Projects page reserves space for the organization's projects and the picked project's saved calculations.
-// Projects and calculations can be renamed and deleted here, with restorable items listed below both tiles.
+// Projects and calculations can be renamed and deleted here, with restorable items listed below both tiles. Hosted
+// and signed out, the page reads nothing: both tiles stay empty, with Sign in at the head of the page.
 import { useLayoutEffect, useState } from 'react';
 import { Bento, Section, Tile, TitleRow } from '../../components/layout/Bento.jsx';
+import { SignIn } from '../../components/calc/SignIn.jsx';
 import { Button, IconButton } from '../../components/ui/Button.jsx';
 import { Ph, StatusNote } from '../../components/ui/display.jsx';
 import { TextInput } from '../../components/ui/fields.jsx';
 import { Picker } from '../../components/ui/Picker.jsx';
 import { cx, plural } from '../../lib/format.js';
 import { go, navigate } from '../../lib/route.js';
+import { useNeedsSignIn } from '../../state/auth.js';
 import { KINDS } from '../../state/kinds.js';
 import {
   addProject, loadProjects, openCalculation, removeCalculation, removeProject, renameCalculation, renameProject,
@@ -160,15 +163,19 @@ function Deleted({ deleted }) {
   );
 }
 
+// Signed out: nothing read, nothing on its way.
+const SIGNED_OUT = { orgs: null, projects: null, previousProjects: null, projectsLoading: false, project: null, projectLoading: false, deleted: null, error: null };
+
 export function ProjectsPage() {
-  const state = useProjects();
+  const state = useProjects(), signedOut = useNeedsSignIn();
   // Cached rows are already being refreshed when the user sees them again.
   // (before the first paint, so rows kept from an earlier visit are already marked as being refreshed when seen)
-  useLayoutEffect(() => { loadProjects(); }, []);
-  return <ProjectsFrame {...state} />;
+  useLayoutEffect(() => { if (!signedOut) loadProjects(); }, [signedOut]);
+  return signedOut ? <ProjectsFrame {...state} {...SIGNED_OUT} signIn /> : <ProjectsFrame {...state} />;
 }
 
-export function ProjectsFrame({ orgs, org, projects, previousProjects, projectsLoading, project, projectLoading, selected, deleted, open, error }) {
+// signIn: Sign in heads the page in the organization picker's place.
+export function ProjectsFrame({ orgs, org, projects, previousProjects, projectsLoading, project, projectLoading, selected, deleted, open, error, signIn }) {
   const shownProjects = projects ?? previousProjects;
   const listState = shownProjects ? (projectsLoading || !projects ? 'stale' : projects.length ? undefined : 'empty')
     : projectsLoading ? 'loading' : 'empty';
@@ -178,8 +185,8 @@ export function ProjectsFrame({ orgs, org, projects, previousProjects, projectsL
   return (
     <div className="page projects-page">
       <main className="page__body">
-        <TitleRow title="Projects" status={error && <StatusNote state="crit" label="Error">{error}</StatusNote>} actions={orgs?.length > 1
-          ? <Picker label="Organization" value={org} onChange={setOrg} options={orgs.map((o) => ({ value: o.id, label: o.name }))} />
+        <TitleRow title="Projects" status={error && <StatusNote state="crit" label="Error">{error}</StatusNote>} actions={signIn ? <SignIn size="sm" />
+          : orgs?.length > 1 ? <Picker label="Organization" value={org} onChange={setOrg} options={orgs.map((o) => ({ value: o.id, label: o.name }))} />
           : null} />
         <Bento>
           <Tile as="section" aria-label="Project list" span={4} spanMd={12} className="project-list" state={listState}>

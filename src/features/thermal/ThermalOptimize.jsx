@@ -7,6 +7,7 @@
 // (within the solver's expected error, so as good), and this design, each one click to use.
 import { useMemo, useState } from 'react';
 import { Ranking } from '../../components/calc/Ranking.jsx';
+import { SignIn } from '../../components/calc/SignIn.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { StatusNote } from '../../components/ui/display.jsx';
 import { NumberInput, Switch } from '../../components/ui/fields.jsx';
@@ -16,6 +17,7 @@ import { sinkMass } from '../../lib/thermal/geometry.js';
 import { applyChanges } from '../../lib/thermal/settings.js';
 import { fmt } from '../../lib/format.js';
 import { useThermal } from '../../state/thermal.js';
+import { useNeedsSignIn } from '../../state/auth.js';
 import { isRunning, useThermalOptimize } from '../../state/thermalOptimize.js';
 import { dpOut, dpText, dpUnit } from './format.js';
 
@@ -50,6 +52,8 @@ export function ThermalOptimize({ design, result, state }) {
   const setLimit = (q, v) => setEdited((e) => ({ ...e, [goal]: { ...e[goal], [q]: v } }));
   const toggle = (p) => setPicked(paths.includes(p) ? paths.filter((x) => x !== p) : [...paths, p]);
   const { job, ran, error, run, cancel } = useThermalOptimize(), running = isRunning(job);
+  // (it runs on the server: hosted, Sign in takes the run button's place until the user is signed in)
+  const signedOut = useNeedsSignIn();
   const start = () => run(problem(design, { goal, paths, limits, robust }));
 
   // the run's answer, for the problem it was asked
@@ -96,6 +100,7 @@ export function ThermalOptimize({ design, result, state }) {
       <div className="opt-setup__run">
         {running
           ? <><span className="opt-progress" aria-live="polite"><Icon name="spinner" className="icon-spin" />{progressText(job)}</span><Button size="sm" onClick={cancel}>Stop</Button></>
+          : signedOut ? <SignIn />
           : <Button variant="primary" icon="play" disabled={!paths.length || pressureWaiting} onClick={start}>{`Find the ${GOALS[goal].label.toLowerCase()} design`}</Button>}
         {!paths.length && <span className="opt-progress">Pick a setting to change.</span>}
       </div>

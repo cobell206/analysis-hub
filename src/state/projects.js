@@ -4,6 +4,7 @@
 // project picked and the open calculations are remembered on this device.
 import { useMemo } from 'react';
 import { create } from 'zustand';
+import { api } from '../lib/api.js';
 import { loadJSON, saveJSON } from '../lib/format.js';
 import { navigate } from '../lib/route.js';
 import { KINDS } from './kinds.js';
@@ -28,7 +29,7 @@ const get = useProjects.getState, set = useProjects.setState;
 const keep = () => { const { org, selected, open } = get(); saveJSON(KEY, { org, selected, open }); };
 
 const call = async (url, method = 'GET', body) => {
-  const res = await fetch(url, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) }), data = await res.json().catch(() => ({}));
+  const res = await api(url, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) }), data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || 'The server could not do that.'), { status: res.status });
   return data;
 };

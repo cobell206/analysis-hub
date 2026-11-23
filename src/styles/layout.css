@@ -29,6 +29,8 @@
 .title-row__status { min-width: 0; font-size: var(--fs-ui); color: var(--ink-2); }
 .title-row__status-content { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); overflow: hidden; }
 .title-row__status-content > .status { flex: none; margin: 0; }
+/* a failed sign-in gives way to the page's own status */
+.title-row__sign-in:not(:first-child) { display: none; }
 .title-row__what-text, .title-row__status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Reserve the Reset slot, and keep wrapped reasons readable without moving the sections below. */
@@ -102,7 +104,11 @@
 .navbar__item:hover, .navbar__item[aria-current="page"] { color: var(--ink); background: var(--glass-fill); }
 /* the focus ring inside the link: the list scrolls, so it would clip a ring drawn outside */
 .navbar__item:focus-visible { outline-offset: -2px; }
-.navbar__theme { margin-top: auto; }
+.navbar__theme, .navbar__account { margin-top: auto; }
+/* the account, hosted only, heads the foot: the theme follows it */
+.navbar__account + .navbar__theme { margin-top: 0; }
+/* as a disabled button (button.css): a hosted server that offers the page no sign-in */
+.navbar__item:disabled, .navbar__item:disabled:hover { opacity: .45; cursor: default; background: none; color: var(--ink-2); }
 /* phones: the same parts in one row along the top of the page (--rail-w is 0 there, tokens.css) */
 @media (max-width: 620px) {
   .navbar {
@@ -113,7 +119,7 @@
   .navbar__mark { display: none; }
   .navbar__pages { flex: 1 1 0; flex-direction: row; min-width: 0; overflow: visible; }
   .navbar__pages .navbar__item { flex: 1 1 0; min-width: 0; }
-  .navbar__theme { margin-top: 0; padding-inline: var(--space-3); }
+  .navbar__theme, .navbar__account { margin-top: 0; padding-inline: var(--space-3); }
 }
 
 .page__body { --page-gap: var(--section-gap); display: flex; flex-direction: column; gap: var(--page-gap); }

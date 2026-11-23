@@ -18,15 +18,19 @@ import { startLive, startPageLive } from './state/live.js';
 import { useBeam } from './state/beam.js';
 import { useJoint } from './state/joint.js';
 import { restoreCfd } from './state/cfd.js';
+import { needsSignIn, useAuth } from './state/auth.js';
 
 // The heat sink's solver, its link to the server and its last CFD check start the first time its page is shown
-// (the beam and fasteners pages' links to the server likewise, the first time each is).
+// (the beam and fasteners pages' links to the server likewise, the first time each is). Hosted and signed out, the
+// page has no link to the server: the solver alone. (Signing in reloads the page.)
 const started = {};
 function start(page) {
   if (started[page]) return;
   started[page] = true;
-  if (page === 'projects') return;
-  if (page === 'thermal') { startSolver(); startLive(); restoreCfd(); return; }
+  const server = !needsSignIn(useAuth.getState());
+  if (page === 'thermal') startSolver();
+  if (!server || page === 'projects') return;
+  if (page === 'thermal') { startLive(); restoreCfd(); }
   if (page === 'beam') startPageLive(useBeam, 'beam');
   if (page === 'joint') startPageLive(useJoint, 'joint');
 }

@@ -69,3 +69,32 @@ test('a stored theme that is not a choice reads as match system, and a click tak
   assert.equal(now.value, 'system');
   assert.equal(next.value, 'light');
 });
+
+const { useAuth } = await import('../src/state/auth.js');
+
+test('the rail\'s foot: hosted, the account above the theme in its form, Sign in or Sign out; local, no account', (t) => {
+  // (a static render reads a store's initial state)
+  const initial = useAuth.getInitialState(), before = { ...initial };
+  t.after(() => Object.assign(initial, before));
+  const render = (state) => { Object.assign(initial, state); return renderToStaticMarkup(createElement(Navbar, { page: 'thermal' })); };
+  const buttons = (html) => [...html.matchAll(/<button [^>]*>.*?<\/button>/g)].map(([b]) => b);
+  const user = renderToStaticMarkup(createElement(Icon, { name: 'user' }));
+  const out = buttons(render({ mode: 'hosted', status: 'signed-out', email: null, canSignIn: true }));
+  assert.equal(out.length, 2);
+  assert.match(out[0], /^<button type="button" class="navbar__item navbar__account">/);
+  assert.ok(out[0].includes(`${user}<span>Sign in</span>`));
+  assert.match(out[1], /class="navbar__item navbar__theme"/);
+
+  // a hosted server that offers the page no sign-in: the same button, disabled
+  assert.match(buttons(render({ mode: 'hosted', status: 'signed-out', canSignIn: false }))[0], /navbar__account"[^>]* disabled=""/);
+
+  const signedIn = buttons(render({ mode: 'hosted', status: 'signed-in', email: 'ada@example.com', canSignIn: true }));
+  assert.equal(signedIn.length, 2);
+  assert.match(signedIn[0], /class="navbar__item navbar__account" aria-label="Sign out of ada@example\.com"/);
+  assert.ok(signedIn[0].includes(`${user}<span>Sign out</span>`));
+  assert.ok(!signedIn[0].includes('disabled'));
+
+  const local = render({ mode: 'local', status: 'signed-out', email: null, canSignIn: false });
+  assert.equal(buttons(local).length, 1);
+  assert.ok(!local.includes('navbar__account') && !local.includes('Sign in'));
+});

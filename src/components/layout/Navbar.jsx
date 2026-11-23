@@ -1,8 +1,11 @@
-// App navbar: the mark, a link to each page (an icon over its name) and the colour theme, in one glass rail fixed to
-// the window's left edge beside the workspace. On a phone the same parts run along the top of the page.
+// App navbar: the mark, a link to each page (an icon over its name) and, at its foot, the account (hosted only) and
+// the colour theme, in one glass rail fixed to the window's left edge beside the workspace. On a phone the same parts
+// run along the top of the page.
 import { useThemePreference } from '../../hooks/useTheme.js';
 import { Icon } from '../ui/Icon.jsx';
+import { signIn, signOut } from '../../lib/auth.js';
 import { PAGES, go } from '../../lib/route.js';
+import { useAuth } from '../../state/auth.js';
 
 // The theme choices, in the order a click steps through them; icon: the one on the button while it is the choice.
 const THEMES = [
@@ -41,6 +44,21 @@ function ThemeButton() {
   );
 }
 
+// The hosted page's account, in the theme button's form: Sign in, or Sign out for the user signed in (named in its
+// accessible name). The local server has no accounts, and no button.
+function AccountButton() {
+  const { mode, status, email, canSignIn } = useAuth();
+  if (mode !== 'hosted') return null;
+  const signedIn = status === 'signed-in', label = signedIn && email ? `Sign out of ${email}` : undefined;
+  return (
+    <button type="button" className="navbar__item navbar__account" aria-label={label} title={label} disabled={!signedIn && !canSignIn}
+      onClick={() => (signedIn ? signOut() : signIn())}>
+      <Icon name="user" />
+      <span>{signedIn ? 'Sign out' : 'Sign in'}</span>
+    </button>
+  );
+}
+
 // page: the one on screen (lib/route).
 export function Navbar({ page }) {
   return (
@@ -54,6 +72,7 @@ export function Navbar({ page }) {
           </a>
         ))}
       </nav>
+      <AccountButton />
       <ThemeButton />
     </header>
   );
