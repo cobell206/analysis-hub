@@ -1,20 +1,25 @@
 // The account page (/profile, on the hosted server only): the signed-in user's email (from the sign-in, lib/auth.js),
 // the name they give themselves, Reset password and Sign out; then each organization they are in, with their role and
-// its token balance, renamed here by its owners and admins; last, Delete account. Signed out, Sign in in place of all
-// of it.
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+// its token balance, renamed here by its owners and admins, and, when the server has paid plans (server/billing.js),
+// its plan, upgraded or managed here by its owners and admins on Stripe's own pages; last, Delete account. Signed
+// out, Sign in in place of all of it.
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Bento, Section, Tile } from '../../components/layout/Bento.jsx';
 import { SignIn } from '../../components/calc/SignIn.jsx';
 import { Button } from '../../components/ui/Button.jsx';
-import { Ph, StatusNote } from '../../components/ui/display.jsx';
-import { Field, TextInput } from '../../components/ui/fields.jsx';
+import { Ph, Status, StatusNote } from '../../components/ui/display.jsx';
+import { Field, Select, TextInput } from '../../components/ui/fields.jsx';
 import { Table } from '../../components/ui/Table.jsx';
 import { resetPassword, signOut } from '../../lib/auth.js';
 import { useAuth, useNeedsSignIn } from '../../state/auth.js';
-import { deleteAccount, keepAccount, loadProfile, rename, renameOrg, useProfile } from '../../state/profile.js';
+import { deleteAccount, followCheckout, keepAccount, loadProfile, openBilling, rename, renameOrg, upgrade, useProfile } from '../../state/profile.js';
 
 const NAME_MAX = 48;
 const ROLES = { owner: 'Owner', admin: 'Admin', member: 'Member' };
+const INTERVALS = [['month', 'Monthly'], ['year', 'Annual']];
+// a subscription's status that wants its owners' attention, as a mark before the plan
+const PLAN_MARKS = { past_due: ['warn', 'Past due'], unpaid: ['crit', 'Unpaid'] };
+const renewal = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
 // A name, saved as the Projects page saves one (trimmed, and nothing sent when it is unchanged), on Enter or when the
 // field is left; Escape puts back the name saved. An emptied field clears the name (onSave(null)), or, if required,
@@ -63,30 +68,55 @@ function Account({ email, me, loading, error }) {
   );
 }
 
-// One organization: its name, a field for its owners and admins; the user's role; its tokens.
-function Org({ org }) {
-  const renames = org.role === 'owner' || org.role === 'admin';
+const planName = (org) => (org.plan !== 'paid' ? 'Free' : org.interval === 'year' ? 'Paid, annual' : org.interval === 'month' ? 'Paid, monthly' : 'Paid');
+
+// An owner's or an admin's one action on the plan: on the free plan, Upgrade, with the interval picked beside it
+// (Stripe Checkout); while subscribed, Billing (Stripe's portal: the card, the interval, cancelling, invoices).
+function PlanAction({ org, busy }) {
+  const [interval, pickInterval] = useState('month');
+  if (org.subscribed) return <Button size="sm" onClick={() => openBilling(org.id)} disabled={busy}>Billing</Button>;
+  return (
+    <span className="orgs__upgrade">
+      <Select size="sm" value={interval} onChange={pickInterval} options={INTERVALS} label={`${org.name}: billing interval`} />
+      <Button size="sm" onClick={() => upgrade(org.id, interval)} disabled={busy}>Upgrade</Button>
+    </span>
+  );
+}
+
+// One organization: its name, a field for its owners and admins; the user's role; with billing, its plan (a mark
+// when past due or unpaid) and the date a paid one renews; its tokens; with billing, the owners' and admins' action.
+// busy: a Checkout or portal is being asked for.
+function Org({ org, billing, busy }) {
+  const renames = org.role === 'owner' || org.role === 'admin', mark = PLAN_MARKS[org.status];
   return (
     <tr>
       <th scope="row">{renames
         ? <NameField label={`${org.name}: name`} from={org.name} onSave={(name) => renameOrg(org.id, name)} required size="sm" />
         : org.name}</th>
       <td>{ROLES[org.role] ?? org.role}</td>
+      {billing && <td>{mark && <Status state={mark[0]} label={mark[1]} size="sm" />}{planName(org)}</td>}
+      {billing && <td className="num">{org.plan === 'paid' && org.renews ? renewal.format(new Date(org.renews)) : null}</td>}
       <td className="num">{org.tokens ?? <Ph n={4} />}</td>
+      {billing && <td className="orgs__billing">{renames && <PlanAction org={org} busy={busy} />}</td>}
     </tr>
   );
 }
 
-function Organizations({ orgs, loading, error }) {
+// billing: the server has paid plans, so each organization's plan has its columns. billingOrg: as Org's busy.
+function Organizations({ orgs, loading, error, billing, billingOrg }) {
   return (
     <Section title="Organizations">
       <Bento>
         <Tile className="orgs" state={tileState(orgs, loading)} title={failed(error)}>
           <Table className="orgs__table" reservedRows={1}>
-            <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col" className="num">Tokens</th></tr></thead>
+            <thead><tr><th scope="col">Name</th><th scope="col">Role</th>
+              {billing && <><th scope="col">Plan</th><th scope="col" className="num">Renews</th></>}
+              <th scope="col" className="num">Tokens</th>{billing && <th />}</tr></thead>
             <tbody>
-              {orgs ? orgs.map((o) => <Org key={o.id} org={o} />)
-                : <tr aria-hidden="true"><th scope="row"><Ph n={14} /></th><td><Ph n={6} /></td><td className="num"><Ph n={4} /></td></tr>}
+              {orgs ? orgs.map((o) => <Org key={o.id} org={o} billing={billing} busy={Boolean(billingOrg)} />)
+                : <tr aria-hidden="true"><th scope="row"><Ph n={14} /></th><td><Ph n={6} /></td>
+                  {billing && <><td><Ph n={6} /></td><td className="num"><Ph n={8} /></td></>}
+                  <td className="num"><Ph n={4} /></td>{billing && <td />}</tr>}
             </tbody>
           </Table>
         </Tile>
@@ -124,13 +154,16 @@ export function DeleteAccount({ email, deleting, error, open: opened = false }) 
 
 export function ProfilePage() {
   const state = useProfile(), email = useAuth((s) => s.email), signedOut = useNeedsSignIn();
+  const billing = useAuth((s) => s.billing);
   // (before the first paint, so what an earlier visit read is already marked as being read again when seen)
   useLayoutEffect(() => { if (!signedOut) loadProfile(); }, [signedOut]);
-  return <ProfileFrame {...state} email={email} signIn={signedOut} />;
+  // back from Checkout: the plan is read again until Stripe has said
+  useEffect(() => { if (!signedOut) followCheckout(); }, [signedOut]);
+  return <ProfileFrame {...state} email={email} signIn={signedOut} billing={billing} />;
 }
 
-// signIn: no one is signed in, and Sign in takes the place of the sections.
-export function ProfileFrame({ email, me, orgs, loading, accountError, orgsError, deleting, deleteError, signIn }) {
+// signIn: no one is signed in, and Sign in takes the place of the sections. billing: the server has paid plans.
+export function ProfileFrame({ email, me, orgs, loading, accountError, orgsError, deleting, deleteError, signIn, billing = false, billingOrg = null }) {
   return (
     <div className="page profile-page">
       <main className="page__body">
@@ -138,7 +171,7 @@ export function ProfileFrame({ email, me, orgs, loading, accountError, orgsError
         <h1 className="visually-hidden">Account</h1>
         {signIn ? <div><SignIn /></div> : <>
           <Account email={email} me={me} loading={loading} error={accountError} />
-          <Organizations orgs={orgs} loading={loading} error={orgsError} />
+          <Organizations orgs={orgs} loading={loading} error={orgsError} billing={billing} billingOrg={billingOrg} />
           <DeleteAccount email={email} deleting={deleting} error={deleteError} />
         </>}
       </main>

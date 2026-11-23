@@ -4,7 +4,8 @@
 // The solvers run in the browser (src/engine, in a web worker) and here, for agents: /mcp (server/mcp.js) runs the
 // same engine on a pool of threads. /api links the open page and the server (server/screen.js); /api/projects and
 // /api/calculations are what the user keeps (server/projects.js); /api/cfd runs the OpenFOAM check (server/cfd,
-// Docker). Postgres holds projects and working state. Local uses PGlite in DATA_DIR/projects (default ./data/projects);
+// Docker); hosted, /api/billing and /api/stripe/webhook are the paid plans, through Stripe (server/billing.js).
+// Postgres holds projects and working state. Local uses PGlite in DATA_DIR/projects (default ./data/projects);
 // hosted uses the configured database, with PGlite as a fallback for trying the signed-in service on a laptop.
 import express from 'express';
 import fs from 'node:fs';
@@ -15,6 +16,7 @@ import { createScreen } from './server/screen.js';
 import { mcpRouter } from './server/mcp.js';
 import { optimizeRouter, studyHandlers } from './server/study.js';
 import { authConfig, hostedAuth, pageAuthRouter } from './server/auth.js';
+import { billingConfig } from './server/billing.js';
 import { mountHosted } from './server/hosted.js';
 import { localOnly } from './server/local.js';
 import { dbConfig, openDb, openPostgres } from './server/pg.js';
@@ -36,13 +38,15 @@ app.disable('x-powered-by');
 const server = http.createServer(app);
 
 const auth = hostedAuth(authConfig());
+// paid plans through Stripe (server/billing.js): hosted only, and only with all four STRIPE_* set
+const billing = auth ? billingConfig() : null;
 const database = auth ? dbConfig() : null;
 const data = process.env.DATA_DIR || path.join(root, 'data');
 const db = database ? await openPostgres(database) : await openDb(path.join(data, 'projects'));
 const workspace = createWorkspace(db);
 let screen;
 if (auth) {
-  await mountHosted(app, db, workspace, auth);
+  await mountHosted(app, db, workspace, auth, { billing });
 } else {
   const [org] = await workspace.enter(LOCAL_USER, 'Local');
   const store = createStore(db), state = store.of(LOCAL_USER, org.id);
@@ -100,7 +104,7 @@ server.listen(PORT, HOST, () => {
   if (auth) {
     const label = database?.endpoint ? 'Aurora DSQL' : database ? 'Postgres' : 'PGlite';
     const publicUrl = (value) => { const url = new URL(value); return url.origin + url.pathname; };
-    console.log(`Heat sink designer (hosted) at ${address}, issuer ${publicUrl(auth.config.issuer)}, MCP ${publicUrl(auth.config.resource)}, database ${label}`);
+    console.log(`Heat sink designer (hosted) at ${address}, issuer ${publicUrl(auth.config.issuer)}, MCP ${publicUrl(auth.config.resource)}, database ${label}, billing ${billing ? 'Stripe' : 'off'}`);
   } else console.log(`Heat sink designer (${isProd ? 'production' : 'dev'}) at ${address}`);
 });
 for (const sig of ['SIGTERM', 'SIGINT']) {

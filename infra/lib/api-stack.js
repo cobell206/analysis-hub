@@ -16,7 +16,8 @@ import logs from 'aws-cdk-lib/aws-logs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 export class ApiStack extends cdk.Stack {
-  constructor(scope, id, { clusterArn, clusterEndpoint, files, mcpUrl, authIssuer, authScope, ...props }) {
+  // stripe: the STRIPE_* environment for paid plans (server/billing.js), all four or empty for none (bin/app.js)
+  constructor(scope, id, { clusterArn, clusterEndpoint, files, mcpUrl, authIssuer, authScope, stripe = {}, ...props }) {
     super(scope, id, props);
     const fn = new lambda.DockerImageFunction(this, 'Server', {
       code: lambda.DockerImageCode.fromImageAsset(root, { file: 'infra/lambda.Dockerfile', platform: ecrAssets.Platform.LINUX_ARM64 }),
@@ -27,6 +28,7 @@ export class ApiStack extends cdk.Stack {
         AUTH_ISSUER: authIssuer, MCP_URL: mcpUrl, AUTH_SCOPE: authScope,
         SOLVER_THREADS: '2',
         DSQL_ENDPOINT: clusterEndpoint, FILES_BUCKET: files.bucketName,
+        ...stripe,
       },
       logGroup: new logs.LogGroup(this, 'Logs', { retention: logs.RetentionDays.ONE_MONTH, removalPolicy: cdk.RemovalPolicy.DESTROY }),
     });

@@ -1,0 +1,367 @@
+// Paid plans on the hosted service (server/billing.js), over HTTP with an in-memory database and a stand-in for
+// Stripe's API (nothing calls Stripe): the configuration, all or none; the webhook's signature; each event moving an
+// organization's plan, a replay doing nothing and a paid invoice granting its tokens once; Checkout and the portal as
+// Stripe would be asked for them, for owners and admins only, and not twice for one subscription; the free plan's
+// monthly tokens; deleting an account cancelling its organizations' subscriptions; and the server with billing off.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import express from 'express';
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
+import { authConfig, hostedAuth } from '../server/auth.js';
+import { TOKEN_DEFAULTS, billingConfig, planTokens, signatureError, stripeForm, stripeSignature } from '../server/billing.js';
+import { mountHosted } from '../server/hosted.js';
+import { openDb } from '../server/pg.js';
+import { createWorkspace } from '../server/workspace.js';
+
+const issuer = 'https://issuer.example', resource = 'https://designer.example/mcp';
+const { publicKey, privateKey } = await generateKeyPair('RS256');
+const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), kid: 'test' }] });
+const token = (sub) => new SignJWT({ sub, username: sub, token_use: 'access' }).setProtectedHeader({ alg: 'RS256', kid: 'test' })
+  .setIssuer(issuer).setAudience(resource).setExpirationTime('5m').sign(privateKey);
+const ENV = { STRIPE_SECRET_KEY: 'sk_test_key', STRIPE_WEBHOOK_SECRET: 'whsec_test_secret', STRIPE_PRICE_MONTHLY: 'price_month', STRIPE_PRICE_ANNUAL: 'price_year' };
+const SECRET = ENV.STRIPE_WEBHOOK_SECRET, cfg = billingConfig(ENV);
+const auth = hostedAuth(authConfig({ AUTH_ISSUER: issuer, MCP_URL: resource, AUTH_CLIENT_ID: 'page', AUTH_DOMAIN: 'https://sign-in.example' }), keys);
+
+// Stripe's side: every request as { method, path, auth, key, form }, answered by `answer` (by method and path)
+const stripe = { calls: [], answer: null };
+const reset = (answer) => { stripe.calls = []; stripe.answer = answer; };
+let made = 0;
+const ANSWERS = (method, path) => {
+  if (method === 'POST' && path === '/v1/customers') return { id: `cus_${++made}` };
+  if (method === 'POST' && path === '/v1/checkout/sessions') return { id: 'cs_1', url: 'https://checkout.stripe.com/c/pay/cs_1' };
+  if (method === 'POST' && path === '/v1/billing_portal/sessions') return { id: 'bps_1', url: 'https://billing.stripe.com/p/session/bps_1' };
+  if (method === 'DELETE' && path.startsWith('/v1/subscriptions/')) return { id: path.split('/').pop(), status: 'canceled' };
+  return null;
+};
+const stripeFetch = async (url, init) => {
+  const u = new URL(url), headers = init.headers;
+  stripe.calls.push({ method: init.method, path: u.pathname, origin: u.origin, auth: headers.Authorization, key: headers['Idempotency-Key'] ?? null,
+    type: headers['Content-Type'] ?? null, form: init.body ? Object.fromEntries(new URLSearchParams(init.body)) : null });
+  const value = (stripe.answer ?? ANSWERS)(init.method, u.pathname);
+  if (value instanceof Response) return value;
+  return value ? Response.json(value) : Response.json({ error: { message: 'No such thing' } }, { status: 404 });
+};
+
+const db = await openDb(), workspace = createWorkspace(db);
+const deleteSignIn = async () => {};
+const listen = async (options) => {
+  const app = express();
+  await mountHosted(app, db, workspace, auth, { deleteSignIn, ...options });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server;
+};
+const [on, off] = [await listen({ billing: cfg, stripeFetch }), await listen()];
+after(async () => { on.close(); off.close(); await db.close(); });
+const apiOn = (server) => async (path, bearer, method = 'GET', body) => {
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/api${path}`, { method, headers: {
+    ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+  }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, body: await res.json() };
+};
+const [api, apiOff] = [apiOn(on), apiOn(off)];
+
+// A webhook delivery: the event as Stripe signs it (or with what signs it changed)
+const T = () => Math.floor(Date.now() / 1000);
+const deliver = async (event, { secret = SECRET, t = T(), header, body = JSON.stringify(event), server = on } = {}) => {
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/api/stripe/webhook`, { method: 'POST', body,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...(header === null ? {} : { 'Stripe-Signature': header ?? stripeSignature(body, secret, t) }) } });
+  return { status: res.status, body: await res.json() };
+};
+let events = 0;
+const event = (type, object, created = T()) => ({ id: `evt_${++events}`, object: 'event', type, created, data: { object } });
+const DAY = 86400;
+const subscription = (id, customer, status, { interval = 'month', end = T() + 30 * DAY, metadata = {}, basil = false } = {}) => ({
+  id, object: 'subscription', customer, status, metadata,
+  ...(basil ? {} : { current_period_end: end }),
+  items: { data: [{ price: { id: interval === 'year' ? 'price_year' : 'price_month', recurring: { interval } }, ...(basil ? { current_period_end: end } : {}) }] },
+});
+const billingOf = async (org) => (await db.query(`SELECT plan, stripe_customer, stripe_subscription, billing_status,
+  billing_interval, billing_period_end FROM orgs WHERE id = $1`, [org]))[0];
+const grants = async (org) => (await db.query("SELECT delta, ref FROM token_ledger WHERE org_id = $1 AND kind = 'grant' ORDER BY created_at, ref", [org]))
+  .map((g) => [g.ref, Number(g.delta)]);
+const freeRef = () => `free:${new Date().toISOString().slice(0, 7)}`;
+// a user's own organization, set up by their first call
+const personal = async (user) => { const bearer = await token(user); const [org] = (await api('/orgs', bearer)).body; return { bearer, org }; };
+
+test('the configuration: all four STRIPE_* or none, a clear message for a partial set; the plans\' tokens from env or their defaults', () => {
+  assert.equal(billingConfig({}), null);
+  assert.deepEqual(cfg, { secretKey: 'sk_test_key', webhookSecret: SECRET, prices: { month: 'price_month', year: 'price_year' },
+    tokens: { free: 100, month: 2000, year: 24000 } });
+  assert.throws(() => billingConfig({ ...ENV, STRIPE_PRICE_ANNUAL: '' }), /^Error: Billing needs all of STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_MONTHLY, STRIPE_PRICE_ANNUAL, or none of them: STRIPE_PRICE_ANNUAL is not set\.$/);
+  assert.throws(() => billingConfig({ STRIPE_SECRET_KEY: 'sk' }), /STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_MONTHLY, STRIPE_PRICE_ANNUAL are not set/);
+  assert.deepEqual(TOKEN_DEFAULTS, { BILLING_TOKENS_FREE: 100, BILLING_TOKENS_MONTH: 2000, BILLING_TOKENS_YEAR: 24000 });
+  assert.deepEqual(planTokens({ BILLING_TOKENS_FREE: '0', BILLING_TOKENS_MONTH: '500', BILLING_TOKENS_YEAR: '' }), { free: 0, month: 500, year: 24000 });
+  for (const bad of ['-1', '1.5', 'lots']) assert.throws(() => planTokens({ BILLING_TOKENS_MONTH: bad }), /BILLING_TOKENS_MONTH must be a whole number/);
+  // Stripe's form encoding, nested
+  assert.equal(decodeURIComponent(stripeForm({ a: 1, line_items: [{ price: 'p', quantity: 1 }], m: { org_id: 'o' }, skip: null }).toString()),
+    'a=1&line_items[0][price]=p&line_items[0][quantity]=1&m[org_id]=o');
+});
+
+test('the signature: valid; any of several v1 values; refused for the wrong secret, a stale or future time, a tampered body, or none', () => {
+  const body = Buffer.from('{"id":"evt_x"}'), now = 1_800_000_000;
+  const good = stripeSignature(body, SECRET, now), v1 = good.split('v1=')[1];
+  assert.match(good, /^t=1800000000,v1=[0-9a-f]{64}$/);
+  assert.equal(signatureError(body, good, SECRET, { now }), null);
+  // within the tolerance either way, and several v1 values (a secret being rolled) with one that matches
+  assert.equal(signatureError(body, good, SECRET, { now: now + 300 }), null);
+  const other = stripeSignature(body, 'whsec_old', now).split('v1=')[1];
+  assert.equal(signatureError(body, `t=${now},v1=${other},v0=abc,v1=${v1}`, SECRET, { now }), null);
+  assert.equal(signatureError(body, `t=${now},v1=${other}`, SECRET, { now }), 'no signature matches');
+  assert.equal(signatureError(body, stripeSignature(body, 'whsec_wrong', now), SECRET, { now }), 'no signature matches');
+  assert.equal(signatureError(body, good, SECRET, { now: now + 301 }), 'timestamp outside the tolerance');
+  assert.equal(signatureError(body, good, SECRET, { now: now - 301 }), 'timestamp outside the tolerance');
+  assert.equal(signatureError(Buffer.from('{"id":"evt_y"}'), good, SECRET, { now }), 'no signature matches');
+  for (const header of [undefined, '', `v1=${v1}`, `t=${now}`, `t=soon,v1=${v1}`]) assert.notEqual(signatureError(body, header, SECRET, { now }), null, header);
+  // (a v1 that is not 64 hex digits is no match, not an error)
+  assert.equal(signatureError(body, `t=${now},v1=${v1.slice(2)}`, SECRET, { now }), 'no signature matches');
+});
+
+test('the webhook over HTTP: 400 for a bad signature, nothing recorded; 200 for a good one, and an unknown event ignored', async () => {
+  const e = event('customer.created', { id: 'cus_nobody' });
+  for (const opts of [{ secret: 'whsec_wrong' }, { t: T() - 301 }, { header: null }, { body: JSON.stringify({ ...e, type: 'invoice.paid' }), header: stripeSignature(JSON.stringify(e), SECRET) }]) {
+    const r = await deliver(e, opts);
+    assert.equal(r.status, 400, JSON.stringify(opts));
+    assert.match(r.body.error, /^Signature: /);
+  }
+  assert.equal((await db.query('SELECT 1 FROM stripe_events WHERE id = $1', [e.id])).length, 0);
+  assert.deepEqual(await deliver(e), { status: 200, body: { received: true } });
+  assert.equal((await db.query('SELECT type FROM stripe_events WHERE id = $1', [e.id]))[0].type, 'customer.created');
+  // signed, but not an event
+  assert.equal((await deliver({ hello: 'world' })).status, 400);
+});
+
+test('checkout: a customer made once with the org in its metadata, then a Checkout Session as Stripe expects it; annual too', async () => {
+  reset();
+  const { bearer, org } = await personal('owen');
+  const r = await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' });
+  assert.deepEqual(r, { status: 200, body: { url: 'https://checkout.stripe.com/c/pay/cs_1' } });
+  const [customer, session] = stripe.calls;
+  assert.deepEqual([customer.method, customer.origin, customer.path, customer.auth, customer.type, customer.key, customer.form],
+    ['POST', 'https://api.stripe.com', '/v1/customers', 'Bearer sk_test_key', 'application/x-www-form-urlencoded', `customer-${org.id}`, { 'metadata[org_id]': org.id }]);
+  const cus = (await billingOf(org.id)).stripe_customer;
+  assert.match(cus, /^cus_\d+$/);
+  assert.deepEqual([session.method, session.path, session.auth], ['POST', '/v1/checkout/sessions', 'Bearer sk_test_key']);
+  assert.match(session.key, /^checkout-[0-9a-f-]{36}$/);
+  assert.deepEqual(session.form, {
+    mode: 'subscription', customer: cus, client_reference_id: org.id,
+    'line_items[0][price]': 'price_month', 'line_items[0][quantity]': '1',
+    success_url: 'https://designer.example/profile?billing=done', cancel_url: 'https://designer.example/profile',
+    'metadata[org_id]': org.id, 'subscription_data[metadata][org_id]': org.id,
+  });
+  // again, annual: the same customer, a new key
+  reset();
+  assert.equal((await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'year' })).status, 200);
+  assert.deepEqual(stripe.calls.map((c) => c.path), ['/v1/checkout/sessions']);
+  assert.equal(stripe.calls[0].form['line_items[0][price]'], 'price_year');
+  assert.notEqual(stripe.calls[0].key, session.key);
+  // nothing to Stripe for a bad interval
+  reset();
+  for (const interval of [undefined, 'week', 'Month']) assert.equal((await api('/billing/checkout', bearer, 'POST', { org: org.id, interval })).status, 400);
+  assert.deepEqual(stripe.calls, []);
+});
+
+test('checkout and the portal: owners and admins only (a member 403, anyone else 404); the portal needs a customer', async () => {
+  const { bearer: olga, org } = await personal('olga');
+  const [mia, ada, eve] = await Promise.all(['mia', 'ada', 'eve'].map(token));
+  await workspace.setMember('olga', org.id, 'mia', 'member');
+  await workspace.setMember('olga', org.id, 'ada', 'admin');
+  reset();
+  for (const path of ['/billing/checkout', '/billing/portal']) {
+    assert.deepEqual(await api(path, mia, 'POST', { org: org.id, interval: 'month' }), { status: 403, body: { error: 'Only an owner or an admin manages billing.' } });
+    assert.deepEqual(await api(path, eve, 'POST', { org: org.id, interval: 'month' }), { status: 404, body: { error: 'No such organization.' } });
+    assert.equal((await api(path, undefined, 'POST', { org: org.id })).status, 401);
+  }
+  assert.deepEqual(await api('/billing/portal', olga, 'POST', { org: org.id }), { status: 409, body: { error: 'No billing yet: upgrade first.' } });
+  assert.deepEqual(stripe.calls, []);
+  // an admin may
+  assert.equal((await api('/billing/checkout', ada, 'POST', { org: org.id, interval: 'year' })).status, 200);
+  reset();
+  const portal = await api('/billing/portal', ada, 'POST', { org: org.id });
+  assert.deepEqual(portal, { status: 200, body: { url: 'https://billing.stripe.com/p/session/bps_1' } });
+  const [call] = stripe.calls;
+  assert.deepEqual([call.method, call.path, call.auth, call.form],
+    ['POST', '/v1/billing_portal/sessions', 'Bearer sk_test_key', { customer: (await billingOf(org.id)).stripe_customer, return_url: 'https://designer.example/profile' }]);
+  assert.match(call.key, /^portal-[0-9a-f-]{36}$/);
+});
+
+test('Stripe not answering: a 5xx sent once more with the same key, then a 502 with nothing said of Stripe\'s answer', async (t) => {
+  const { bearer, org } = await personal('sid');
+  const logged = t.mock.method(console, 'error', () => {});
+  let failures = 1;
+  reset((method, path) => (path === '/v1/customers' && failures-- > 0 ? new Response('{}', { status: 503 }) : ANSWERS(method, path)));
+  assert.equal((await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' })).status, 200);
+  assert.deepEqual(stripe.calls.map((c) => [c.path, c.key]), [['/v1/customers', `customer-${org.id}`], ['/v1/customers', `customer-${org.id}`], ['/v1/checkout/sessions', stripe.calls[2].key]]);
+  reset(() => Response.json({ error: { message: 'Invalid API Key provided: sk_test_***' } }, { status: 401 }));
+  assert.deepEqual(await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' }), { status: 502, body: { error: 'The payment service did not answer. Try again.' } });
+  assert.equal(stripe.calls.length, 1);
+  assert.match(logged.mock.calls.at(-1).arguments.join(' '), /billing: checkout: Stripe answered 401: Invalid API Key/);
+});
+
+test('events move the plan: checkout links the subscription, then created, updated, past due, unpaid and deleted', async () => {
+  reset();
+  const { bearer, org } = await personal('pat');
+  await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' });
+  const cus = (await billingOf(org.id)).stripe_customer, end = T() + 30 * DAY, t0 = T();
+  assert.deepEqual(await billingOf(org.id), { plan: null, stripe_customer: cus, stripe_subscription: null, billing_status: null, billing_interval: null, billing_period_end: null });
+
+  await deliver(event('checkout.session.completed', { id: 'cs_1', object: 'checkout.session', mode: 'subscription', customer: cus, subscription: 'sub_1', client_reference_id: org.id }, t0));
+  assert.deepEqual(await billingOf(org.id), { plan: null, stripe_customer: cus, stripe_subscription: 'sub_1', billing_status: null, billing_interval: null, billing_period_end: null });
+  // created incomplete, updated active, in the same second, the updated one first: active stays
+  await deliver(event('customer.subscription.updated', subscription('sub_1', cus, 'active', { end }), t0 + 1));
+  await deliver(event('customer.subscription.created', subscription('sub_1', cus, 'incomplete', { end }), t0 + 1));
+  const paid = { plan: 'paid', stripe_customer: cus, stripe_subscription: 'sub_1', billing_status: 'active', billing_interval: 'month', billing_period_end: new Date(end * 1000) };
+  assert.deepEqual(await billingOf(org.id), paid);
+  // the org as the page reads it
+  const [listed] = (await api('/orgs', bearer)).body;
+  assert.deepEqual(listed, { id: org.id, name: 'Personal', role: 'owner', plan: 'paid', status: 'active', interval: 'month', renews: new Date(end * 1000).toISOString(), subscribed: true });
+  // subscribed: Checkout again is a 409 that points to Billing, and Stripe is not asked
+  reset();
+  assert.deepEqual(await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'year' }), { status: 409, body: { error: 'Already subscribed: manage it in Billing.', portal: true } });
+  assert.deepEqual(stripe.calls, []);
+
+  // a renewal fails: past due, still paid (the invoice's event, then the subscription's)
+  await deliver(event('invoice.payment_failed', { id: 'in_f', object: 'invoice', customer: cus, subscription: 'sub_1' }, t0 + 10));
+  assert.deepEqual(await billingOf(org.id), { ...paid, billing_status: 'past_due' });
+  await deliver(event('customer.subscription.updated', subscription('sub_1', cus, 'past_due', { end }), t0 + 11));
+  assert.deepEqual(await billingOf(org.id), { ...paid, billing_status: 'past_due' });
+  // an older event arriving late changes nothing
+  await deliver(event('customer.subscription.updated', subscription('sub_1', cus, 'active', { end }), t0 + 5));
+  assert.equal((await billingOf(org.id)).billing_status, 'past_due');
+  // unpaid: back to free, still subscribed (its owners fix it in the portal)
+  await deliver(event('customer.subscription.updated', subscription('sub_1', cus, 'unpaid', { end }), t0 + 20));
+  assert.deepEqual(await billingOf(org.id), { ...paid, plan: 'free', billing_status: 'unpaid' });
+  assert.deepEqual((await api('/orgs', bearer)).body[0].subscribed, true);
+  // paid again, annual now, the period's end on its items (Stripe's API from 2025-03-31)
+  const yearEnd = T() + 365 * DAY;
+  await deliver(event('customer.subscription.updated', subscription('sub_1', cus, 'active', { interval: 'year', end: yearEnd, basil: true }), t0 + 30));
+  assert.deepEqual(await billingOf(org.id), { ...paid, billing_interval: 'year', billing_period_end: new Date(yearEnd * 1000) });
+  // deleted: free, and it stays ended whatever comes later for it
+  await deliver(event('customer.subscription.deleted', subscription('sub_1', cus, 'canceled', { interval: 'year', end: yearEnd }), t0 + 40));
+  assert.deepEqual(await billingOf(org.id), { ...paid, plan: 'free', billing_status: 'canceled', billing_interval: 'year', billing_period_end: new Date(yearEnd * 1000) });
+  await deliver(event('customer.subscription.updated', subscription('sub_1', cus, 'active', { end }), t0 + 50));
+  assert.equal((await billingOf(org.id)).billing_status, 'canceled');
+  assert.deepEqual((await api('/orgs', bearer)).body[0], { ...listed, plan: 'free', status: 'canceled', interval: 'year', renews: new Date(yearEnd * 1000).toISOString(), subscribed: false });
+
+  // a new subscription after it: Checkout is open again, and the new one's events set the plan
+  assert.equal((await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' })).status, 200);
+  await deliver(event('checkout.session.completed', { id: 'cs_2', object: 'checkout.session', mode: 'subscription', customer: cus, subscription: 'sub_2', client_reference_id: org.id }, t0 + 60));
+  await deliver(event('customer.subscription.created', subscription('sub_2', cus, 'active', { end }), t0 + 60));
+  assert.deepEqual(await billingOf(org.id), { ...paid, stripe_subscription: 'sub_2' });
+  // and a late event of the old one does not touch it
+  await deliver(event('customer.subscription.updated', subscription('sub_1', cus, 'canceled', { end }), t0 + 70));
+  assert.deepEqual(await billingOf(org.id), { ...paid, stripe_subscription: 'sub_2' });
+});
+
+test('invoice.paid grants the period\'s tokens once per invoice; a replayed event does nothing', async () => {
+  const { bearer, org } = await personal('ivy');
+  await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' });
+  const cus = (await billingOf(org.id)).stripe_customer;
+  const before = await grants(org.id);
+  assert.deepEqual(before, [[freeRef(), 100]]);
+  // paid before the subscription's own event says anything: the line's price says monthly
+  const paid = event('invoice.paid', { id: 'in_1', object: 'invoice', number: 'A-1', customer: cus, subscription: 'sub_i',
+    lines: { data: [{ price: { id: 'price_month', recurring: { interval: 'month' } } }] } });
+  assert.deepEqual(await deliver(paid), { status: 200, body: { received: true } });
+  assert.deepEqual(await grants(org.id), [...before, ['invoice:in_1', 2000]]);
+  // the same event again, and the same invoice in another event: one grant
+  await deliver(paid);
+  await deliver({ ...paid, id: 'evt_again' });
+  assert.deepEqual(await grants(org.id), [...before, ['invoice:in_1', 2000]]);
+  assert.equal((await api(`/tokens?org=${org.id}`, bearer)).body.tokens, 2100);
+  // an annual invoice, shaped as Stripe's API from 2025-03-31 has it (the subscription under parent, the price as an id)
+  await deliver(event('invoice.paid', { id: 'in_2', object: 'invoice', customer: cus, parent: { subscription_details: { subscription: 'sub_i', metadata: { org_id: org.id } } },
+    lines: { data: [{ pricing: { price_details: { price: 'price_year' } } }] } }));
+  assert.deepEqual((await grants(org.id)).at(-1), ['invoice:in_2', 24000]);
+  // an invoice that is not a subscription's grants nothing
+  await deliver(event('invoice.paid', { id: 'in_3', object: 'invoice', customer: cus, lines: { data: [] } }));
+  assert.equal((await grants(org.id)).length, 3);
+
+  // a replay does nothing even where the event alone would change something now
+  const pastDue = event('customer.subscription.updated', subscription('sub_i', cus, 'past_due'));
+  await deliver(pastDue);
+  assert.equal((await billingOf(org.id)).billing_status, 'past_due');
+  await db.run("UPDATE orgs SET billing_status = 'active', billing_event_at = NULL WHERE id = $1", [org.id]);
+  assert.deepEqual(await deliver(pastDue), { status: 200, body: { received: true } });
+  assert.equal((await billingOf(org.id)).billing_status, 'active');
+});
+
+test('an event finds its organization by the stored customer, else by the metadata; one for no organization here is 200 and logged', async (t) => {
+  const { org } = await personal('meta');
+  // no customer stored yet: the subscription's metadata names the org, and links the customer
+  await deliver(event('customer.subscription.created', subscription('sub_m', 'cus_meta', 'active', { metadata: { org_id: org.id } })));
+  assert.deepEqual([(await billingOf(org.id)).plan, (await billingOf(org.id)).stripe_customer], ['paid', 'cus_meta']);
+  // metadata naming an org that has another customer is not believed
+  const { org: other } = await personal('other');
+  await db.run("UPDATE orgs SET stripe_customer = 'cus_other' WHERE id = $1", [other.id]);
+  const warned = t.mock.method(console, 'warn', () => {});
+  const stray = event('customer.subscription.created', subscription('sub_x', 'cus_stranger', 'active', { metadata: { org_id: other.id } }));
+  assert.deepEqual(await deliver(stray), { status: 200, body: { received: true } });
+  assert.equal((await billingOf(other.id)).plan, null);
+  assert.match(warned.mock.calls[0].arguments[0], new RegExp(`customer.subscription.created ${stray.id} names no organization here \\(customer cus_stranger\\)`));
+  await deliver(event('invoice.paid', { id: 'in_x', customer: 'cus_unknown', subscription: 'sub_y', lines: { data: [] } }));
+  assert.equal(warned.mock.calls.length, 2);
+});
+
+test('the free plan\'s tokens: granted once a month to each free organization when its members list them; none to a paid one', async () => {
+  const { bearer, org } = await personal('fay');
+  assert.deepEqual(await grants(org.id), [[freeRef(), 100]]);
+  await api('/orgs', bearer);
+  await Promise.all([api('/orgs', bearer), api('/orgs', bearer)]);
+  assert.deepEqual(await grants(org.id), [[freeRef(), 100]]);
+  assert.equal((await api(`/tokens?org=${org.id}`, bearer)).body.tokens, 100);
+  // a paid organization, new this month, gets none
+  const paid = await workspace.createOrg('fay', 'Paid Co');
+  await db.run("UPDATE orgs SET plan = 'paid', billing_status = 'active' WHERE id = $1", [paid.id]);
+  await api('/orgs', bearer);
+  assert.deepEqual(await grants(paid.id), []);
+});
+
+test('deleting an account cancels the subscription of each organization it deletes; a Stripe failure does not stop it', async (t) => {
+  const { bearer: dan, org } = await personal('dan');
+  await db.run("UPDATE orgs SET plan = 'paid', stripe_customer = 'cus_dan', stripe_subscription = 'sub_dan', billing_status = 'active' WHERE id = $1", [org.id]);
+  // a shared organization he leaves keeps its subscription
+  const { org: team } = await personal('tia');
+  await workspace.setMember('tia', team.id, 'dan', 'admin');
+  await db.run("UPDATE orgs SET plan = 'paid', stripe_subscription = 'sub_team', billing_status = 'active' WHERE id = $1", [team.id]);
+  reset();
+  assert.deepEqual(await api('/me', dan, 'DELETE', { confirm: 'delete' }), { status: 200, body: { deleted: true, signIn: true, billing: true } });
+  assert.deepEqual(stripe.calls.map((c) => [c.method, c.path, c.auth, c.form]), [['DELETE', '/v1/subscriptions/sub_dan', 'Bearer sk_test_key', null]]);
+  assert.deepEqual([(await billingOf(org.id)).plan, (await billingOf(org.id)).billing_status], ['free', 'canceled']);
+  assert.equal((await billingOf(team.id)).billing_status, 'active');
+
+  // Stripe failing: the account is deleted all the same, billing false, logged
+  const { bearer: fin, org: finOrg } = await personal('fin');
+  await db.run("UPDATE orgs SET stripe_subscription = 'sub_fin', billing_status = 'past_due', plan = 'paid' WHERE id = $1", [finOrg.id]);
+  const logged = t.mock.method(console, 'error', () => {});
+  reset(() => Response.json({ error: { message: 'Stripe is down' } }, { status: 500 }));
+  assert.deepEqual(await api('/me', fin, 'DELETE', { confirm: 'delete' }), { status: 200, body: { deleted: true, signIn: true, billing: false } });
+  assert.equal(stripe.calls.length, 2);
+  assert.ok((await db.query('SELECT deleted_at FROM users WHERE id = $1', ['fin']))[0].deleted_at);
+  assert.equal((await billingOf(finOrg.id)).billing_status, 'past_due');
+  assert.match(logged.mock.calls.map((c) => c.arguments.join(' ')).join('\n'), new RegExp(`account fin deleted, but not its billing: Stripe did not cancel the subscription of ${finOrg.id} \\(Stripe answered 500: Stripe is down\\)`));
+  assert.equal((await api('/orgs', fin)).status, 401);
+
+  // a subscription that starts for an organization deleted meanwhile is cancelled
+  reset();
+  await db.run("UPDATE orgs SET stripe_customer = 'cus_late', stripe_subscription = NULL, billing_status = NULL WHERE id = $1", [org.id]);
+  await deliver(event('customer.subscription.created', subscription('sub_late', 'cus_late', 'active')));
+  assert.deepEqual(stripe.calls.map((c) => [c.method, c.path]), [['DELETE', '/v1/subscriptions/sub_late']]);
+});
+
+test('billing off: no billing routes, no webhook, no plans on the organizations, and the page is not told of billing', async () => {
+  const bearer = await token('nora');
+  const orgs = (await apiOff('/orgs', bearer)).body;
+  assert.deepEqual(Object.keys(orgs[0]).sort(), ['id', 'name', 'role']);
+  assert.deepEqual(await grants(orgs[0].id), []);
+  for (const path of ['/billing/checkout', '/billing/portal']) {
+    assert.deepEqual(await apiOff(path, bearer, 'POST', { org: orgs[0].id, interval: 'month' }), { status: 404, body: { error: 'Not part of the hosted service yet.' } });
+  }
+  // the webhook's path is behind the token guard like any other
+  assert.equal((await deliver(event('invoice.paid', { id: 'in_off' }), { server: off })).status, 401);
+  assert.equal((await apiOff('/auth/config')).body.billing, undefined);
+  assert.equal((await api('/auth/config')).body.billing, true);
+  // and the delete answer has no billing step
+  assert.deepEqual((await apiOff('/me', bearer, 'DELETE', { confirm: 'delete' })).body, { deleted: true, signIn: true });
+});

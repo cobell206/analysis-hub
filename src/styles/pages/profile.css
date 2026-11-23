@@ -7,3 +7,7 @@
 /* deleting the account: the email typed to confirm, then the final button and Keep, as one group of controls that
    lines up with the field, not its label */
 .delete-account__confirm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); }
+/* with paid plans: each organization's one action on its plan, last in its row; Upgrade with the interval picked
+   beside it, as one group of controls */
+.orgs__billing { text-align: right; white-space: nowrap; }
+.orgs__upgrade { display: inline-flex; align-items: center; gap: var(--space-4); }

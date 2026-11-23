@@ -2,7 +2,8 @@
 // server has one user and no accounts. `userOf(req)` names the caller; `before` runs first (hosted.js sets the user up).
 //   GET    /api/me        { id, name, created }
 //   PATCH  /api/me        { name } → the same: a name (trimmed, 1 to LIMITS.name characters), or null or '' to clear it
-//   DELETE /api/me        { confirm: 'delete' } → { deleted: true, <step>: whether it was done, for each step }
+//   DELETE /api/me        { confirm: 'delete' } → { deleted: true, <step>: whether it was done, for each step (signIn;
+//                         billing, with billing on) }
 //                         Anything else is a 400, so a stray call deletes nothing. 409 with { error, orgs } while the
 //                         user is the only owner of an organization others are in (workspace.removeAccount).
 import express from 'express';
@@ -14,10 +15,12 @@ const gone = () => bad('No such user.', 404);
 const view = (u) => ({ id: u.id, name: u.name ?? null, created: new Date(u.created_at).toISOString() });
 
 // What else deleting an account undoes, once its rows are marked: steps run in order, each { name, run(account) },
-// account { user, username }. A step that fails is logged and answered as false; the account stays deleted, and
-// hosted.js refuses it from then on. Billing adds its own here (cancel the subscription).
-export const deletionSteps = ({ deleteSignIn }) => [
+// account { user, username, orgs (the organizations marked deleted with it), left (those it left) }. A step that fails
+// is logged and answered as false; the account stays deleted, and hosted.js refuses it from then on. With billing on
+// (server/billing.js), cancelBilling(orgs) cancels the subscriptions of the organizations deleted.
+export const deletionSteps = ({ deleteSignIn, cancelBilling }) => [
   { name: 'signIn', run: ({ username }) => deleteSignIn(username) },
+  ...(cancelBilling ? [{ name: 'billing', run: ({ orgs }) => cancelBilling(orgs) }] : []),
 ];
 
 export function meRouter(db, userOf, { before = [], workspace, steps = [] } = {}) {
@@ -36,8 +39,10 @@ export function meRouter(db, userOf, { before = [], workspace, steps = [] } = {}
   if (workspace) r.delete('/me', ...before, body, async (req, res) => {
     if ((req.body || {}).confirm !== 'delete') throw bad('confirm: "delete".');
     const account = { user: userOf(req), username: req.auth?.extra?.username ?? null };
+    const removed = await workspace.removeAccount(account.user);
     // (two at once: the second finds it done)
-    if (!await workspace.removeAccount(account.user)) throw bad('Account deleted', 401);
+    if (!removed) throw bad('Account deleted', 401);
+    Object.assign(account, removed);
     const done = {};
     for (const step of steps) {
       try {
