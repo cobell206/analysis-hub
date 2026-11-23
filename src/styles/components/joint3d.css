@@ -1,0 +1,15 @@
+/* The fasteners view (lib/joint3d/viewport.js): the labels and dimensions over its canvas. The canvas, the gizmo and
+   the dimension box are the 3D view's own (view3d.css). */
+.joint3d__canvas--fixed { cursor: default; }
+.joint3d__dims { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; stroke: var(--ink-2); stroke-width: 1; }
+.joint3d__labels { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.joint3d__label, .joint3d__dimension { position: absolute; top: 0; left: 0; visibility: hidden; }
+/* the chart's pill: the surface, an axis edge, rounded to half its height */
+.joint3d__label {
+  display: inline-flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4);
+  border: 1px solid var(--axis); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink);
+  font: 500 var(--fs-small)/16px var(--body); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+/* a check picked: its place lights up in the scene; the words step back with the rest */
+.joint3d.is-picked .joint3d__labels, .joint3d.is-picked .joint3d__dims { opacity: .4; }
+.joint3d__label .swatch { margin-right: 0; }
