@@ -134,7 +134,16 @@ export function jointHandlers(screen) {
     if (plain(spec)) return completeJoint(spec);
     throw bad('design: "current", "default" or a joint object.');
   };
-  const prepare = async ({ design, changes }) => check(applyJointChanges(await resolve(design), changes || []));
+  // A legacy bolt.tapped is converted by the design's own fastening; set by a change or a sweep, it would be dropped.
+  const refuseLegacyFastening = (spec, paths) => {
+    if (plain(spec) && plain(spec.bolt) && Object.hasOwn(spec.bolt, 'tapped') && paths.some((p) => p === 'bolt' || p === 'bolt.fastening')) {
+      throw bad('bolt.tapped is the old shape and a change to bolt.fastening would drop it: put the tapped plate last in bolt.members (material and thickness t) and set bolt.fastening in the design.');
+    }
+  };
+  const prepare = async ({ design, changes }, also = []) => {
+    refuseLegacyFastening(design, [...(changes || []).map((c) => c?.path), ...also]);
+    return check(applyJointChanges(await resolve(design), changes || []));
+  };
   const materials = Object.entries(MATERIALS).filter(([k]) => k !== 'custom').map(([value, m]) => ({ value, label: m.label, E: m.E, Sy: m.Sy, Su: m.Su }));
   const names = (series, fine) => THREADS.filter((t) => t.series === series && t.fine === fine).map((t) => t.name).join(', ');
 
@@ -175,7 +184,7 @@ export function jointHandlers(screen) {
         materials: materials.concat({ value: 'custom', label: 'Custom: E (GPa), Sy and Su (MPa) beside material, on the same part' }),
       },
       paths: 'changes edit a design in order: { path, value } or { path, by }. Paths: kind, safety, bolt.thread, bolt.grade, bolt.length, bolt.count, bolt.fastening, bolt.members (the whole list) or bolt.members.<i>.t / .material (i from 0), bolt.tighten.<field>, bolt.load.axial, bolt.load.shear, bolt.muSlip, bolt.pattern.<field>, pin.d, pin.kind, pin.material, pin.shear, pin.gap, pin.clearance, pin.inner.<field>, pin.outer.<field>, pin.load.',
-      legacy: 'In a supplied design, legacy bolt.tapped is converted to a final plate of thickness length − h (with a positive minimum) for tapped fastening and dropped for nut fastening. Use bolt.members paths for changes and sweeps.',
+      legacy: 'In a supplied design, legacy bolt.tapped is converted to a final plate of thickness length − h (with a positive minimum) for tapped fastening and dropped for nut fastening; a change or sweep of bolt.fastening on such a design is refused. A design with fastening tapped and no bolt.tapped is read in the new shape: its last plate is the tapped one. Use bolt.members paths for changes and sweeps.',
       default: DEFAULT_DESIGN,
       checks: JOINT_CHECKS.map(([id, kind, required, meaning]) => ({ id, kind, required, meaning })),
       result: 'checks: each { id, label, n (capacity over demand), required, ok, demand, capacity, unit, basis }. governing: the check with the least n over required. ok: every check meets its factor. A bolted joint also gives metrics (preload and its range N, proofShare %, torque N·m, C the bolt\'s share of an axial load, boltForce, clampForce and separationLoad N), the torque\'s split, the stiffnesses and, in a tapped hole, strip (the engagement and the engagement needed for the screw to break before the threads strip) and, with a pattern, pattern (each bolt\'s tension and shear, the largest of each and the moments about the bolts\' centroid, N·m).',
@@ -186,7 +195,7 @@ export function jointHandlers(screen) {
     // one setting over a list of values, numbers or names: each value's factors, or why it can't be solved
     sweep: async ({ design, changes, path, values, from, to, steps }) => {
       checkPath(path);
-      const base = await prepare({ design, changes });
+      const base = await prepare({ design, changes }, [path]);
       let list = values;
       if (!list) {
         const cur = path.split('.').reduce((v, k) => (v == null ? v : v[k]), base);

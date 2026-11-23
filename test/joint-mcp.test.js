@@ -129,6 +129,16 @@ test('legacy tapped designs are converted on input and their edits use the new p
   assert.equal(edited.value.strip.first, 'screw');
 });
 
+test('a legacy bolt.tapped whose fastening a change or a sweep sets is refused, not dropped', async () => {
+  const design = { bolt: { tapped: { material: 'st4140' } } }, refused = /bolt\.tapped is the old shape/;
+  assert.match((await call('evaluate_joint', { design, changes: [{ path: 'bolt.fastening', value: 'tapped' }] })).error, refused);
+  assert.match((await call('evaluate_joint', { design, changes: [{ path: 'bolt', value: { fastening: 'tapped' } }] })).error, refused);
+  assert.match((await call('sweep_joint', { design, path: 'bolt.fastening', values: ['nut', 'tapped'] })).error, refused);
+  // set in the design itself, it is converted as before
+  const own = await call('evaluate_joint', { design: { bolt: { fastening: 'tapped', tapped: { material: 'st4140' } } } });
+  assert.equal(own.value.design.bolt.members.at(-1).material, 'st4140');
+});
+
 test('a partial legacy tapped joint keeps its original default length and engagement', () => {
   const design = completeJoint({ bolt: { fastening: 'tapped', tapped: { material: 'a36' } } });
   assert.equal(design.bolt.length, 40);

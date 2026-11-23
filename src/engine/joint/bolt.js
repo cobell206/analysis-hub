@@ -58,8 +58,9 @@ export function solveBolt(design) {
   const plates = b.members.map((m) => ({ ...m, mat: materialOf(m) })), last = plates.at(-1), tapped = b.fastening === 'tapped';
   const { d, P: pitch, d2, At, Ar, Ad } = t, { clamped, dw, dh } = L, Le = L.engagement;
 
-  // Table 8-7's cap-screw grip extends partway into the tapped plate.
-  const depth = tapped ? Math.min(last.t, d) / 2 : 0, grip = clamped + depth;
+  // Table 8-7's cap-screw grip extends partway into the tapped plate: half of min(t2, d), and never past the screw's
+  // end (Le = min(L - h, t2), so a screw that goes in less than a diameter grips half its engagement).
+  const depth = tapped ? Math.min(Le, d) / 2 : 0, grip = clamped + depth;
   const layers = plates.map((m) => ({ t: tapped && m === last ? depth : m.t, E: m.mat.E * 1000 }));
   const { km, pieces } = memberStiffness(layers, d, dw);
   const ld = Math.min(L.shank, grip), lt = grip - ld, kb = Ad * At * E / (Ad * lt + At * ld), C = kb / (kb + km);

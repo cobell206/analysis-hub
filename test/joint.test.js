@@ -192,12 +192,22 @@ test('a tapped hole: the grip, stripping and the engagement the screw needs', ()
   assert.ok(!r.flags.some((f) => /strip/.test(f)));
   // a short engagement strips first, and says so; into steel the screw's own threads go first
   const short = solveJoint(changed(d, 'bolt.length', 17));
-  close(short.geometry.engagement, 7); close(short.geometry.grip, 15);
+  // under a diameter engaged, the grip ends half the engagement into the plate, not past the screw's end
+  close(short.geometry.engagement, 7); close(short.geometry.grip, 13.5);
+  assert.ok(short.geometry.grip <= 17);
   assert.ok(short.flags.some((f) => /strip before the screw breaks/.test(f)));
   assert.equal(checkOf(short, 'strip').ok, false);
   const steel = solveJoint(changed(d, 'bolt.members.1.material', 'st4140'));
   close(steel.strip.internal, 0.6 * 1020 * a.internal * 15);
   assert.equal(steel.strip.mode, 'external');
+});
+
+test('a thin engagement shortens the grip: half the engagement, never past the screw\'s end', () => {
+  // 6 mm into a 20 mm tapped plate: Table 8-7's half diameter would put the grip 1 mm past the screw's end
+  const r = solveJoint(design({ fastening: 'tapped', members: [{ material: 'a36', t: 10 }, { material: 'a36', t: 20 }], length: 16 }));
+  close(r.geometry.engagement, 6); close(r.geometry.grip, 13);
+  const k = r.stiffness.pieces.at(-1);
+  close(k.z1, 13);
 });
 
 test('a protruding screw engages only the tapped plate and its shear planes stop at the plate interfaces', () => {
@@ -329,7 +339,7 @@ test('design errors, as sentences', () => {
   assert.match(designErrors(design({ thread: 'M11' })).join(' '), /Unknown thread/);
   assert.match(designErrors(design({ length: 15 })).join(' '), /too short to reach through/);
   assert.match(designErrors(design({ length: 150 })).join(' '), /nut runs out of thread/);
-  assert.deepEqual(designErrors(design({ length: 40, fastening: 'tapped' })), ['Shorter or fully threaded screw']);
+  assert.deepEqual(designErrors(design({ length: 40, fastening: 'tapped' })), ['The unthreaded shank reaches into the tapped plate. Use a shorter screw or one threaded to its head.']);
   for (const fastening of ['nut', 'tapped']) assert.match(designErrors(design({ fastening, members: [{ material: 'a36', t: 10 }] })).join(' '), /2–7 plates/);
   assert.match(designErrors(design({ load: { axial: -1, shear: 0 } })).join(' '), /can't be negative/);
   assert.match(designErrors(design({ members: [{ material: 'custom', t: 10 }, { material: 'a36', t: 10 }] })).join(' '), /Plate 1 needs/);
