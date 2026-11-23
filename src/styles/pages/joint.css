@@ -6,6 +6,12 @@
 .joint-view { position: relative; flex: 1 1 auto; min-block-size: var(--joint-view-height, 440px); border-radius: inherit; }
 .joint-view__canvas { position: absolute; inset: 0; border-radius: inherit; }
 .joint-view__head { position: absolute; top: var(--tile-pad); left: var(--tile-pad); z-index: 3; }
+/* where the browser gives no WebGL: the CFD view's message (pages/cfd.css .cfd-message), centred in the view */
+.joint-view__message, .pattern__message {
+  position: absolute; top: 50%; left: 50%; z-index: 2; translate: -50% -50%;
+  max-width: calc(100% - 2 * var(--tile-pad)); padding: var(--space-3) var(--space-6);
+  border-radius: var(--radius-md); color: var(--ink-2); font-size: var(--fs-ui);
+}
 @container workspace (min-width: 1100px) {
   .joint-figure { --joint-view-height: clamp(440px, 46cqi, 560px); }
 }

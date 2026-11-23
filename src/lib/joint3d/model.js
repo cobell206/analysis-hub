@@ -17,13 +17,15 @@ const V = (x, y, z) => new Vector3(x, y, z);
 
 // ---- colours: the tokens, read by the view (features/joint/JointView.jsx) ----
 // colors: { steel, body, edge, hatch, cone, cut (0..1: how far a section face is lifted toward white), ink, surface,
-// load, reaction, tones: [plate 1, plate 2], tapped }
+// load, tones: [plate 1, plate 2], tapped }
 
 // A section face: the part's colour lifted, hatched at 45°, with the pressure cone's region (r0 to cone(y)) lightened
-// and its edge dashed. r runs along the face from r0 to r1, y down it from yTop to yBot (mm).
+// and its edge dashed. r runs along the face from r0 to r1, y down it from yTop to yBot (mm). 24 px per mm, fewer on a
+// face so big that its canvas would pass MAX_FACE px a side.
+const MAX_FACE = 2048;
 export function canvasSection(colors, { r0, r1, yTop, yBot, tone, cone, flip }) {
   if (typeof document === 'undefined') return null;
-  const S = 24, w = Math.max(2, Math.round((r1 - r0) * S)), h = Math.max(2, Math.round((yTop - yBot) * S));
+  const S = Math.min(24, MAX_FACE / Math.max(r1 - r0, yTop - yBot, 1e-9)), w = Math.max(2, Math.round((r1 - r0) * S)), h = Math.max(2, Math.round((yTop - yBot) * S));
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const g = canvas.getContext('2d'), X = (r) => (flip ? r1 - r : r - r0) * S, Y = (y) => (yTop - y) * S;
@@ -88,6 +90,10 @@ function collector(colors, texture) {
 const shadowed = (mesh) => { mesh.castShadow = true; mesh.receiveShadow = true; return mesh; };
 
 // ---- shapes ----
+// A hex head's or nut's width across flats (mm) for thread d and bearing face dw: the bolt, its nut and the pattern's
+// heads, and the pattern's drawing (features/joint/PatternDrawing.jsx) that labels them.
+export const headWidth = (d, dw) => Math.max(1.6 * d, 1.07 * dw);
+
 // A hex prism across flats s and height h, its 30° chamfer at the top, the bottom or both: six faces and two caps.
 export function hexGeometries(s, h, { top = true, bottom = false } = {}) {
   const R = s / Math.sqrt(3), rc = 0.95 * s / 2, k = 1 / TAN30, hc = Math.min(h / 2, (R - rc) / k + 0.08);
@@ -225,7 +231,7 @@ function band(r, y0, y1) {
 export function boltModel(design, result, colors, { texture = canvasSection } = {}) {
   const c = collector(colors, texture), b = design.bolt, r = result, g = r.geometry, d = r.thread.d, P = r.thread.P;
   const L = b.length, tapped = b.fastening === 'tapped', members = b.members, n = members.length;
-  const s = Math.max(1.6 * d, 1.07 * g.dw), k = 0.64 * d, mNut = 0.84 * d, shank = Math.min(g.shank, L);
+  const s = headWidth(d, g.dw), k = 0.64 * d, mNut = 0.84 * d, shank = Math.min(g.shank, L);
   const grip = g.grip, cone = (y) => (y > 1e-6 || y < -grip - 1e-6 ? null : g.dw / 2 + TAN30 * Math.min(-y, grip + y));
   const a = Math.max(g.dw / 2 + TAN30 * grip / 2 + 0.6 * d, g.dw / 2 + 2.6 * d), thread = threadGeometry(d, P, -shank, -L);
 
@@ -396,12 +402,14 @@ export function patternPlates(design, result) {
   return { upper: box([[pt.x, pt.y]], pad), lower: box([], 1.6 * pad) };
 }
 
-// Plan (x, y) is scene (x, -z); the camera looks down y.
+// Plan (x, y) is scene (x, -z); the camera looks down y. Seen from above, only the first plate and the rim of the
+// second show: any plate further down has the second's box and lies hidden under it, so the plan draws two. The second
+// takes its colour in the joint's view: the tapped plate's when it is the tapped one.
 export function patternModel(design, result, colors) {
   const c = collector(colors, () => null), b = design.bolt, r = result, d = r.thread.d, bolts = r.pattern?.bolts ?? [];
-  const s = Math.max(1.6 * d, 1.07 * r.geometry.dw), k = 0.64 * d;
-  const { upper, lower } = patternPlates(design, result);
-  for (const [i, f, tone, yb, t] of [[0, upper, colors.tones[0], -b.members[0].t, b.members[0].t], [1, lower, colors.tones[1], -b.members[0].t - b.members[1].t, b.members[1].t]]) {
+  const s = headWidth(d, r.geometry.dw), k = 0.64 * d, [m0, m1] = b.members;
+  const { upper, lower } = patternPlates(design, result), tapped = b.fastening === 'tapped' && b.members.length === 2;
+  for (const [i, f, tone, yb, t] of [[0, upper, colors.tones[0], -m0.t, m0.t], [1, lower, tapped ? colors.tapped : colors.tones[1], -m0.t - m1.t, m1.t]]) {
     const part = c.part(`plate${i}`, 'part', yb, yb + t), cx = (f.x0 + f.x1) / 2, cy = (f.y0 + f.y1) / 2;
     const geo = new ExtrudeGeometry(plateShape({ xa: f.x0 - cx, xb: f.x1 - cx, zw: (f.y1 - f.y0) / 2, rh: 0, cut: false, rr: 3 }), { depth: t, bevelEnabled: false, curveSegments: 12 });
     geo.rotateX(-Math.PI / 2);

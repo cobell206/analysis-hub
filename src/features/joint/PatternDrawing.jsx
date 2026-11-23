@@ -2,15 +2,14 @@
 // (the bolt with the most tension and the one with the most shear in the load's colour), and over them each bolt's
 // number and the shear it takes as an arrow (the longest: the most loaded), the bolts' centroid, and the point the loads
 // act at with the transverse load's direction. Beside it, each bolt's tension and shear.
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Table } from '../../components/ui/Table.jsx';
 import { Ph } from '../../components/ui/display.jsx';
 import { useElementWidth } from '../../hooks/useElementWidth.js';
 import { usePalette } from '../../hooks/useTheme.js';
-import { patternModel, patternPlates } from '../../lib/joint3d/model.js';
-import { createJointViewport } from '../../lib/joint3d/viewport.js';
+import { headWidth, patternModel, patternPlates } from '../../lib/joint3d/model.js';
 import { num, useUnits } from './format.js';
-import { jointColors } from './JointView.jsx';
+import { useJointViewport, ViewUnavailable } from './JointView.jsx';
 
 // PAD: room round the bolts and the load point for the numbers and arrows; EDGE: round the plates
 const H = 260, PAD = 46, ARROW = 46, EDGE = 8;
@@ -26,22 +25,14 @@ function Arrow({ x0, y0, x1, y1, color, width = 1.75 }) {
 }
 
 // The plates and heads under the drawing: a fixed camera whose centre (cx, cy) and scale match the drawing's.
+const planModel = (design, result, colors) => (result.pattern ? patternModel(design, result, colors) : null);
 function PlanView({ design, result, cx, cy, scale }) {
-  const ref = useRef(null), view = useRef(null), C = usePalette();
-  const colors = useMemo(() => jointColors(C), [C]);
-  useEffect(() => {
-    const viewport = createJointViewport(ref.current, { interactive: false });
-    view.current = viewport;
-    return () => { viewport.dispose(); view.current = null; };
-  }, []);
-  useEffect(() => {
-    const viewport = view.current;
-    if (!viewport) return;
-    viewport.setTheme({ dark: getComputedStyle(document.documentElement).colorScheme === 'dark', surface: colors.surface });
-    viewport.setModel(result?.pattern ? patternModel(design, result, colors) : null);
-  }, [design, result, colors]);
-  useEffect(() => { view.current?.setPlan(scale > 0 ? { cx, cy, scale } : null); }, [cx, cy, scale]);
-  return <div className="pattern__view" ref={ref} />;
+  const { ref, view, unavailable } = useJointViewport(design, result, planModel, { interactive: false });
+  useEffect(() => { view.current?.setPlan(scale > 0 ? { cx, cy, scale } : null); }, [view, cx, cy, scale]);
+  return <>
+    <div className="pattern__view" ref={ref} />
+    {unavailable && <ViewUnavailable className="pattern__message" />}
+  </>;
 }
 
 // The plan's centre (cx, cy, mm, y up) and scale (px per mm) in a W × H px box: what is drawn is the bolts and the
@@ -69,7 +60,7 @@ export function PatternDrawing({ design, result }) {
   const [unit, k] = U.unit('length');
   const vMax = Math.max(...bolts.map((q) => q.shear), 1e-9), a = p.angle * Math.PI / 180, load = C['t-peak'], react = C['t-fluid'];
   // the hex head's corner radius, as the view draws it
-  const head = result ? Math.max(1.6 * d, 1.07 * result.geometry.dw) / Math.sqrt(3) * scale : 0;
+  const head = result ? headWidth(d, result.geometry.dw) / Math.sqrt(3) * scale : 0;
   return (
     <div className="pattern">
       <div className="joint-drawing pattern__plan" ref={ref} style={{ minHeight: H }}>

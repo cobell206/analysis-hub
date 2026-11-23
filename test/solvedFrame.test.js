@@ -63,8 +63,9 @@ const { BeamContent, BeamPage } = await import('../src/features/beam/BeamPage.js
 const { boltModel, patternPlates } = await import('../src/lib/joint3d/model.js');
 const { patternFit } = await import('../src/features/joint/PatternDrawing.jsx');
 const { JointEquations } = await import('../src/features/joint/JointEquations.jsx');
-const { JointPage } = await import('../src/features/joint/JointPage.jsx');
-const { jointLabels } = await import('../src/features/joint/JointView.jsx');
+const { JointPage, pickHandlers, pickOn, pickedCheck } = await import('../src/features/joint/JointPage.jsx');
+const { jointLabels, mountJointViewport } = await import('../src/features/joint/JointView.jsx');
+const { solveJoint } = await import('../src/engine/joint/index.js');
 const { jointUnits } = await import('../src/features/joint/format.js');
 const { JointSettings } = await import('../src/features/joint/JointSettings.jsx');
 const { solveBolt } = await import('../src/engine/joint/bolt.js');
@@ -189,6 +190,8 @@ test('the Fasteners page renders the stock joint with either fastening', () => {
     assert.match(html, /class="tile span-8 md-span-12 tile--flush joint-figure"><div class="joint-view">.*<h3>Bolted joint<\/h3>/);
     const labels = jointLabels(stock, solveBolt(stock), jointUnits('si'), { tones: ['#123', '#456'], tapped: '#abc' });
     assert.equal(labels.head, 'M10 × 35.0 mm, class 8.8');
+    // each load has two arrows, one labelled
+    assert.ok(labels.axialUp && labels.shearRight && !('axialDown' in labels) && !('shearLeft' in labels));
     assert.doesNotMatch(html, /class="solved is-empty"|aria-label="Reset to defaults"|title-row__status-text/);
     assert.match(html, /yield while tightening governs, needs 1/);
   }
@@ -292,4 +295,49 @@ test('the bolt pattern\'s plan fits both plates the view draws inside its box, t
       }
     }
   }
+});
+
+test('a pinned joint labels one of its two pulls', () => {
+  const pin = { ...structuredClone(useJoint.getState().design), kind: 'pin' };
+  const labels = jointLabels(pin, solveJoint(pin), jointUnits('si'), { tones: ['#123', '#456'], tapped: '#abc' });
+  assert.ok(labels.pullRight && !('pullLeft' in labels));
+});
+
+test('a picked check lets go when the joint\'s kind or its checks change, and a finger picks by tapping', () => {
+  const bolt = structuredClone(useJoint.getState().design), pin = { ...bolt, kind: 'pin' };
+  const tapped = { ...bolt, bolt: { ...bolt.bolt, fastening: 'tapped' } }, rBolt = solveJoint(bolt);
+  const pick = pickOn(bolt, rBolt, 'slip');
+  assert.equal(pickedCheck(pick, bolt, solveJoint(structuredClone(bolt))), 'slip');
+  assert.equal(pickedCheck(pick, pin, solveJoint(pin)), null);
+  const ids = (d) => solveJoint(d).checks.map((c) => c.id).join();
+  assert.notEqual(ids(tapped), ids(bolt));
+  assert.equal(pickedCheck(pick, tapped, solveJoint(tapped)), null);
+  assert.equal(pickedCheck(pick, bolt, null), null);
+
+  const calls = [], on = (picked) => pickHandlers('slip', picked, (id) => calls.push(id));
+  const row = { closest: () => null }, button = { closest: (s) => (s === 'button' ? {} : null) };
+  on(null).onPointerEnter({ pointerType: 'touch', target: row });
+  on('slip').onPointerLeave({ pointerType: 'touch', target: row });
+  assert.deepEqual(calls, []);
+  on(null).onPointerEnter({ pointerType: 'mouse', target: row });
+  on('slip').onPointerLeave({ pointerType: 'mouse', target: row });
+  on(null).onPointerUp({ pointerType: 'touch', target: row });
+  on('slip').onPointerUp({ pointerType: 'touch', target: row });
+  on(null).onPointerUp({ pointerType: 'touch', target: button });
+  on(null).onPointerUp({ pointerType: 'mouse', target: row });
+  assert.deepEqual(calls, ['slip', null, 'slip', null]);
+});
+
+test('with no WebGL the fasteners view mounts nothing and says it is unavailable', () => {
+  const saved = { document: globalThis.document, error: console.error };
+  // a browser that hands out no WebGL context: three's renderer throws as it starts
+  globalThis.document = { createElementNS: () => ({ getContext: () => null, addEventListener() {}, removeEventListener() {}, style: {}, setAttribute() {} }) };
+  console.error = () => {};
+  const appended = [], win = { matchMedia: () => ({ matches: false }), AbortController };
+  const element = { ownerDocument: { defaultView: win, createElement: () => ({}) }, append: (...n) => appended.push(...n) };
+  let unavailable = 0, view;
+  try { view = mountJointViewport(element, true, () => { unavailable++; }); } finally { Object.assign(globalThis, { document: saved.document }); console.error = saved.error; }
+  assert.equal(view, null);
+  assert.equal(unavailable, 1);
+  assert.deepEqual(appended, []);
 });

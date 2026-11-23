@@ -34,6 +34,37 @@ function samplePoints(object) {
   return points;
 }
 
+// The labels a model shows: each id with words to show and a place in the model, an anchor or a dimension. A load
+// that goes to zero loses its anchor, and its label goes with it.
+export function shownLabels(texts, model) {
+  if (!model) return [];
+  return Object.keys(texts ?? {}).filter((id) => texts[id] && (model.anchors[id] || model.dims.some((d) => d.id === id)));
+}
+
+// The key light rides with the camera, above and to the left of it, so every view is lit at the same angle. It aims
+// at what the camera turns about: the controls' target, or a fixed plan's centre. It sits reach from there; returns the
+// unit vector from there to the camera (scratch: read it before the next call).
+const toCamera = new Vector3(), screenUp = new Vector3(), screenRight = new Vector3(), planCentre = new Vector3();
+export function placeKeyLight(sun, camera, { controls, plan }, reach) {
+  const target = controls ? controls.target : planCentre.set(plan?.cx ?? 0, 0, -(plan?.cy ?? 0));
+  toCamera.copy(camera.position).sub(target).normalize();
+  screenUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  screenRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+  sun.position.copy(target).addScaledVector(toCamera, reach).addScaledVector(screenUp, 0.9 * reach).addScaledVector(screenRight, -0.6 * reach);
+  sun.target.position.copy(target);
+  return toCamera;
+}
+
+// A fixed plan's camera: straight down on plan (cx, cy), plan y up the screen, scale px per mm.
+export function aimPlan(camera, { cx, cy, scale }) {
+  camera.up.set(0, 0, -1);
+  camera.position.set(cx, 1000, -cy);
+  camera.near = 1; camera.far = 4000;
+  camera.zoom = scale;
+  camera.lookAt(cx, 0, -cy);
+  camera.updateProjectionMatrix();
+}
+
 export function createJointViewport(container, { interactive = true } = {}) {
   const doc = container.ownerDocument, win = doc.defaultView, motion = win.matchMedia('(prefers-reduced-motion: reduce)');
   const listeners = new win.AbortController(), signal = listeners.signal;
@@ -149,11 +180,10 @@ export function createJointViewport(container, { interactive = true } = {}) {
   }
 
   function syncLabels() {
-    for (const [id, el] of elements) if (!texts[id] || !model) { el.remove(); elements.delete(id); sizes.delete(id); }
-    if (!model) return;
-    for (const [id, value] of Object.entries(texts)) {
-      if (!model.anchors[id] && !model.dims.some((d) => d.id === id)) continue;
-      const el = element(id), { text, swatch } = typeof value === 'string' ? { text: value } : value;
+    const shown = shownLabels(texts, model);
+    for (const [id, el] of elements) if (!shown.includes(id)) { el.remove(); elements.delete(id); sizes.delete(id); }
+    for (const id of shown) {
+      const value = texts[id], el = element(id), { text, swatch } = typeof value === 'string' ? { text: value } : value;
       if (el.dataset.text === text && el.dataset.swatch === (swatch ?? '')) continue;
       el.dataset.text = text; el.dataset.swatch = swatch ?? '';
       el.replaceChildren();
@@ -226,19 +256,11 @@ export function createJointViewport(container, { interactive = true } = {}) {
     }
   }
 
-  // The key light rides with the camera, above and to the left of it, so every view is lit at the same angle; looking
-  // down, the room's ceiling would wash the tops out and the shadow would sit under the joint like a hole, so both
-  // fade as the view steepens.
-  const toCamera = new Vector3(), screenUp = new Vector3(), screenRight = new Vector3();
+  // Looking down, the room's ceiling would wash the tops out and the shadow would sit under the joint like a hole, so
+  // both fade as the view steepens.
   function light() {
     if (!model) return;
-    const target = controls ? controls.target : toCamera.set(plan?.cx ?? 0, 0, -(plan?.cy ?? 0));
-    toCamera.copy(camera.position).sub(target).normalize();
-    screenUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    screenRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
-    const reach = 5 * model.size;
-    sun.position.copy(target).addScaledVector(toCamera, reach).addScaledVector(screenUp, 0.9 * reach).addScaledVector(screenRight, -0.6 * reach);
-    sun.target.position.copy(target);
+    const toCamera = placeKeyLight(sun, camera, { controls, plan }, 5 * model.size);
     scene.environmentIntensity = roomLight * (1 - 0.35 * Math.max(0, toCamera.y) ** 2);
     ground.material.opacity = groundShade * (1 - 0.8 * Math.max(0, toCamera.y) ** 2);
   }
@@ -275,15 +297,7 @@ export function createJointViewport(container, { interactive = true } = {}) {
   const observer = new win.ResizeObserver(resize);
   observer.observe(root);
 
-  function applyPlan() {
-    const { cx, cy, scale } = plan;
-    camera.up.set(0, 0, -1);
-    camera.position.set(cx, 1000, -cy);
-    camera.near = 1; camera.far = 4000;
-    camera.zoom = scale;
-    camera.lookAt(cx, 0, -cy);
-    camera.updateProjectionMatrix();
-  }
+  function applyPlan() { aimPlan(camera, plan); }
 
   function applyPicked() {
     if (!model) return;

@@ -88,10 +88,28 @@ function TorqueSplit({ result: r }) {
   );
 }
 
+// The check picked in the Checks table, held with the joint it was picked on (its kind and its checks' ids): when
+// either changes, as the row under the pointer goes away, nothing is picked.
+const pickKey = (design, r) => `${design.kind}:${r ? r.checks.map((c) => c.id).join() : ''}`;
+export const pickOn = (design, r, id) => ({ key: pickKey(design, r), id });
+export const pickedCheck = (pick, design, r) => (pick.key === pickKey(design, r) ? pick.id : null);
+
+// A row picks its check while a mouse or pen points at it, or while its info button has focus. A finger has no hover:
+// a tap on the row picks it and a second lets it go (a tap on its info button picks it by focus).
+export function pickHandlers(id, picked, onPick) {
+  return {
+    onPointerEnter: (e) => { if (e.pointerType !== 'touch') onPick(id); },
+    onPointerLeave: (e) => { if (e.pointerType !== 'touch') onPick(null); },
+    onPointerUp: (e) => { if (e.pointerType === 'touch' && !e.target.closest?.('button')) onPick(picked === id ? null : id); },
+    onFocus: () => onPick(id),
+    onBlur: () => onPick(null),
+  };
+}
+
 // Every check as a row: what is compared (behind its info button), the demand, the capacity, the factor and the
-// factor it needs. Above them, the cautions about this design. Pointing at a row, or focusing its info button, picks
-// it: the fasteners view lights the place it checks.
-function Checks({ result: r, span, onPick }) {
+// factor it needs. Above them, the cautions about this design. A picked row (pickHandlers) has the fasteners view
+// light the place it checks.
+function Checks({ result: r, span, picked, onPick }) {
   const U = useUnits();
   return (
     <Tile span={span} spanMd={12} flush title="Checks" state={r ? undefined : 'empty'} hint="Each row is one way the joint can fail: the factor is its capacity over its demand. The check with the least factor against the one it needs governs.">
@@ -101,7 +119,7 @@ function Checks({ result: r, span, onPick }) {
         <tbody>
           {r ? r.checks.map((c) => (
             <tr key={c.id} className={c === r.governing ? 'is-governing' : undefined}
-              onPointerEnter={() => onPick(c.id)} onPointerLeave={() => onPick(null)} onFocus={() => onPick(c.id)} onBlur={() => onPick(null)}>
+              {...pickHandlers(c.id, picked, onPick)}>
               <th scope="row"><span className="joint-checks__name">{c.label}<InfoTip label={c.label}>{c.basis}</InfoTip></span></th>
               <td>{U.of(c.unit, c.demand)}</td>
               <td>{U.of(c.unit, c.capacity)}</td>
@@ -160,7 +178,8 @@ function JointTitle({ design, reset, ...slots }) {
 }
 
 function JointContent({ design, result: r, state }) {
-  const bolt = design.kind === 'bolt', empty = r ? undefined : 'empty', [picked, setPicked] = useState(null);
+  const bolt = design.kind === 'bolt', empty = r ? undefined : 'empty', [pick, setPick] = useState(() => pickOn(design, r, null));
+  const picked = pickedCheck(pick, design, r), onPick = (id) => setPick(pickOn(design, r, id));
   return <>
     <Section id="joint-results" title="Results">
       <Bento>
@@ -178,7 +197,7 @@ function JointContent({ design, result: r, state }) {
     </Section>
     <Section id="joint-checks" title="Checks">
       <Bento>
-        <Checks result={r} span={bolt ? 8 : 12} onPick={setPicked} />
+        <Checks result={r} span={bolt ? 8 : 12} picked={picked} onPick={onPick} />
         {bolt && <LoadChart result={r} />}
       </Bento>
     </Section>

@@ -2,13 +2,14 @@
 // plain three.js objects built from the design and the solver's result.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Color } from 'three';
+import { Color, DirectionalLight, OrthographicCamera, Vector3 } from 'three';
 import { solveJoint } from '../src/engine/joint/index.js';
 import { DEFAULT_DESIGN } from '../src/lib/joint/design.js';
-import { PLACES, jointModel, patternModel, plateShape } from '../src/lib/joint3d/model.js';
+import { PLACES, canvasSection, jointModel, patternModel, plateShape } from '../src/lib/joint3d/model.js';
+import { aimPlan, placeKeyLight, shownLabels } from '../src/lib/joint3d/viewport.js';
 
 const colors = { steel: '#c9d1d9', body: '#68737e', edge: '#0b1014', hatch: 'rgba(0,0,0,.3)', cone: 'rgba(255,255,255,.2)', cut: 0.06,
-  ink: '#e9edf2', surface: '#171f26', load: '#ee91ad', reaction: '#6eacf8', tones: ['#3f93f7', '#79a431'], tapped: '#a0600b' };
+  ink: '#e9edf2', surface: '#171f26', load: '#ee91ad', tones: ['#3f93f7', '#79a431'], tapped: '#a0600b' };
 const noTexture = { texture: () => null };
 const design = (edit) => { const d = structuredClone(DEFAULT_DESIGN); edit?.(d); return d; };
 const build = (d) => { const r = solveJoint(d); return { r, m: jointModel(d, r, colors, noTexture) }; };
@@ -105,4 +106,43 @@ test('the pattern marks the bolt the checks use in the load colour, and keeps th
   const r = solveJoint(d), m = patternModel(d, r, colors), steel = new Color(colors.steel);
   const marked = m.parts.filter((p) => p.kind === 'fastener' && !p.materials[0].color.equals(steel)).map((p) => p.id);
   assert.deepEqual(marked, [`bolt${r.pattern.worst.shearAt - 1}`]);
+});
+
+test('a label shows only while its load or part has a place: a load gone to zero takes its pill with it', () => {
+  const texts = { head: 'M10', axialUp: '8000 N', shearRight: '1000 N', grip: 'grip 20.0 mm', plate0: { text: 'Plate 1', swatch: '#123' }, gone: 'x' };
+  const loaded = build(VARIANTS.nut).m, none = build(design((d) => { d.bolt.load = { axial: 0, shear: 0 }; })).m;
+  assert.deepEqual(shownLabels(texts, loaded), ['head', 'axialUp', 'shearRight', 'grip', 'plate0']);
+  assert.deepEqual(shownLabels(texts, none), ['head', 'grip', 'plate0']);
+  assert.deepEqual(shownLabels({ ...texts, head: '' }, loaded).includes('head'), false);
+  assert.deepEqual(shownLabels(texts, null), []);
+});
+
+test('the plan\'s key light stands above the plates, toward the camera, not in their plane', () => {
+  const plan = { cx: 30, cy: -12, scale: 2 }, camera = new OrthographicCamera(-100, 100, 100, -100), sun = new DirectionalLight();
+  aimPlan(camera, plan);
+  camera.updateMatrixWorld();
+  const target = new Vector3(plan.cx, 0, -plan.cy), toCamera = placeKeyLight(sun, camera, { controls: null, plan }, 100);
+  close(toCamera.y, 1);
+  assert.ok(sun.position.y > 99, `the light is at y ${sun.position.y}`);
+  assert.ok(sun.target.position.equals(target));
+});
+
+test('a section face\'s canvas is 24 px per mm, and never past 2048 px a side', () => {
+  const drawn = [], ctx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+  const saved = globalThis.document;
+  globalThis.document = { createElement: () => { const c = { getContext: () => ctx }; drawn.push(c); return c; } };
+  try {
+    canvasSection(colors, { r0: 0, r1: 10, yTop: 0, yBot: -5, tone: '#3f93f7' });
+    canvasSection(colors, { r0: 0, r1: 400, yTop: 0, yBot: -150, tone: '#3f93f7' });
+  } finally { globalThis.document = saved; }
+  assert.deepEqual([drawn[0].width, drawn[0].height], [240, 120]);
+  assert.ok(drawn[1].width <= 2048 && drawn[1].height <= 2048 && drawn[1].width >= 2000, `${drawn[1].width} × ${drawn[1].height}`);
+});
+
+test('the pattern\'s second plate takes its colour in the joint\'s view: the tapped plate\'s when it is the tapped one', () => {
+  const tone = (d) => { const r = solveJoint(d); return part(patternModel(d, r, colors), 'plate1').materials[0].color; };
+  const tint = (c) => new Color(colors.body).lerp(new Color(c), 0.28);
+  const on = (edit) => design((d) => { d.bolt.pattern.on = true; edit?.(d); });
+  assert.ok(tone(on()).equals(tint(colors.tones[1])));
+  assert.ok(tone(on((d) => { d.bolt.fastening = 'tapped'; })).equals(tint(colors.tapped)));
 });
