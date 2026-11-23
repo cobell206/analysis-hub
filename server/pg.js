@@ -68,6 +68,11 @@ const MIGRATIONS = [
   'ALTER TABLE jobs ADD COLUMN org_id TEXT',
   // the name a user gives themselves (server/me.js); none until they do
   'ALTER TABLE users ADD COLUMN name TEXT',
+  // A deleted account (DELETE /api/me): the user's row and each organization no one else was in are marked, kept
+  // LIMITS.days for support to restore by hand, then purged (workspace.js purgeAccounts), all but the user's row: it
+  // stays for good with only its id and dates, so a new users column that holds anything personal is cleared there.
+  'ALTER TABLE users ADD COLUMN deleted_at TIMESTAMPTZ',
+  'ALTER TABLE orgs ADD COLUMN deleted_at TIMESTAMPTZ',
 ];
 
 const handle = (query) => ({

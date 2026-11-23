@@ -294,8 +294,9 @@ export function mcpRouter(screen, cfd = null, h = studyHandlers(screen, cfd)) {
   return transportRouter(localOnly(), () => mcpServer(screen, h, cfd));
 }
 
-export function hostedMcpRouter(auth, screenFor) {
-  return transportRouter([auth.guard], async (req) => {
+// after: middleware run once the token is checked (hosted.js refuses a deleted account there)
+export function hostedMcpRouter(auth, screenFor, after = []) {
+  return transportRouter([auth.guard, ...after], async (req) => {
     const screen = await screenFor(req);
     return toolServer(studyHandlers(screen, null, { hosted: true }), beamHandlers(screen), jointHandlers(screen),
       { hosted: true });

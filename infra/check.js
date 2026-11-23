@@ -1,6 +1,7 @@
 // The CDK app's templates, checked without deploying: `npm run check` (in infra/). Synthesizes the three stacks for an
 // example domain and checks the server's sign-in settings and size, a protected Aurora DSQL cluster with access
-// scoped to it, private buckets, and CloudFront forwarding the server's paths uncached with every method.
+// scoped to it, deleting users from the sign-in's pool alone, private buckets, and CloudFront forwarding the server's
+// paths uncached with every method.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -52,6 +53,11 @@ const attached = Object.values(api).map((r) => r.Properties).filter((p) =>
 const statements = [...(roleProps.Policies ?? []), ...attached].flatMap((p) => p.PolicyDocument.Statement);
 const dsql = statements.filter((s) => s.NotAction || [s.Action].flat().some((a) => /^(dsql:|[^:]*[?*])/i.test(a)));
 assert.deepEqual(dsql, [{ Action: 'dsql:DbConnectAdmin', Effect: 'Allow', Resource: clusterImport('ResourceArn') }]);
+// and one Cognito grant: deleting a user, from the issuer's pool only (the partition and account are the deploy's)
+const arn = (v) => (typeof v === 'string' ? v : v['Fn::Join'] ? v['Fn::Join'][1].map((p) => (typeof p === 'string' ? p : '*')).join('') : '*');
+const cognito = statements.filter((s) => [s.Action].flat().some((a) => /^cognito-idp:/i.test(a)));
+assert.deepEqual(cognito.map((s) => [s.Action, s.Effect, arn(s.Resource)]),
+  [['cognito-idp:AdminDeleteUser', 'Allow', 'arn:*:cognito-idp:us-east-1:*:userpool/us-east-1_EXAMPLE']]);
 
 // the address: the server's paths go to it uncached with every method and the caller's headers; pages get index.html
 // from a function, and no error page replaces an answer

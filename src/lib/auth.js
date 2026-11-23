@@ -216,10 +216,11 @@ export async function startAuth() {
 
 // Signed out on this device and at the sign-in service: the refresh token revoked there, the user forgotten here
 // (their sign-in and their state; the device's other tabs see the last user go, and load again), then the sign-in
-// service's own session ended, which comes back to the home page.
-export async function signOut() {
+// service's own session ended, which comes back to the home page. revoke: false skips the revoke, for an account
+// just deleted, whose sign-in is already gone (state/profile.js).
+export async function signOut({ revoke = true } = {}) {
   if (!config) return;
-  const token = read('localStorage', REFRESH);
+  const token = revoke && read('localStorage', REFRESH);
   if (token) {
     await fetch(`${config.domain}/oauth2/revoke`, { method: 'POST', headers: FORM, signal: timeout(5000),
       body: new URLSearchParams({ token, client_id: config.clientId }) }).catch(() => { /* it expires on its own */ });
