@@ -9,7 +9,7 @@
 //   POST /api/billing/portal     { org } → { url }: the Customer Portal for the org's Stripe customer (none yet: 409)
 //   POST /api/stripe/webhook     Stripe's signed events, without a token, on the raw body: the only way a plan changes
 //                                and paid tokens are granted. A bad signature 400; an event seen before does nothing.
-//   GET  /api/orgs               (projects.js's, through orgs here) each organization with its plan, status, interval,
+//   GET  /api/orgs               (projects.js's, through listOrgs here) each organization with its plan, status, interval,
 //                                renewal date, the date it ends instead (cancelled), and whether it has a live
 //                                subscription; and the free plan's monthly grant.
 // Stripe is called over its REST API with fetch (no Stripe package): form-encoded, the secret key as a Bearer token, an
@@ -128,6 +128,17 @@ export function signatureError(body, header, secret, { now = Date.now() / 1000, 
 const PAID = new Set(['active', 'trialing', 'past_due']);
 export const LIVE = new Set(['active', 'trialing', 'past_due', 'unpaid', 'paused']);
 const ENDED = new Set(['canceled', 'incomplete_expired']);
+// The subscription that holds an organization: the one stored on it, unless that one ended or never got going
+// (incomplete). Null status is one just linked by its checkout, whose own events have not come yet.
+const holds = (o) => Boolean(o.stripe_subscription) && !ENDED.has(o.billing_status) && o.billing_status !== 'incomplete';
+// The invoices that start a paid period (https://docs.stripe.com/api/invoices/object#invoice_object-billing_reason):
+// tokens follow money paid, so a period's tokens come with its first invoice, when it is paid in money.
+const PERIOD_STARTS = new Set(['subscription_create', 'subscription_cycle', 'subscription_update']);
+// a line that adjusts for a change mid-period (older API versions: on the line; from 2025-03-31: under its parent)
+const proration = (l) => l?.proration === true || l?.parent?.subscription_item_details?.proration === true
+  || l?.parent?.invoice_item_details?.proration === true;
+// (an hour either side, for the seconds between Stripe's own stamps)
+const SLACK = 3600;
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { expose: true, status });
 const iso = (d) => (d ? new Date(d).toISOString() : null);
@@ -222,12 +233,12 @@ export function createBilling(db, cfg, { origin, userOf, before = [], fetch, str
   };
 
   // Whether a subscription's event may change what the org holds. Stripe does not promise the order of its events,
-  // so: a subscription other than the org's own live one changes nothing; for its own, an event older than the last
-  // one applied changes nothing, an ended subscription stays ended, and one never goes back to incomplete.
+  // so: an event older than the last one applied changes nothing; another subscription than the org's own changes
+  // nothing unless none holds the org (holds); and for its own, an ended subscription stays ended, and one never goes
+  // back to incomplete.
   const applies = (o, sub, status, at) => {
-    if (o.stripe_subscription && o.stripe_subscription !== sub && LIVE.has(o.billing_status)) return false;
     if (o.billing_event_at && at < iso(o.billing_event_at)) return false;
-    if (o.stripe_subscription !== sub) return true;
+    if (o.stripe_subscription !== sub) return !holds(o);
     if (ENDED.has(o.billing_status) && !ENDED.has(status)) return false;
     return !(status === 'incomplete' && o.billing_status && o.billing_status !== 'incomplete');
   };
@@ -261,24 +272,31 @@ export function createBilling(db, cfg, { origin, userOf, before = [], fetch, str
     }
   };
 
+  // A finished Checkout links its subscription to the org. Where another subscription already holds the org (two
+  // checkouts finished), the new one is cancelled at once, grants nothing (invoicePaid) and is logged with both ids, to
+  // be refunded by hand. A failed cancel is a 500, so Stripe sends the event again.
   const checkoutCompleted = async (event) => {
     const s = event.data.object, customer = idOf(s.customer), sub = idOf(s.subscription);
     if (s.mode !== 'subscription') return;
     const o = (text(s.client_reference_id) && await row(db, s.client_reference_id)) || await orgFor(customer, s.metadata?.org_id);
     if (!o) return unknown(event, customer);
-    await db.tx(async (q) => {
+    const held = await db.tx(async (q) => {
       await lock(q, o.id);
       const current = await row(q, o.id);
       if (customer && current.stripe_customer && current.stripe_customer !== customer) {
         console.warn(`billing: checkout ${s.id} for ${o.id} paid as customer ${customer}, not its own ${current.stripe_customer}.`);
       }
       await q.run('UPDATE orgs SET stripe_customer = COALESCE(stripe_customer, $2) WHERE id = $1', [o.id, customer]);
-      // A new subscription takes the place of an ended one; its own events then set the plan, from no status.
-      if (sub && current.stripe_subscription !== sub && !LIVE.has(current.billing_status)) {
-        await q.run(`UPDATE orgs SET stripe_subscription = $2, billing_status = NULL, billing_event_at = NULL, billing_ends_at = NULL
-          WHERE id = $1`, [o.id, sub]);
-      }
+      if (!sub || current.stripe_subscription === sub) return null;
+      if (holds(current)) return current.stripe_subscription;
+      // A new subscription takes the place of one that ended; its own events then set the plan, from no status. The
+      // time of the last event applied stays, so a late event of the old one is still older (applies).
+      await q.run('UPDATE orgs SET stripe_subscription = $2, billing_status = NULL, billing_ends_at = NULL WHERE id = $1', [o.id, sub]);
+      return null;
     });
+    if (!held) return;
+    console.warn(`billing: ${o.id} has subscription ${held} already; checkout ${s.id} made a second, ${sub}, cancelled now. Refund ${sub}'s payment by hand.`);
+    try { await stripe.cancelSubscription(sub); } catch (e) { if (e.status !== 404) throw e; }
   };
 
   const invoiceOf = (event) => {
@@ -288,15 +306,28 @@ export function createBilling(db, cfg, { origin, userOf, before = [], fetch, str
       metaOrg: details?.metadata?.org_id ?? inv.metadata?.org_id };
   };
 
-  // A paid period's tokens, once per invoice: the ledger's ref is the invoice's id.
+  // A paid period's tokens, once per invoice (the ledger's ref is the invoice's id). Tokens follow money paid: only an
+  // invoice that starts a period (PERIOD_STARTS), paid with more than nothing (one a credit covered grants nothing), of
+  // the subscription that holds a live org. The amount is the period's that the invoice starts: its line that is not
+  // a proration, whose period starts within the invoice's (a renewal's starts at its end; a switch of interval starts
+  // one at once). A change within the same period has no such line, so it grants nothing.
   const invoicePaid = async (event) => {
     const { inv, sub, customer, metaOrg } = invoiceOf(event);
     if (!sub || !idOf(inv)) return;
+    if (!PERIOD_STARTS.has(inv.billing_reason) || !(Number(inv.amount_paid) > 0)) return;
     const o = await orgFor(customer, metaOrg);
     if (!o) return unknown(event, customer);
+    if (o.deleted_at) return;
+    if (o.stripe_subscription !== sub) {
+      if (holds(o)) return console.warn(`billing: invoice ${inv.id} is for ${sub}, not ${o.id}'s subscription ${o.stripe_subscription}; no tokens.`);
+      // (not linked yet: a 500, so Stripe sends it again once checkout or the subscription's own event has linked it)
+      throw new Error(`invoice ${inv.id}: subscription ${sub} is not ${o.id}'s yet`);
+    }
     const lines = Array.isArray(inv.lines?.data) ? inv.lines.data : [];
-    const interval = lines.map((l) => priceInterval(l.price) ?? priceInterval(l.pricing?.price_details?.price) ?? priceInterval(l.plan))
-      .find(Boolean) ?? o.billing_interval;
+    const from = (inv.period_start ?? inv.created) - SLACK, to = (inv.period_end ?? inv.created) + SLACK;
+    const line = lines.find((l) => !proration(l) && l.period?.start >= from && l.period?.start <= to);
+    if (!line) return;
+    const interval = priceInterval(line.price) ?? priceInterval(line.pricing?.price_details?.price) ?? priceInterval(line.plan) ?? o.billing_interval;
     const amount = grantOf(interval);
     // (no interval yet: a 500, so Stripe sends it again once the subscription's own event has said)
     if (amount === null) throw new Error(`invoice ${inv.id} for ${o.id}: no interval known`);
@@ -356,7 +387,7 @@ export function createBilling(db, cfg, { origin, userOf, before = [], fetch, str
     const { org, interval } = req.body || {};
     if (interval !== 'month' && interval !== 'year') throw bad('interval: "month" or "year".');
     const o = await managed(userOf(req), org);
-    if (LIVE.has(o.billing_status)) throw Object.assign(bad('Already subscribed: manage it in Billing.', 409), { portal: true });
+    if (holds(o)) throw Object.assign(bad('Already subscribed: manage it in Billing.', 409), { portal: true });
     const customer = await customerOf(o);
     const session = await viaStripe('checkout', () => stripe.createCheckout({
       mode: 'subscription', customer, client_reference_id: o.id,

@@ -9,7 +9,7 @@ import { once } from 'node:events';
 import express from 'express';
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
 import { authConfig, hostedAuth } from '../server/auth.js';
-import { TOKEN_DEFAULTS, billingConfig, planTokens, signatureError, stripeForm, stripeSignature } from '../server/billing.js';
+import { TOKEN_DEFAULTS, billingConfig, createBilling, planTokens, signatureError, stripeForm, stripeSignature } from '../server/billing.js';
 import { mountHosted } from '../server/hosted.js';
 import { openDb } from '../server/pg.js';
 import { createWorkspace } from '../server/workspace.js';
@@ -247,6 +247,10 @@ test('events move the plan: checkout links the subscription, then created, updat
   // a new subscription after it: Checkout is open again, and the new one's events set the plan
   assert.equal((await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' })).status, 200);
   await deliver(event('checkout.session.completed', { id: 'cs_2', object: 'checkout.session', mode: 'subscription', customer: cus, subscription: 'sub_2', client_reference_id: org.id }, t0 + 60));
+  // a late event of the old one, newer than the last one applied, before the new one's own events: it is not the
+  // org's subscription any more, so it changes nothing
+  await deliver(event('customer.subscription.updated', subscription('sub_1', cus, 'canceled', { interval: 'year', end: yearEnd }), t0 + 45));
+  assert.deepEqual([(await billingOf(org.id)).stripe_subscription, (await billingOf(org.id)).billing_status], ['sub_2', null]);
   await deliver(event('customer.subscription.created', subscription('sub_2', cus, 'active', { end }), t0 + 60));
   assert.deepEqual(await billingOf(org.id), { ...paid, stripe_subscription: 'sub_2' });
   // and a late event of the old one does not touch it
@@ -277,29 +281,62 @@ test('a subscription cancelled at its period end, or at a set time, ends then in
   assert.deepEqual(await listed(), ['free', false, at(end), null]);
 });
 
-test('invoice.paid grants the period\'s tokens once per invoice; a replayed event does nothing', async () => {
+// An invoice as Stripe sends it for a subscription: why it was made, what was paid, its own period (a renewal's is the
+// period before; one made at once has none) and its lines, each a price for a period, prorations marked
+const periodLine = (interval, start, { proration = false, amount = 500, basil = false } = {}) => {
+  const price = interval === 'year' ? 'price_year' : 'price_month', period = { start, end: start + (interval === 'year' ? 365 : 30) * DAY };
+  return basil ? { amount, period, pricing: { price_details: { price } }, parent: { subscription_item_details: { proration } } }
+    : { amount, period, proration, price: { id: price, recurring: { interval } } };
+};
+const invoice = (id, customer, sub, { reason = 'subscription_create', paid = 500, start = T(), end = start, lines, basil = false } = {}) => ({
+  id, object: 'invoice', customer, billing_reason: reason, amount_paid: paid, period_start: start, period_end: end, created: end,
+  ...(basil ? { parent: { subscription_details: { subscription: sub } } } : { subscription: sub }),
+  lines: { data: lines ?? [periodLine('month', end)] },
+});
+
+test('invoice.paid: tokens follow money paid, once per invoice, for the period an invoice starts, of the org\'s own subscription', async (t) => {
   const { bearer, org } = await personal('ivy');
   await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' });
-  const cus = (await billingOf(org.id)).stripe_customer;
+  const cus = (await billingOf(org.id)).stripe_customer, now = T();
+  await deliver(event('customer.subscription.created', subscription('sub_i', cus, 'active')));
   const before = await grants(org.id);
   assert.deepEqual(before, [[freeRef(), 100]]);
-  // paid before the subscription's own event says anything: the line's price says monthly
-  const paid = event('invoice.paid', { id: 'in_1', object: 'invoice', number: 'A-1', customer: cus, subscription: 'sub_i',
-    lines: { data: [{ price: { id: 'price_month', recurring: { interval: 'month' } } }] } });
+  // the first invoice: the month's tokens, once, however often it is sent
+  const paid = event('invoice.paid', invoice('in_1', cus, 'sub_i'));
   assert.deepEqual(await deliver(paid), { status: 200, body: { received: true } });
-  assert.deepEqual(await grants(org.id), [...before, ['invoice:in_1', 2000]]);
-  // the same event again, and the same invoice in another event: one grant
   await deliver(paid);
   await deliver({ ...paid, id: 'evt_again' });
   assert.deepEqual(await grants(org.id), [...before, ['invoice:in_1', 2000]]);
   assert.equal((await api(`/tokens?org=${org.id}`, bearer)).body.tokens, 2100);
-  // an annual invoice, shaped as Stripe's API from 2025-03-31 has it (the subscription under parent, the price as an id)
-  await deliver(event('invoice.paid', { id: 'in_2', object: 'invoice', customer: cus, parent: { subscription_details: { subscription: 'sub_i', metadata: { org_id: org.id } } },
-    lines: { data: [{ pricing: { price_details: { price: 'price_year' } } }] } }));
-  assert.deepEqual((await grants(org.id)).at(-1), ['invoice:in_2', 24000]);
-  // an invoice that is not a subscription's grants nothing
-  await deliver(event('invoice.paid', { id: 'in_3', object: 'invoice', customer: cus, lines: { data: [] } }));
-  assert.equal((await grants(org.id)).length, 3);
+  // a renewal: its own period is the month before, and its line's starts at that period's end
+  await deliver(event('invoice.paid', invoice('in_cycle', cus, 'sub_i', { reason: 'subscription_cycle', start: now - 30 * DAY, end: now })));
+  assert.deepEqual((await grants(org.id)).at(-1), ['invoice:in_cycle', 2000]);
+
+  // monthly to annual (Stripe's API from 2025-03-31): the unused month's credit first, then the year, which starts at
+  // once; the year's tokens, once
+  const switched = event('invoice.paid', invoice('in_year', cus, 'sub_i', { reason: 'subscription_update', paid: 5600, start: now, basil: true,
+    lines: [periodLine('month', now, { proration: true, amount: -400, basil: true }), periodLine('year', now, { amount: 6000, basil: true })] }));
+  await deliver(switched);
+  await deliver({ ...switched, id: 'evt_year_again' });
+  assert.deepEqual((await grants(org.id)).slice(-1), [['invoice:in_year', 24000]]);
+  const count = (await grants(org.id)).length;
+  // annual to monthly, the year's credit covering the month: nothing paid, no tokens
+  await deliver(event('invoice.paid', invoice('in_zero', cus, 'sub_i', { reason: 'subscription_update', paid: 0,
+    lines: [periodLine('year', now, { proration: true, amount: -5000 }), periodLine('month', now)] })));
+  // a change within the month (a proration charge): the month's line started before the invoice, so no period started
+  await deliver(event('invoice.paid', invoice('in_prorate', cus, 'sub_i', { reason: 'subscription_update', paid: 300,
+    lines: [periodLine('month', now, { proration: true, amount: 300 }), periodLine('month', now - 10 * DAY)] })));
+  // prorations alone
+  await deliver(event('invoice.paid', invoice('in_only', cus, 'sub_i', { reason: 'subscription_update', paid: 300,
+    lines: [periodLine('month', now, { proration: true, amount: 300 })] })));
+  // an invoice not for a period (by hand), and one that is not a subscription's
+  await deliver(event('invoice.paid', invoice('in_manual', cus, 'sub_i', { reason: 'manual' })));
+  await deliver(event('invoice.paid', { ...invoice('in_none', cus, null), subscription: null }));
+  // another subscription than the org's: warned, nothing
+  const warned = t.mock.method(console, 'warn', () => {});
+  await deliver(event('invoice.paid', invoice('in_other', cus, 'sub_other')));
+  assert.match(warned.mock.calls.at(-1).arguments[0], /invoice in_other is for sub_other, not .*'s subscription sub_i; no tokens/);
+  assert.equal((await grants(org.id)).length, count);
 
   // a replay does nothing even where the event alone would change something now
   const pastDue = event('customer.subscription.updated', subscription('sub_i', cus, 'past_due'));
@@ -308,6 +345,49 @@ test('invoice.paid grants the period\'s tokens once per invoice; a replayed even
   await db.run("UPDATE orgs SET billing_status = 'active', billing_event_at = NULL WHERE id = $1", [org.id]);
   assert.deepEqual(await deliver(pastDue), { status: 200, body: { received: true } });
   assert.equal((await billingOf(org.id)).billing_status, 'active');
+});
+
+test('invoice.paid before its subscription is linked: a 500 so Stripe sends it again, then granted; none for a deleted org', async (t) => {
+  const { bearer, org } = await personal('una');
+  await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' });
+  const cus = (await billingOf(org.id)).stripe_customer, logged = t.mock.method(console, 'error', () => {});
+  const early = event('invoice.paid', invoice('in_u', cus, 'sub_u'));
+  assert.equal((await deliver(early)).status, 500);
+  assert.match(logged.mock.calls[0].arguments.join(' '), /subscription sub_u is not .* yet/);
+  await deliver(event('checkout.session.completed', { id: 'cs_u', mode: 'subscription', customer: cus, subscription: 'sub_u', client_reference_id: org.id }));
+  assert.deepEqual(await deliver(early), { status: 200, body: { received: true } });
+  assert.deepEqual((await grants(org.id)).at(-1), ['invoice:in_u', 2000]);
+  // a deleted (marked) organization is granted nothing
+  await db.run('UPDATE orgs SET deleted_at = $2 WHERE id = $1', [org.id, new Date().toISOString()]);
+  await deliver(event('invoice.paid', invoice('in_u2', cus, 'sub_u', { reason: 'subscription_cycle', start: T() - 30 * DAY, end: T() })));
+  assert.deepEqual((await grants(org.id)).at(-1), ['invoice:in_u', 2000]);
+});
+
+test('two checkouts that both finish: the second subscription is cancelled at once, logged with both ids, and grants nothing', async (t) => {
+  const { bearer, org } = await personal('duo');
+  // (both opened before either finished)
+  await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' });
+  await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'year' });
+  const cus = (await billingOf(org.id)).stripe_customer, warned = t.mock.method(console, 'warn', () => {});
+  reset();
+  await deliver(event('checkout.session.completed', { id: 'cs_a', mode: 'subscription', customer: cus, subscription: 'sub_a', client_reference_id: org.id }));
+  assert.deepEqual(stripe.calls, []);
+  assert.equal((await billingOf(org.id)).stripe_subscription, 'sub_a');
+  await deliver(event('checkout.session.completed', { id: 'cs_b', mode: 'subscription', customer: cus, subscription: 'sub_b', client_reference_id: org.id }));
+  assert.deepEqual(stripe.calls.map((c) => [c.method, c.path, c.auth]), [['DELETE', '/v1/subscriptions/sub_b', 'Bearer sk_test_key']]);
+  assert.match(warned.mock.calls.at(-1).arguments[0], new RegExp(`${org.id} has subscription sub_a already; checkout cs_b made a second, sub_b, cancelled now\\. Refund sub_b's payment by hand\\.`));
+  // the second one's events and paid invoice change nothing and grant nothing; the first one's set the plan
+  await deliver(event('customer.subscription.created', subscription('sub_b', cus, 'active', { interval: 'year' })));
+  await deliver(event('invoice.paid', invoice('in_b', cus, 'sub_b', { lines: [periodLine('year', T())] })));
+  await deliver(event('customer.subscription.deleted', subscription('sub_b', cus, 'canceled', { interval: 'year' })));
+  assert.deepEqual(await grants(org.id), [[freeRef(), 100]]);
+  assert.deepEqual([(await billingOf(org.id)).stripe_subscription, (await billingOf(org.id)).billing_status], ['sub_a', null]);
+  // Checkout is refused while the first one holds the org, even before its own events came
+  assert.equal((await api('/billing/checkout', bearer, 'POST', { org: org.id, interval: 'month' })).status, 409);
+  await deliver(event('customer.subscription.created', subscription('sub_a', cus, 'active')));
+  await deliver(event('invoice.paid', invoice('in_a', cus, 'sub_a')));
+  assert.deepEqual([(await billingOf(org.id)).plan, (await billingOf(org.id)).stripe_subscription], ['paid', 'sub_a']);
+  assert.deepEqual(await grants(org.id), [[freeRef(), 100], ['invoice:in_a', 2000]]);
 });
 
 test('an event finds its organization by the stored customer, else by the metadata; one for no organization here is 200 and logged', async (t) => {
@@ -323,7 +403,7 @@ test('an event finds its organization by the stored customer, else by the metada
   assert.deepEqual(await deliver(stray), { status: 200, body: { received: true } });
   assert.equal((await billingOf(other.id)).plan, null);
   assert.match(warned.mock.calls[0].arguments[0], new RegExp(`customer.subscription.created ${stray.id} names no organization here \\(customer cus_stranger\\)`));
-  await deliver(event('invoice.paid', { id: 'in_x', customer: 'cus_unknown', subscription: 'sub_y', lines: { data: [] } }));
+  await deliver(event('invoice.paid', invoice('in_x', 'cus_unknown', 'sub_y')));
   assert.equal(warned.mock.calls.length, 2);
 });
 
@@ -339,6 +419,14 @@ test('the free plan\'s tokens: granted once a month to each free organization wh
   await db.run("UPDATE orgs SET plan = 'paid', billing_status = 'active' WHERE id = $1", [paid.id]);
   await api('/orgs', bearer);
   assert.deepEqual(await grants(paid.id), []);
+  // only listing them grants it: a first call elsewhere, which picks the default organization, does not
+  const gil = await token('gil');
+  assert.equal((await api('/projects', gil)).status, 200);
+  assert.equal((await api('/tokens', gil)).status, 200);
+  const [{ org_id: gils }] = await db.query("SELECT org_id FROM members WHERE user_id = 'gil'");
+  assert.deepEqual(await grants(gils), []);
+  await api('/orgs', gil);
+  assert.deepEqual(await grants(gils), [[freeRef(), 100]]);
   // an organization an account's deletion marked is not listed, and is granted nothing
   const marked = await workspace.createOrg('fay', 'Marked');
   await db.run('UPDATE orgs SET deleted_at = $2 WHERE id = $1', [marked.id, new Date().toISOString()]);
@@ -385,6 +473,33 @@ test('deleting an account cancels the subscription of each organization it delet
   await db.run("UPDATE orgs SET stripe_customer = 'cus_late', stripe_subscription = NULL, billing_status = NULL WHERE id = $1", [org.id]);
   await deliver(event('customer.subscription.created', subscription('sub_late', 'cus_late', 'active')));
   assert.deepEqual(stripe.calls.map((c) => [c.method, c.path]), [['DELETE', '/v1/subscriptions/sub_late']]);
+});
+
+test('the purge keeps a deleted account\'s organization whose subscription still runs, until it can be cancelled', async (t) => {
+  const pdb = await openDb(), ws = createWorkspace(pdb), cancels = [], stripeDown = { now: true };
+  t.after(() => pdb.close());
+  const billing = createBilling(pdb, cfg, { stripe: { cancelSubscription: async (id) => {
+    cancels.push(id);
+    if (stripeDown.now) throw Object.assign(new Error('Stripe answered 500: down'), { status: 500 });
+  } } });
+  await pdb.run('INSERT INTO users (id, created_at) VALUES ($1, $2)', ['gus', new Date().toISOString()]);
+  const [org] = await ws.enter('gus');
+  await pdb.run("UPDATE orgs SET plan = 'paid', stripe_customer = 'cus_gus', stripe_subscription = 'sub_gus', billing_status = 'active' WHERE id = $1", [org.id]);
+  await ws.removeAccount('gus');
+  const later = new Date(Date.now() + 31 * 864e5).toISOString(), logged = t.mock.method(console, 'error', () => {});
+  const left = async () => (await pdb.query('SELECT stripe_subscription, billing_status FROM orgs WHERE id = $1', [org.id]))[0] ?? null;
+  // nothing to cancel it with: kept
+  await ws.purgeDeleted(later);
+  assert.deepEqual(await left(), { stripe_subscription: 'sub_gus', billing_status: 'active' });
+  // Stripe failing: kept, and logged
+  await ws.purgeDeleted(later, { cancelBilling: billing.cancelOrgs });
+  assert.deepEqual([cancels, await left()], [['sub_gus'], { stripe_subscription: 'sub_gus', billing_status: 'active' }]);
+  assert.match(logged.mock.calls.at(-1).arguments.join(' '), new RegExp(`purge: ${org.id} kept, its subscription not cancelled: Stripe did not cancel`));
+  // cancelled: then it goes, with the user's rows
+  stripeDown.now = false;
+  await ws.purgeDeleted(later, { cancelBilling: billing.cancelOrgs });
+  assert.deepEqual([cancels, await left()], [['sub_gus', 'sub_gus'], null]);
+  assert.deepEqual(await pdb.query("SELECT org_id FROM members WHERE user_id = 'gus'"), []);
 });
 
 test('billing off: no billing routes, no webhook, no plans on the organizations, and the page is not told of billing', async () => {

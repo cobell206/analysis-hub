@@ -696,18 +696,20 @@ and records each event's id, so an event sent again does nothing. It handles:
 
 | Event | Effect on the organization |
 | --- | --- |
-| `checkout.session.completed` | Links the Stripe customer and subscription to the organization in `client_reference_id` |
-| `customer.subscription.created`, `.updated`, `.deleted` | The plan, status, interval, period end and, once cancelled, when it ends (`cancel_at`, else the period's end with `cancel_at_period_end`): `paid` while active, trialing or past due; `free` once unpaid, cancelled or deleted. An event older than the last one applied, an incomplete status after a later one, and any event for an ended subscription change nothing |
-| `invoice.paid` | Grants the period's tokens (`BILLING_TOKENS_MONTH` or `_YEAR`), once per invoice: the ledger reference is `invoice:<id>` |
+| `checkout.session.completed` | Links the Stripe customer and subscription to the organization in `client_reference_id`. If another subscription already holds the organization (two checkouts finished), the new one is cancelled at once, grants nothing, and is logged with both ids for its payment to be refunded by hand |
+| `customer.subscription.created`, `.updated`, `.deleted` | The plan, status, interval, period end and, once cancelled, when it ends (`cancel_at`, else the period's end with `cancel_at_period_end`): `paid` while active, trialing or past due; `free` once unpaid, cancelled or deleted. An event older than the last one applied, an event for another subscription than the organization's own (unless that one ended), an incomplete status after a later one, and any event for an ended subscription change nothing |
+| `invoice.paid` | Grants the tokens of the period the invoice starts (`BILLING_TOKENS_MONTH` or `_YEAR`), once per invoice (ledger reference `invoice:<id>`). Tokens follow money paid: only for `billing_reason` `subscription_create`, `subscription_cycle` or `subscription_update`, with `amount_paid` above 0, for the organization's own subscription, and not for a deleted organization. The period is the invoice's line that is not a proration and whose period starts within the invoice's own, so switching monthly to annual grants the year, a switch a credit pays for grants nothing, and a change within a period grants nothing. An invoice for a subscription not yet linked gets `500`, so Stripe sends it again |
 | `invoice.payment_failed` | Marks an active subscription past due |
 
 Other events get `200` and are ignored. An event whose customer no organization has (nor its `org_id` metadata) gets
 `200` and is logged. An organization on the free plan gets `BILLING_TOKENS_FREE` once each calendar month (UTC),
-granted when one of its members next lists their organizations (ledger reference `free:<YYYY-MM>`). Deleting an
+granted when one of its members next lists their organizations (`GET /api/orgs` alone; ledger reference
+`free:<YYYY-MM>`). Checkout is refused (`409`) while a subscription holds the organization. Deleting an
 account cancels the subscription of each organization it deletes; if Stripe fails, the account is still deleted, the
 failure is logged and the answer says `billing: false`, and the same call again retries it (one already cancelled is
-not sent twice). A subscription that starts for an organization already deleted
-is cancelled when its event arrives.
+not sent twice). A subscription that starts for an organization already deleted is cancelled when its event arrives.
+The purge 30 days on cancels a deleted organization's subscription that still runs before removing it, and keeps the
+organization if Stripe fails (`mountHosted` returns a `purgeDeleted` that does so; nothing runs it hosted yet).
 
 To try it in Stripe's test mode:
 
@@ -730,7 +732,7 @@ The CDK app in `infra/` defines three stacks in `us-east-1`.
 | Stack | Resources |
 | --- | --- |
 | Data | An Aurora DSQL cluster with deletion protection and a private S3 files bucket. Both are retained when the stack is deleted. The bucket expires objects under `runs/` after 30 days |
-| Api | The Express server in an arm64 Lambda image with the AWS Lambda Web Adapter and a function URL. The role grants `dsql:DbConnectAdmin` on the cluster so the server can sign in with IAM and create its tables, and `cognito-idp:AdminDeleteUser` on the issuer's user pool so that deleting an account deletes its sign-in. The stack also passes `FILES_BUCKET`, which the server does not use yet, and the four `STRIPE_*` variables when the deploy is given them (`-c stripeSecretKey=...` and so on, or the same names as in [Configuration](#configuration) in the deploying shell); they are plain environment variables, so the secret key and webhook secret are readable in the function's configuration |
+| Api | The Express server in an arm64 Lambda image with the AWS Lambda Web Adapter and a function URL. The role grants `dsql:DbConnectAdmin` on the cluster so the server can sign in with IAM and create its tables, and `cognito-idp:AdminDeleteUser` on the issuer's user pool so that deleting an account deletes its sign-in. The stack also passes `FILES_BUCKET`, which the server does not use yet, and the four `STRIPE_*` variables when the deploy is given them (`-c stripeSecretKey=...` and so on, or the same names as in [Configuration](#configuration) in the deploying shell, which the synth then names on stderr), with any `BILLING_TOKENS_*` given the same way (`-c billingTokensFree=...`); they are plain environment variables, so the secret key and webhook secret are readable in the function's configuration. `npm run check` gives them placeholders and keeps the shell's own out of its templates |
 | Site | The Vite build in a private S3 bucket behind CloudFront. CloudFront forwards `/mcp`, `/api/*` and the sign-in metadata to the function URL over HTTPS with caching off and the caller's `Authorization` header |
 
 1. Choose the public hostname and get an ACM certificate for it in `us-east-1`.

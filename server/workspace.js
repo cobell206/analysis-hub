@@ -190,8 +190,19 @@ export function createWorkspace(db) {
   // anyone else's: an organization is marked only when no one else is in it, the account left every other one, and
   // no one can reach a marked one (role). One that holds a live project or another member all the same (a restore by
   // hand left half done) is kept, with its user, for the next run; a tombstone with nothing left is not looked at
-  // again. → the run files to delete, as purge's.
-  const purgeAccounts = async (at) => {
+  // again. An organization whose subscription still runs (server/billing.js: deleting the account failed to cancel it)
+  // is cancelled first by cancelBilling([org]); without one, or if it fails, the organization is kept with its Stripe
+  // ids, so a later run or Stripe's next event can still cancel it. → the run files to delete, as purge's.
+  const billed = async (org) => (await db.query(`SELECT 1 FROM orgs WHERE id = $1 AND stripe_subscription IS NOT NULL
+    AND COALESCE(billing_status, '') NOT IN ('canceled', 'incomplete_expired')`, [org])).length > 0;
+  const cancelled = async (org, cancelBilling) => {
+    if (!cancelBilling) return false;
+    try { await cancelBilling([org]); return true; } catch (e) {
+      console.error(`purge: ${org} kept, its subscription not cancelled:`, e?.message ?? e);
+      return false;
+    }
+  };
+  const purgeAccounts = async (at, { cancelBilling } = {}) => {
     const cutoff = new Date(new Date(at).getTime() - days()).toISOString(), files = [];
     // (a column added to users that holds anything personal is cleared below and looked for here)
     const left = await db.query(`SELECT u.id FROM users u WHERE u.deleted_at < $1 AND (u.name IS NOT NULL
@@ -203,6 +214,10 @@ export function createWorkspace(db) {
       const marked = await db.query(`SELECT o.id FROM orgs o JOIN members m ON m.org_id = o.id AND m.user_id = $1
         WHERE o.deleted_at IS NOT NULL`, [user]);
       for (const { id: org } of marked) {
+        if (await billed(org) && !await cancelled(org, cancelBilling)) {
+          kept = true;
+          continue;
+        }
         files.push(...await purge(at, org));
         if ((await db.query(`SELECT 1 FROM projects WHERE org_id = $1
           UNION ALL SELECT 1 FROM members WHERE org_id = $1 AND user_id <> $2 LIMIT 1`, [org, user])).length) {
@@ -413,7 +428,8 @@ export function createWorkspace(db) {
       };
     },
     // Everything deleted LIMITS.days before `at`: projects, calculations, then accounts. → the run files to delete.
-    purgeDeleted: async (at = now()) => [...await purge(at), ...await purgeAccounts(at)],
+    // cancelBilling(orgs): cancels a deleted account's organization's subscription before it goes (purgeAccounts).
+    purgeDeleted: async (at = now(), { cancelBilling } = {}) => [...await purge(at), ...await purgeAccounts(at, { cancelBilling })],
 
     // Deletes the user's account. Refused (409, naming them, with orgs: [{ id, name }]) while they are the only owner
     // of an organization others are in: they make another owner first. Otherwise the user is marked, for good, and

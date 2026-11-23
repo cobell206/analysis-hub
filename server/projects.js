@@ -42,13 +42,15 @@ export const sendErrors = (where) => (e, req, res, next) => {
   res.status(500).json({ error: 'The server could not do that.' });
 };
 
+// orgs(user): the user's organizations, the first the default; listOrgs(user): GET /orgs's list, if not that one (the
+// hosted server's, with each one's plan: server/billing.js).
 export function projectsRouter(workspace, userOf = localUser,
-  { before = [], orgs = (user) => workspace.enter(user, 'Local'), tokens } = {}) {
+  { before = [], orgs = (user) => workspace.enter(user, 'Local'), listOrgs = orgs, tokens } = {}) {
   const r = express.Router(), body = express.json({ limit: '1mb' });
   const route = (method, path, ...handlers) => r[method](path, ...before, ...handlers);
   // the organization asked for, or the user's first
   const orgOf = async (user, org) => (typeof org === 'string' && org ? org : (await orgs(user))[0].id);
-  route('get', '/orgs', async (req, res) => res.json(await orgs(userOf(req))));
+  route('get', '/orgs', async (req, res) => res.json(await listOrgs(userOf(req))));
   route('patch', '/orgs/:id', body, async (req, res) => res.json(await workspace.renameOrg(userOf(req), req.params.id, (req.body || {}).name)));
   if (tokens) route('get', '/tokens', async (req, res) => {
     const u = userOf(req), org = await orgOf(u, req.query.org);

@@ -81,7 +81,9 @@ export async function mountHosted(app, db, workspace, auth, { deleteSignIn = cog
   // (before the guard too: Stripe signs its events and has no token)
   if (plans) api.use(plans.webhook);
   api.use(auth.guard, liveOrDeleting);
-  api.use(projectsRouter(workspace, userOf, { before: [enter], orgs: plans ? plans.orgs : workspace.orgs, tokens }));
+  // (GET /api/orgs lists them with their plans, and grants the free plan's month; the other routes' default org is
+  // read without either)
+  api.use(projectsRouter(workspace, userOf, { before: [enter], orgs: workspace.orgs, listOrgs: plans?.orgs, tokens }));
   if (plans) api.use(plans.router);
   api.use(meRouter(db, userOf, { before: [enter], workspace, steps: deletionSteps({ deleteSignIn, cancelBilling: plans?.cancelAccount }) }));
   api.use(hostedScreenRouter((req) => store.of(userOf(req)), enter));
@@ -93,4 +95,6 @@ export async function mountHosted(app, db, workspace, auth, { deleteSignIn = cog
     await ensureUser(user);
     return screenState(store.of(user), savedDesigns(workspace, user));
   }, [live]));
+  // for whatever runs the purge (nothing hosted yet): it cancels a deleted organization's subscription first
+  return { purgeDeleted: (at) => workspace.purgeDeleted(at, { cancelBilling: plans?.cancelOrgs }) };
 }
