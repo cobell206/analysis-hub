@@ -1,7 +1,9 @@
 // The projects, for the page (server/workspace.js holds them). `userOf(req)` names who is asking: the local user
 // on this machine, or the caller whose token was checked by the hosted server.
 //   GET    /api/orgs                           [{ id, name, role }]
-//   GET    /api/tokens?org=                    an organization's balance, holds and newest ledger entries
+//   PATCH  /api/orgs/:id                       { name } → { id, name, role }: an owner or an admin renames it
+//   GET    /api/tokens?org=&entries=           an organization's balance, holds and newest ledger entries (entries:
+//                                              how many, 50 by default, 200 at most; 0 for the balance alone)
 //   GET    /api/projects?org=                  an organization's projects (the user's first, with no org)
 //   POST   /api/projects                       { org?, name, note? } → the project
 //   GET    /api/projects/:id                   the project with its calculations
@@ -30,6 +32,16 @@ export function removeCaseFolders(dirs) {
   }
 }
 
+// An /api router's last handler: an error meant for the caller (expose, as workspace.js makes them) as its status and
+// message, anything else as a 500, logged under where.
+// (four arguments: Express's sign of an error handler)
+// eslint-disable-next-line no-unused-vars
+export const sendErrors = (where) => (e, req, res, next) => {
+  if (e.expose) return res.status(e.status || 400).json({ error: e.message });
+  console.error(where, e);
+  res.status(500).json({ error: 'The server could not do that.' });
+};
+
 export function projectsRouter(workspace, userOf = localUser,
   { before = [], orgs = (user) => workspace.enter(user, 'Local'), tokens } = {}) {
   const r = express.Router(), body = express.json({ limit: '1mb' });
@@ -37,9 +49,11 @@ export function projectsRouter(workspace, userOf = localUser,
   // the organization asked for, or the user's first
   const orgOf = async (user, org) => (typeof org === 'string' && org ? org : (await orgs(user))[0].id);
   route('get', '/orgs', async (req, res) => res.json(await orgs(userOf(req))));
+  route('patch', '/orgs/:id', body, async (req, res) => res.json(await workspace.renameOrg(userOf(req), req.params.id, (req.body || {}).name)));
   if (tokens) route('get', '/tokens', async (req, res) => {
     const u = userOf(req), org = await orgOf(u, req.query.org);
-    const [balance, entries] = await Promise.all([tokens.balance(u, org), tokens.entries(u, org)]);
+    const limit = req.query.entries === undefined ? undefined : Number(req.query.entries);
+    const [balance, entries] = await Promise.all([tokens.balance(u, org), limit === 0 ? [] : tokens.entries(u, org, { limit })]);
     res.json({ ...balance, entries });
   });
   route('get', '/projects', async (req, res) => { const u = userOf(req); res.json(await workspace.projects(u, await orgOf(u, req.query.org))); });
@@ -57,12 +71,6 @@ export function projectsRouter(workspace, userOf = localUser,
     const u = userOf(req);
     res.json(await workspace.deleted(u, await orgOf(u, req.query.org), userOf === localUser ? removeCaseFolders : undefined));
   });
-  // (four arguments: Express's sign of an error handler)
-  // eslint-disable-next-line no-unused-vars
-  r.use((e, req, res, next) => {
-    if (e.expose) return res.status(e.status || 400).json({ error: e.message });
-    console.error('projects', e);
-    res.status(500).json({ error: 'The server could not do that.' });
-  });
+  r.use(sendErrors('projects'));
   return r;
 }

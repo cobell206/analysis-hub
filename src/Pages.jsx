@@ -1,7 +1,7 @@
 // The app: the navbar with the page links, beside it the page on screen (the heat sink at /, its
-// sections at #th-*; the duct solver at /cfd; the beam calculator at /beam; the fasteners at /joints; projects at /projects), the
-// Settings drawer beside a calculator and, on the heat sink page, an agent's cards over it (where to look, a design
-// to load).
+// sections at #th-*; the duct solver at /cfd; the beam calculator at /beam; the fasteners at /joints; projects at /projects;
+// the hosted server's account at /profile), the Settings drawer beside a calculator and, on the heat sink page, an
+// agent's cards over it (where to look, a design to load).
 import { useEffect, useRef } from 'react';
 import { Navbar } from './components/layout/Navbar.jsx';
 import { SettingsDrawer } from './features/settings/SettingsDrawer.jsx';
@@ -10,7 +10,8 @@ import { CfdPage } from './features/cfd/CfdPage.jsx';
 import { BeamPage } from './features/beam/BeamPage.jsx';
 import { JointPage } from './features/joint/JointPage.jsx';
 import { ProjectsPage } from './features/projects/ProjectsPage.jsx';
-import { useSettingsDrawer } from './state/settingsDrawer.js';
+import { ProfilePage } from './features/profile/ProfilePage.jsx';
+import { CALCULATORS, useSettingsDrawer } from './state/settingsDrawer.js';
 import { ProposalBanner } from './features/agent/ProposalBanner.jsx';
 import { PointerCard } from './features/agent/PointerCard.jsx';
 import { startSolver } from './state/solver.js';
@@ -29,14 +30,14 @@ function start(page) {
   started[page] = true;
   const server = !needsSignIn(useAuth.getState());
   if (page === 'thermal') startSolver();
-  if (!server || page === 'projects') return;
+  if (!server || !CALCULATORS.has(page)) return;
   if (page === 'thermal') { startLive(); restoreCfd(); }
   if (page === 'beam') startPageLive(useBeam, 'beam');
   if (page === 'joint') startPageLive(useJoint, 'joint');
 }
 
 export default function Pages() {
-  const page = useSettingsDrawer((s) => s.page), thermal = page === 'thermal', calculator = page !== 'projects', open = useSettingsDrawer((s) => s.open) && calculator;
+  const page = useSettingsDrawer((s) => s.page), thermal = page === 'thermal', calculator = CALCULATORS.has(page), open = useSettingsDrawer((s) => s.open) && calculator;
   useEffect(() => { start(page); }, [page]);
   // a failed sign-in's status (lib/auth.js) lasts until the user goes to another page
   const firstPage = useRef(page);
@@ -44,7 +45,8 @@ export default function Pages() {
   return <>
     <Navbar page={page} />
     <div className={open ? 'workspace workspace--open' : 'workspace'}>
-      {thermal ? <ThermalPage /> : page === 'cfd' ? <CfdPage /> : page === 'beam' ? <BeamPage /> : page === 'joint' ? <JointPage /> : <ProjectsPage />}
+      {thermal ? <ThermalPage /> : page === 'cfd' ? <CfdPage /> : page === 'beam' ? <BeamPage /> : page === 'joint' ? <JointPage />
+        : page === 'profile' ? <ProfilePage /> : <ProjectsPage />}
     </div>
     {calculator && <SettingsDrawer page={page} />}
     {thermal && <div className="agent-cards">

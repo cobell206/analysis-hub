@@ -3,8 +3,8 @@
 // run along the top of the page.
 import { useThemePreference } from '../../hooks/useTheme.js';
 import { Icon } from '../ui/Icon.jsx';
-import { signIn, signOut } from '../../lib/auth.js';
-import { PAGES, go } from '../../lib/route.js';
+import { signIn } from '../../lib/auth.js';
+import { PAGES, PROFILE, go } from '../../lib/route.js';
 import { useAuth } from '../../state/auth.js';
 
 // The theme choices, in the order a click steps through them; icon: the one on the button while it is the choice.
@@ -44,17 +44,23 @@ function ThemeButton() {
   );
 }
 
-// The hosted page's account, in the theme button's form: Sign in, or Sign out for the user signed in (named in its
-// accessible name). The local server has no accounts, and no button.
-function AccountButton() {
-  const { mode, status, email, canSignIn } = useAuth();
+// The hosted page's account, in the theme button's form: signed in, a link to the account page (marked while it is on
+// screen), where Sign out is; signed out, Sign in. The local server has no accounts, and no button.
+function AccountButton({ page }) {
+  const { mode, status, canSignIn } = useAuth();
   if (mode !== 'hosted') return null;
-  const signedIn = status === 'signed-in', label = signedIn && email ? `Sign out of ${email}` : undefined;
+  if (status === 'signed-in') {
+    return (
+      <a className="navbar__item navbar__account" href={PROFILE.path} aria-current={page === PROFILE.value ? 'page' : undefined} onClick={(e) => go(e, PROFILE.path)}>
+        <Icon name="user" />
+        <span>Account</span>
+      </a>
+    );
+  }
   return (
-    <button type="button" className="navbar__item navbar__account" aria-label={label} title={label} disabled={!signedIn && !canSignIn}
-      onClick={() => (signedIn ? signOut() : signIn())}>
+    <button type="button" className="navbar__item navbar__account" disabled={!canSignIn} onClick={() => signIn()}>
       <Icon name="user" />
-      <span>{signedIn ? 'Sign out' : 'Sign in'}</span>
+      <span>Sign in</span>
     </button>
   );
 }
@@ -72,7 +78,7 @@ export function Navbar({ page }) {
           </a>
         ))}
       </nav>
-      <AccountButton />
+      <AccountButton page={page} />
       <ThemeButton />
     </header>
   );

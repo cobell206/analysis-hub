@@ -397,7 +397,7 @@ project holding more is removed in batches).
 | `projects` | An organization's projects, unique by name in any case |
 | `calculations` | A project's calculations: kind, name (unique in the project for its kind), inputs, results, and a version that counts its saves, so a save over someone else's newer one is refused |
 | `runs` | A calculation's runs: request, result, where its files are, their size and when they may go |
-| `users` | The users set up on first use in hosted mode |
+| `users` | The users set up on first use in hosted mode, and the name each gives themselves |
 | `screens` | The last design each user sent from each calculator page |
 | `proposals` | Agents' proposals and the user's answers (newest 200 per user) |
 | `jobs` | CFD checks and heat sink optimizations with requests, results and their organization, if known (newest 200 per user) |
@@ -621,8 +621,10 @@ server serves only the built page in `dist/`, never Vite's development server.
 | Hosted API route | Methods |
 | --- | --- |
 | `/api/auth/config` | `GET`, without a token: how the page signs in (`AUTH_CLIENT_ID`, `AUTH_DOMAIN`, the resource and the scope) |
+| `/api/me` | `GET` returns `{ id, name, created }`: the token's subject, the name the user gave, and when they were set up. `PATCH` with `{ "name": ... }` sets the name, trimmed, of 1 to 48 characters; `null` or `""` clears it |
 | `/api/orgs` | `GET` |
-| `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization |
+| `/api/orgs/:id` | `PATCH` with `{ "name": ... }` renames the organization, by the project name rules. Owners and admins only: a member gets `403`, anyone else `404`. The local server has this route too |
+| `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization. `entries` sets how many entries (at most 200); `entries=0` returns the balance alone, without reading the ledger |
 | `/api/projects` | `GET`, `POST`. `GET` takes an optional `org` query parameter and defaults to the user's first organization |
 | `/api/projects/:id` | `GET`, `PATCH`, `DELETE` (restorable for 30 days) |
 | `/api/projects/:id/restore` | `POST` |
@@ -640,7 +642,10 @@ with PKCE at `AUTH_DOMAIN`, asking for `openid email` and `AUTH_SCOPE`, with `MC
 token is one the server takes. The page keeps the access and ID tokens in memory and the refresh token in
 `localStorage`, and sends the access token on every `/api` call (`src/lib/api.js`). Signed out, the calculators
 work, since they solve in the browser, and the page makes no `/api` call but `/api/auth/config`: saving, Projects,
-optimization and CFD show Sign in instead. The local server has no sign-in.
+optimization and CFD show Sign in instead. Signed in, Account at the foot of the rail opens `/profile`: the email,
+the user's name, Reset password (managed login's `/forgotPassword`, which comes back as a sign-in does), Sign out, and
+each organization with the user's role and its token balance, renamed there by owners and admins. The local server
+has no sign-in and no `/profile`.
 
 `infra/user-pool.sh` sets up a Cognito test pool with managed login and a resource server named by `MCP_URL`.
 It lets MCP clients register dynamically for the authorization-code grant. The pool allows open sign-up and
@@ -734,6 +739,7 @@ server/
   db.js                   Opens and marks the old SQLite file for import
   local.js                The local-only guard on /api and /mcp
   auth.js, hosted.js      Hosted token checks and metadata, user setup and API routes
+  me.js                   The signed-in user's own record (hosted only)
   cfd/                    OpenFOAM cases (channel, half sink, duct), the runner, the comparison, the job queue
   su2/                    The SU2 pin-cell case (validation only)
 src/
@@ -750,6 +756,7 @@ src/
   features/beam/          The Beam page: diagram, plots, numbers, section stresses, equations, settings
   features/joint/         The Fasteners page: the joint's drawings, numbers, checks, hand calculation, settings
   features/projects/      The Projects page
+  features/profile/       The account page (hosted): the user's name, password reset, sign-out, organizations
   features/agent/         An agent's proposal and pointer cards
   features/settings/      The Settings drawer
   components/, styles/    Layout, UI and chart components and the design system, shared with the sibling

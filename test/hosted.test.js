@@ -8,7 +8,7 @@ import { authConfig, hostedAuth } from '../server/auth.js';
 import { mountHosted } from '../server/hosted.js';
 import { openDb } from '../server/pg.js';
 import { createTokens } from '../server/tokens.js';
-import { createWorkspace } from '../server/workspace.js';
+import { LIMITS, createWorkspace } from '../server/workspace.js';
 
 const issuer = 'https://issuer.example', resource = 'https://designer.example/mcp';
 const { publicKey, privateKey } = await generateKeyPair('RS256');
@@ -52,7 +52,7 @@ const call = async (name, args, bearer) => {
 
 test('health is open and both hosted endpoints challenge callers without tokens', async () => {
   assert.deepEqual(await api('/health'), { status: 200, body: { ok: true } });
-  for (const path of ['/orgs', '/screen', '/events']) assert.equal((await api(path)).status, 401);
+  for (const path of ['/orgs', '/screen', '/events', '/me']) assert.equal((await api(path)).status, 401);
   const mcp = await rpc('tools/list');
   assert.equal(mcp.status, 401);
   assert.match(mcp.headers.get('www-authenticate'), /resource_metadata=/);
@@ -115,6 +115,70 @@ test('signed-in callers can only read tokens for organizations they belong to', 
   assert.deepEqual(await api(path, bob), { status: 404, body: { error: 'No such organization.' } });
   assert.deepEqual(await api('/tokens', bob), { status: 200, body: { tokens: 0, held: 0, entries: [] } });
   assert.equal((await api(path)).status, 401);
+});
+
+test('the signed-in user\'s own record: read, named (trimmed), refused, cleared, and theirs alone', async () => {
+  const ana = await token('ana');
+  const first = await api('/me', ana);
+  assert.equal(first.status, 200);
+  assert.deepEqual(Object.keys(first.body).sort(), ['created', 'id', 'name']);
+  assert.deepEqual([first.body.id, first.body.name], ['ana', null]);
+  assert.ok(Date.parse(first.body.created) <= Date.now());
+  assert.deepEqual(await api('/me', ana, 'PATCH', { name: '  Ana Lima ' }), { status: 200, body: { ...first.body, name: 'Ana Lima' } });
+  assert.deepEqual(await api('/me', ana), { status: 200, body: { ...first.body, name: 'Ana Lima' } });
+  const longest = 'x'.repeat(LIMITS.name);
+  assert.equal((await api('/me', ana, 'PATCH', { name: longest })).body.name, longest);
+  // anything else: a 400 that says why, and the name kept
+  for (const name of ['x'.repeat(LIMITS.name + 1), 42, true, {}, ['Ana'], 'Ana\u0007', undefined]) {
+    const r = await api('/me', ana, 'PATCH', { name });
+    assert.equal(r.status, 400, JSON.stringify(name));
+    assert.match(r.body.error, /^name: /);
+  }
+  assert.equal((await api('/me', ana)).body.name, longest);
+  // null, '' (or nothing but spaces) clears it
+  for (const name of [null, '', '   ']) {
+    await api('/me', ana, 'PATCH', { name: 'Ana' });
+    assert.deepEqual(await api('/me', ana, 'PATCH', { name }), { status: 200, body: first.body }, JSON.stringify(name));
+  }
+  // another user's is their own, and no one's without a token
+  await api('/me', ana, 'PATCH', { name: 'Ana' });
+  assert.deepEqual([(await api('/me', bob)).body.id, (await api('/me', bob)).body.name], ['bob', null]);
+  assert.equal((await api('/me', undefined, 'PATCH', { name: 'Eve' })).status, 401);
+  assert.equal((await api('/me', ana)).body.name, 'Ana');
+});
+
+test('/api/me answers 404 for a user this server set up lately whose row has gone since', async () => {
+  const gil = await token('gil');
+  assert.equal((await api('/me', gil)).status, 200);
+  // (taken away by hand, or by another server: this one remembers gil, so it does not make the row again)
+  await db.run('DELETE FROM users WHERE id = $1', ['gil']);
+  assert.deepEqual(await api('/me', gil), { status: 404, body: { error: 'No such user.' } });
+  assert.deepEqual(await api('/me', gil, 'PATCH', { name: 'Gil' }), { status: 404, body: { error: 'No such user.' } });
+});
+
+test('an organization is renamed by its owners and admins; a member is refused, and anyone else does not see it', async () => {
+  const [dana, erin, finn, gus] = await Promise.all(['dana', 'erin', 'finn', 'gus'].map((sub) => token(sub)));
+  const org = await workspace.createOrg('dana', 'Shared');
+  await workspace.setMember('dana', org.id, 'erin', 'admin');
+  await workspace.setMember('dana', org.id, 'finn', 'member');
+  const path = `/orgs/${org.id}`;
+  const names = async (bearer) => (await api('/orgs', bearer)).body.map((o) => o.name);
+  assert.deepEqual(await api(path, dana, 'PATCH', { name: ' Shared Ltd ' }), { status: 200, body: { id: org.id, name: 'Shared Ltd', role: 'owner' } });
+  assert.deepEqual(await api(path, erin, 'PATCH', { name: 'Shared Inc' }), { status: 200, body: { id: org.id, name: 'Shared Inc', role: 'admin' } });
+  assert.deepEqual(await api(path, finn, 'PATCH', { name: 'Mine' }), { status: 403, body: { error: 'Only an owner or an admin renames an organization.' } });
+  assert.deepEqual(await api(path, gus, 'PATCH', { name: 'Mine' }), { status: 404, body: { error: 'No such organization.' } });
+  // a non-member learns nothing from a bad name either
+  assert.equal((await api(path, gus, 'PATCH', { name: '' })).status, 404);
+  assert.equal((await api('/orgs/no-such-org', dana, 'PATCH', { name: 'Other' })).status, 404);
+  assert.equal((await api(path, undefined, 'PATCH', { name: 'Other' })).status, 401);
+  // a project's name rules
+  for (const name of ['', '   ', 'x'.repeat(LIMITS.name + 1), null, 7, 'Shared\u0000']) {
+    const r = await api(path, dana, 'PATCH', { name });
+    assert.equal(r.status, 400, JSON.stringify(name));
+    assert.match(r.body.error, /^name: /);
+  }
+  for (const bearer of [dana, erin, finn]) assert.ok((await names(bearer)).includes('Shared Inc'));
+  assert.ok(!(await names(gus)).includes('Shared Inc'));
 });
 
 test('simultaneous first requests to two hosted apps create one Personal organization and first project', async (t) => {

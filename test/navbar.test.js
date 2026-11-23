@@ -72,29 +72,36 @@ test('a stored theme that is not a choice reads as match system, and a click tak
 
 const { useAuth } = await import('../src/state/auth.js');
 
-test('the rail\'s foot: hosted, the account above the theme in its form, Sign in or Sign out; local, no account', (t) => {
+test('the rail\'s foot: hosted, the account above the theme in its form: Sign in signed out, and signed in a link to the account page, marked while it is on screen; local, no account', (t) => {
   // (a static render reads a store's initial state)
   const initial = useAuth.getInitialState(), before = { ...initial };
   t.after(() => Object.assign(initial, before));
-  const render = (state) => { Object.assign(initial, state); return renderToStaticMarkup(createElement(Navbar, { page: 'thermal' })); };
-  const buttons = (html) => [...html.matchAll(/<button [^>]*>.*?<\/button>/g)].map(([b]) => b);
+  const render = (state, page = 'thermal') => { Object.assign(initial, state); return renderToStaticMarkup(createElement(Navbar, { page })); };
+  const foot = (html) => [...html.matchAll(/<(button|a) [^>]*class="navbar__item navbar__(?:account|theme)"[^>]*>.*?<\/\1>/g)].map(([b]) => b);
   const user = renderToStaticMarkup(createElement(Icon, { name: 'user' }));
-  const out = buttons(render({ mode: 'hosted', status: 'signed-out', email: null, canSignIn: true }));
+
+  const out = foot(render({ mode: 'hosted', status: 'signed-out', email: null, canSignIn: true }));
   assert.equal(out.length, 2);
-  assert.match(out[0], /^<button type="button" class="navbar__item navbar__account">/);
-  assert.ok(out[0].includes(`${user}<span>Sign in</span>`));
-  assert.match(out[1], /class="navbar__item navbar__theme"/);
-
+  assert.equal(out[0], `<button type="button" class="navbar__item navbar__account">${user}<span>Sign in</span></button>`);
+  assert.match(out[1], /^<button type="button" class="navbar__item navbar__theme"/);
   // a hosted server that offers the page no sign-in: the same button, disabled
-  assert.match(buttons(render({ mode: 'hosted', status: 'signed-out', canSignIn: false }))[0], /navbar__account"[^>]* disabled=""/);
+  assert.match(foot(render({ mode: 'hosted', status: 'signed-out', canSignIn: false }))[0], /navbar__account"[^>]* disabled=""/);
 
-  const signedIn = buttons(render({ mode: 'hosted', status: 'signed-in', email: 'ada@example.com', canSignIn: true }));
-  assert.equal(signedIn.length, 2);
-  assert.match(signedIn[0], /class="navbar__item navbar__account" aria-label="Sign out of ada@example\.com"/);
-  assert.ok(signedIn[0].includes(`${user}<span>Sign out</span>`));
-  assert.ok(!signedIn[0].includes('disabled'));
+  const signedIn = { mode: 'hosted', status: 'signed-in', email: 'ada@example.com', canSignIn: true };
+  const [account, theme] = foot(render(signedIn));
+  assert.equal(account, `<a class="navbar__item navbar__account" href="/profile">${user}<span>Account</span></a>`);
+  assert.match(theme, /navbar__theme/);
+  // not one of the page links, and no Sign out on the rail: it is on the account page
+  const html = render(signedIn);
+  assert.equal(links(html).filter((tag) => !tag.includes('navbar__account')).length, PAGES.length);
+  assert.ok(!PAGES.some((p) => p.path === '/profile'));
+  assert.ok(!html.includes('Sign out'));
+  // on the account page, the link is the one marked
+  const there = render(signedIn, 'profile');
+  assert.equal(foot(there)[0], `<a class="navbar__item navbar__account" href="/profile" aria-current="page">${user}<span>Account</span></a>`);
+  assert.equal(links(there).filter((tag) => tag.includes('aria-current')).length, 1);
 
   const local = render({ mode: 'local', status: 'signed-out', email: null, canSignIn: false });
-  assert.equal(buttons(local).length, 1);
-  assert.ok(!local.includes('navbar__account') && !local.includes('Sign in'));
+  assert.equal(foot(local).length, 1);
+  assert.ok(!local.includes('navbar__account') && !local.includes('Sign in') && !local.includes('/profile'));
 });

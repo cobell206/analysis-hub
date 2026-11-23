@@ -36,6 +36,8 @@ function named(v, what = 'name') {
   if (/\p{Cc}/u.test(v)) throw bad(`${what}: no control characters.`);
   return s;
 }
+// a person's own name (server/me.js): a name, as above, or none (null, or nothing but spaces) to clear it
+export const personName = (v) => (v === null || (typeof v === 'string' && !v.trim()) ? null : named(v));
 function restoreName(name, rows) {
   const taken = new Set(rows.map((row) => row.name_key));
   let nm = name;
@@ -171,6 +173,14 @@ export function createWorkspace(db) {
     },
     orgs,
     createOrg,
+    // an owner or an admin renames the organization: { id, name, role (the user's) }
+    renameOrg: (user, org, name) => db.tx(async (q) => {
+      const mine = await inOrg(q, user, org);
+      if (mine === 'member') throw bad('Only an owner or an admin renames an organization.', 403);
+      const nm = named(name);
+      await q.run('UPDATE orgs SET name = $2 WHERE id = $1', [org, nm]);
+      return { id: org, name: nm, role: mine };
+    }),
 
     // members: [{ user, role, joinedAt }]
     members: async (user, org) => {

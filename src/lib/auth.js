@@ -134,8 +134,8 @@ export function refresh() {
   return refreshing;
 }
 
-// To the sign-in page, to come back to back (the address on screen).
-export async function signIn(back = here()) {
+// To a page of the sign-in service's that ends in a sign-in, to come back to back.
+async function toSignIn(page, back) {
   if (!config) return;
   const verifier = randomVerifier(), state = randomVerifier();
   write('sessionStorage', PENDING, JSON.stringify({ verifier, state, back: ownPath(back) }));
@@ -145,11 +145,21 @@ export async function signIn(back = here()) {
     scope: ['openid', 'email', config.scope].filter(Boolean).join(' '), state,
     code_challenge: await challengeOf(verifier), code_challenge_method: 'S256', resource: config.resource,
   });
-  globalThis.location.assign(`${config.domain}/oauth2/authorize?${query}`);
+  globalThis.location.assign(`${config.domain}${page}?${query}`);
 }
 
+// To the sign-in page, to come back to back (the address on screen).
+export const signIn = (back = here()) => toSignIn('/oauth2/authorize', back);
+
+// To the managed login's page that resets the password by email. It signs the user in at the end, so it is sent
+// what a sign-in is (the state and the code challenge as well as the client, the code and the callback), and comes
+// back the way a sign-in does, to back.
+export const resetPassword = (back = here()) => toSignIn('/forgotPassword', back);
+
 // Back from the sign-in page: the state must be the one this tab sent, then the code is exchanged for the tokens.
-// The address the user left from is put back either way.
+// If that fails, a refresh token kept from before (a user signed in already, back from Reset password) still signs
+// the page in; only without one is the sign-in said to have failed. The address the user left from is put back
+// either way.
 async function finishSignIn() {
   const query = new URLSearchParams(globalThis.location.search);
   let pending = null;
@@ -162,7 +172,7 @@ async function finishSignIn() {
       ok = true;
     } catch { /* failed: said below */ }
   }
-  if (!ok) useAuth.setState({ status: 'signed-out', email: null, error: FAILED });
+  if (!ok && !await refresh()) useAuth.setState({ status: 'signed-out', email: null, error: FAILED });
   // (an address the browser will not take leaves the home page, and the page still renders)
   try { replace(ownPath(pending?.back)); } catch { try { replace('/'); } catch { /* the address stays */ } }
   if (other) startOver();

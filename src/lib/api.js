@@ -26,3 +26,11 @@ export async function api(path, init = {}) {
   if (again.status === 401) signedOut();
   return again;
 }
+
+// A call with a JSON body, if any, and a JSON answer: → the answer, or throws the server's error (its message and
+// status).
+export async function apiJSON(path, method = 'GET', body) {
+  const res = await api(path, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) }), data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'The server could not do that.'), { status: res.status });
+  return data;
+}
