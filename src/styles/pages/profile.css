@@ -1,5 +1,7 @@
 /* The account page: the email and the name side by side, as blocks in a tile; the organizations in a table, each
    one's name a field where the user may rename it; deleting the account. */
+/* signed out: Sign in, and why the last sign-in failed beside it */
+.profile-page__sign-in { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
 .account__fields { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-6) var(--space-8); }
 /* the email is read, not edited: as tall as the name's field beside it, so the two line up */
 .account__email { display: flex; align-items: center; min-height: var(--ctl-h); font: 500 var(--fs-ui) var(--body); color: var(--ink); overflow-wrap: anywhere; }
