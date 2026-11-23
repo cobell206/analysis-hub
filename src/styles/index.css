@@ -15,6 +15,8 @@
 @import "./components/chart.css";
 @import "./components/dock.css";
 @import "./components/viewport.css";
+@import "./components/view3d.css";
+@import "./components/joint3d.css";
 @import "./components/figure.css";
 @import "./components/heat-legend.css";
 @import "./components/calc.css";

@@ -1,11 +1,10 @@
 // The CFD viewport keeps duct-space layers, placement and camera motion on a single on-demand render loop.
 import { Box3, Group, Matrix4, PerspectiveCamera, Quaternion, Raycaster, Scene, Spherical, Vector2, Vector3 } from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { ViewOrbitControls } from './controls.js';
 import { createDuct } from './duct.js';
 import { ductFrame, ductSizeChanged, ductToWorld, partMatrix } from './math.js';
 import { createOverlays } from './overlays.js';
 import { createRendering } from './render.js';
-import '../../styles/components/view3d.css';
 
 const views = {
   iso: new Vector3(-1.05, -1.5, 0.95), top: new Vector3(0, -0.0001, 1),
@@ -40,11 +39,7 @@ export function createViewport(container, { theme = 'dark' } = {}) {
   canvas.className = 'view3d__canvas';
   root.append(canvas);
   container.append(root);
-  // The page scrolls under the pointer; the view zooms on ctrl- or cmd-scroll and on a trackpad pinch (which arrives
-  // as ctrl-wheel). Registered before the controls so it can keep a plain wheel from them.
-  const wheel = (e) => { if (!e.ctrlKey && !e.metaKey) e.stopImmediatePropagation(); };
-  canvas.addEventListener('wheel', wheel, { capture: true });
-  const controls = new OrbitControls(camera, canvas);
+  const controls = new ViewOrbitControls(camera, canvas);
   controls.enableDamping = !motion.matches;
   controls.dampingFactor = 0.11;
   controls.zoomToCursor = true;
@@ -438,7 +433,6 @@ export function createViewport(container, { theme = 'dark' } = {}) {
     controls.removeEventListener('end', onOrbitEnd);
     overlays.dispose();
     controls.dispose();
-    canvas.removeEventListener('wheel', wheel, { capture: true });
     events.clear();
     for (const layer of layers) remove(layer);
     duct.dispose();

@@ -3,7 +3,7 @@
 // clamp's force against the axial load; under them the equations with this design's values. Every input is in the
 // Settings drawer (the title row's gear); the solver (engine/joint) is closed form and takes microseconds, so the page
 // solves as it renders.
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Chart } from '../../components/charts/Chart.jsx';
 import { SaveBar } from '../../components/calc/SaveBar.jsx';
 import { SettingsButton } from '../settings/SettingsDrawer.jsx';
@@ -17,17 +17,18 @@ import { usePalette } from '../../hooks/useTheme.js';
 import { solveJoint } from '../../engine/joint/index.js';
 import { KINDS } from '../../lib/joint/design.js';
 import { useJoint } from '../../state/joint.js';
-import { BoltDrawing } from './BoltDrawing.jsx';
-import { PinDrawing } from './PinDrawing.jsx';
 import { PatternDrawing } from './PatternDrawing.jsx';
 import { JointEquations } from './JointEquations.jsx';
 import { JointOptimize } from './JointOptimize.jsx';
+import { JointView } from './JointView.jsx';
 import { num, useUnits } from './format.js';
 
 
 const PAGE_HINT = 'A preloaded bolt and its plates as two springs (Shigley, chapter 8), or a pin in shear with the parts it joins. Each way the joint can fail is a check of its own. Fatigue and the loss of preload over time are not checked.';
 const stateOf = (c) => (c.n < 1 ? 'crit' : c.ok ? 'good' : 'warn');
 const factor = (n) => (Number.isFinite(n) ? num(n) : '–');
+const BOLT_VIEW_HINT = 'To scale, cut away by a quarter; the bolt stays whole. Dashed on the cut: the 30° pressure cone the plates\' stiffness comes from. Drag to turn, pinch or ctrl-scroll to zoom, or pick an axis to look along it: y gives a half section. Point at a check to see where it acts.';
+const PIN_VIEW_HINT = 'To scale, cut away by a quarter; the pin stays whole. The rings around the pin: the planes it is sheared at. Drag to turn, pinch or ctrl-scroll to zoom, or pick an axis to look along it. Point at a check to see where it acts.';
 const Cautions = ({ lines }) => <span className="trust-tip">{lines.map((f) => <StatusNote key={f} as="span" state="warn" label="Caution">{f}</StatusNote>)}</span>;
 
 // The headline numbers. First the factor of the check that governs (the least against the factor it needs), over a
@@ -88,8 +89,9 @@ function TorqueSplit({ result: r }) {
 }
 
 // Every check as a row: what is compared (behind its info button), the demand, the capacity, the factor and the
-// factor it needs. Above them, the cautions about this design.
-function Checks({ result: r, span }) {
+// factor it needs. Above them, the cautions about this design. Pointing at a row, or focusing its info button, picks
+// it: the fasteners view lights the place it checks.
+function Checks({ result: r, span, onPick }) {
   const U = useUnits();
   return (
     <Tile span={span} spanMd={12} flush title="Checks" state={r ? undefined : 'empty'} hint="Each row is one way the joint can fail: the factor is its capacity over its demand. The check with the least factor against the one it needs governs.">
@@ -98,7 +100,8 @@ function Checks({ result: r, span }) {
         <thead><tr><th scope="col">Check</th><th scope="col">Demand</th><th scope="col">Capacity</th><th scope="col">Factor</th><th scope="col">Needs</th></tr></thead>
         <tbody>
           {r ? r.checks.map((c) => (
-            <tr key={c.id} className={c === r.governing ? 'is-governing' : undefined}>
+            <tr key={c.id} className={c === r.governing ? 'is-governing' : undefined}
+              onPointerEnter={() => onPick(c.id)} onPointerLeave={() => onPick(null)} onFocus={() => onPick(c.id)} onBlur={() => onPick(null)}>
               <th scope="row"><span className="joint-checks__name">{c.label}<InfoTip label={c.label}>{c.basis}</InfoTip></span></th>
               <td>{U.of(c.unit, c.demand)}</td>
               <td>{U.of(c.unit, c.capacity)}</td>
@@ -157,15 +160,12 @@ function JointTitle({ design, reset, ...slots }) {
 }
 
 function JointContent({ design, result: r, state }) {
-  const bolt = design.kind === 'bolt', empty = r ? undefined : 'empty';
-  // the part drawn face on: the one whose own checks are closest to their limit
-  const face = r && !bolt ? (r.checks.filter((c) => c.part).reduce((a2, c) => (c.margin < a2.margin ? c : a2)).part) : 'inner';
+  const bolt = design.kind === 'bolt', empty = r ? undefined : 'empty', [picked, setPicked] = useState(null);
   return <>
     <Section id="joint-results" title="Results">
       <Bento>
-        <Tile span={8} spanMd={12} state={empty} title={bolt ? 'Bolted joint' : 'Pinned joint'} hint={bolt ? 'Section to scale · Dashed 30° pressure cone through the plates' : 'To scale. Dashed across the pin: the planes it is sheared at. On the face: the section left beside the hole, and the two planes the part tears out along.'}>
-          {r ? bolt ? <BoltDrawing design={design} result={r} /> : <PinDrawing design={design} result={r} face={face} />
-            : <div className="joint-drawing" style={{ minHeight: 340 }} />}
+        <Tile span={8} spanMd={12} className="joint-figure" flush state={empty}>
+          <JointView design={design} result={r} picked={picked} title={bolt ? 'Bolted joint' : 'Pinned joint'} hint={bolt ? BOLT_VIEW_HINT : PIN_VIEW_HINT} />
         </Tile>
         <div className="beam-side joint-side">
           <JointNumbers result={r} bolt={bolt} />
@@ -178,7 +178,7 @@ function JointContent({ design, result: r, state }) {
     </Section>
     <Section id="joint-checks" title="Checks">
       <Bento>
-        <Checks result={r} span={bolt ? 8 : 12} />
+        <Checks result={r} span={bolt ? 8 : 12} onPick={setPicked} />
         {bolt && <LoadChart result={r} />}
       </Bento>
     </Section>

@@ -20,6 +20,10 @@
   /* data series, in this order */
   --t-fluid: #156cdd; --t-fin: #578c19; --t-base: #864f04; --t-peak: #bd5b7d;
   --t-power: var(--ink-2);
+  /* the fasteners view: the fastener's metal, the grey a part's body is tinted from, its edges, a section's hatch, the
+     pressure cone's lift on a section, and how far a section face is lifted toward white */
+  --joint-steel: #aab4bd; --joint-body: #c4cbd2; --joint-edge: #2b3742;
+  --joint-hatch: rgba(0, 0, 0, .22); --joint-cone: rgba(255, 255, 255, .36); --joint-cut: .28;
   /* the probes, in order (checked with the dataviz palette validator; on white two fall under 3:1, so each line is
      labeled and numbered) */
   --probe-1: #2a78d6; --probe-2: #eb6834; --probe-3: #1baf7a; --probe-4: #eda100;
@@ -109,6 +113,8 @@
     --rule: #2e373e; --line: #252c33; --axis: #3c454d; --frame: #545c63;
     --accent: #a991f9; --accent-d: #c3b3fb; --on-accent: #0e151b;
     --t-fluid: #3f93f7; --t-fin: #79a431; --t-base: #a0600b; --t-peak: #ce6a8c;
+    --joint-steel: #c9d1d9; --joint-body: #68737e; --joint-edge: #0b1014;
+    --joint-hatch: rgba(8, 14, 20, .3); --joint-cone: rgba(255, 255, 255, .24); --joint-cut: .06;
     --probe-1: #3987e5; --probe-2: #d95926; --probe-3: #199e70; --probe-4: #c98500;
     --better: #62cc6b; --worse: #f27e78;
     --tile-shadow: none;
@@ -129,6 +135,8 @@
   --rule: #2e373e; --line: #252c33; --axis: #3c454d; --frame: #545c63;
   --accent: #a991f9; --accent-d: #c3b3fb; --on-accent: #0e151b;
   --t-fluid: #3f93f7; --t-fin: #79a431; --t-base: #a0600b; --t-peak: #ce6a8c;
+  --joint-steel: #c9d1d9; --joint-body: #68737e; --joint-edge: #0b1014;
+  --joint-hatch: rgba(8, 14, 20, .3); --joint-cone: rgba(255, 255, 255, .24); --joint-cut: .06;
   --probe-1: #3987e5; --probe-2: #d95926; --probe-3: #199e70; --probe-4: #c98500;
   --better: #62cc6b; --worse: #f27e78;
   --tile-shadow: none;

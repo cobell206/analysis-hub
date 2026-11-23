@@ -1,28 +1,12 @@
 // Screen-sized duct handles and the orientation gizmo track the camera without entering the rendered scene.
-import { Quaternion, Vector2, Vector3 } from 'three';
+import { Vector3 } from 'three';
+import { createGizmo } from './gizmo.js';
 import { distanceOnAxis, draggedMargins } from './math.js';
 
-const axes = [
-  ['x', 'front', new Vector3(1, 0, 0)], ['y', 'side', new Vector3(0, 1, 0)], ['z', 'top', new Vector3(0, 0, 1)],
-];
 const faces = [
   ['up', 'Upstream margin', 0, -1], ['down', 'Downstream margin', 0, 1],
   ['side', 'Side margin', 1, -1], ['top', 'Top margin', 2, 1],
 ];
-const gizmoRadius = 24;
-
-function spreadDiscs(items) {
-  const delta = new Vector2();
-  for (let pass = 0; pass < 8; pass++) {
-    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-      const a = items[i].positive, b = items[j].positive, distance = delta.subVectors(b, a).length();
-      if (distance >= 18) continue;
-      if (distance < 0.01) delta.set(-a.y, a.x).normalize(); else delta.divideScalar(distance);
-      a.addScaledVector(delta, (distance - 18) / 2).clampLength(0, gizmoRadius);
-      b.addScaledVector(delta, (18 - distance) / 2).clampLength(0, gizmoRadius);
-    }
-  }
-}
 
 export function createOverlays(root, { camera, world, view, raycaster, invalidate, onDrag, onMargins }) {
   const doc = root.ownerDocument, listeners = new doc.defaultView.AbortController();
@@ -35,18 +19,7 @@ export function createOverlays(root, { camera, world, view, raycaster, invalidat
   }
   function listen(node, event, handler) { node.addEventListener(event, handler, { signal: listeners.signal }); }
 
-  const gizmo = element('div', 'gizmo');
-  gizmo.setAttribute('role', 'group');
-  gizmo.setAttribute('aria-label', 'Orientation');
-  const axisItems = axes.map(([axis, direction, vector]) => {
-    const stem = element('span', `axis-line view3d__axis--${axis}`, gizmo);
-    const dot = element('span', `axis-dot view3d__axis--${axis}`, gizmo);
-    const button = element('button', `axis view3d__axis--${axis}`, gizmo);
-    button.textContent = axis;
-    button.setAttribute('aria-label', `${axis.toUpperCase()} axis view`);
-    listen(button, 'click', () => view(direction));
-    return { stem, dot, button, vector, positive: new Vector2(), negative: new Vector2(), depth: 0 };
-  });
+  const gizmo = createGizmo(root, { view, signal: listeners.signal });
 
   const handles = element('div', 'handles'), label = element('span', 'dimension', handles);
   label.hidden = true;
@@ -119,8 +92,7 @@ export function createOverlays(root, { camera, world, view, raycaster, invalidat
     return item;
   });
 
-  const inverse = new Quaternion(), oriented = new Vector3(), ductCamera = new Vector3();
-  const translate = ({ x, y }) => `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+  const ductCamera = new Vector3();
 
   function positionLabel({ face, x, y }) {
     label.hidden = false;
@@ -147,22 +119,7 @@ export function createOverlays(root, { camera, world, view, raycaster, invalidat
     draw(lo, hi, nextMargins, boxWidth, boxHeight) {
       width = boxWidth; height = boxHeight;
       margins = nextMargins;
-      inverse.copy(camera.quaternion).invert();
-      for (const item of axisItems) {
-        oriented.copy(item.vector).transformDirection(world.matrixWorld).applyQuaternion(inverse);
-        item.positive.set(oriented.x * gizmoRadius, -oriented.y * gizmoRadius);
-        item.negative.copy(item.positive).negate();
-        item.depth = oriented.z;
-      }
-      spreadDiscs(axisItems);
-      for (const { positive, negative, stem, dot, button } of axisItems) {
-        const { x, y } = positive;
-        stem.style.width = `${Math.hypot(x, y)}px`;
-        stem.style.transform = `rotate(${Math.atan2(y, x)}rad)`;
-        button.style.transform = translate(positive);
-        dot.style.transform = translate(negative);
-      }
-      [...axisItems].sort((a, b) => a.depth - b.depth).forEach(({ button }, i) => { button.style.zIndex = i + 2; });
+      gizmo.draw(camera, world.matrixWorld);
       handles.hidden = !margins;
       if (!margins) { label.hidden = true; hovered = null; return; }
       world.worldToLocal(ductCamera.copy(camera.position));
@@ -187,6 +144,6 @@ export function createOverlays(root, { camera, world, view, raycaster, invalidat
       if (active) positionLabel(active); else label.hidden = true;
     },
     cancel: finish,
-    dispose() { finish(); listeners.abort(); handles.remove(); gizmo.remove(); },
+    dispose() { finish(); listeners.abort(); handles.remove(); gizmo.dispose(); },
   };
 }

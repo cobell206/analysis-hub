@@ -60,9 +60,12 @@ const { TitleRow } = await import('../src/components/layout/Bento.jsx');
 const { Solved } = await import('../src/components/layout/Solved.jsx');
 const { Ranking } = await import('../src/components/calc/Ranking.jsx');
 const { BeamContent, BeamPage } = await import('../src/features/beam/BeamPage.jsx');
-const { BoltDrawing } = await import('../src/features/joint/BoltDrawing.jsx');
+const { boltModel, patternPlates } = await import('../src/lib/joint3d/model.js');
+const { patternFit } = await import('../src/features/joint/PatternDrawing.jsx');
 const { JointEquations } = await import('../src/features/joint/JointEquations.jsx');
 const { JointPage } = await import('../src/features/joint/JointPage.jsx');
+const { jointLabels } = await import('../src/features/joint/JointView.jsx');
+const { jointUnits } = await import('../src/features/joint/format.js');
 const { JointSettings } = await import('../src/features/joint/JointSettings.jsx');
 const { solveBolt } = await import('../src/engine/joint/bolt.js');
 const { useBeam } = await import('../src/state/beam.js');
@@ -180,8 +183,12 @@ test('an initially unsolvable joint keeps the frame for bolted, pattern and pinn
 test('the Fasteners page renders the stock joint with either fastening', () => {
   const design = useJoint.getState().design;
   for (const fastening of ['nut', 'tapped']) {
-    const html = renderDesign(JointPage, useJoint, { ...design, bolt: { ...design.bolt, fastening } });
+    const stock = { ...design, bolt: { ...design.bolt, fastening } }, html = renderDesign(JointPage, useJoint, stock);
     assert.match(html, fastening === 'nut' ? /M10 × 35\.0 mm, nut/ : /M10 × 35\.0 mm, tapped hole/);
+    // the joint is drawn in the browser: here, its frame and title, and the words its bolt is labelled with
+    assert.match(html, /class="tile span-8 md-span-12 tile--flush joint-figure"><div class="joint-view">.*<h3>Bolted joint<\/h3>/);
+    const labels = jointLabels(stock, solveBolt(stock), jointUnits('si'), { tones: ['#123', '#456'], tapped: '#abc' });
+    assert.equal(labels.head, 'M10 × 35.0 mm, class 8.8');
     assert.doesNotMatch(html, /class="solved is-empty"|aria-label="Reset to defaults"|title-row__status-text/);
     assert.match(html, /yield while tightening governs, needs 1/);
   }
@@ -207,7 +214,7 @@ test('Settings keeps all plate remove buttons visible and disables them at two p
   }
 });
 
-test('tapped settings show two plates and the drawing scales the last plate and screw independently', () => {
+test('tapped settings show two plates and the 3D model sizes the last plate and screw independently', () => {
   const design = structuredClone(useJoint.getState().design);
   Object.assign(design.bolt, { fastening: 'tapped', length: 17, members: [{ material: 'a36', t: 10 }, { material: 'al6061', t: 9 }] });
   const settings = renderDesign(JointSettings, useJoint, design);
@@ -218,16 +225,11 @@ test('tapped settings show two plates and the drawing scales the last plate and 
   for (const length of [17, 25]) {
     design.bolt.length = length;
     const result = solveBolt(design), props = { design, result };
-    const drawing = renderToStaticMarkup(createElement(BoltDrawing, props));
-    const [, plateY, plateH] = drawing.match(/fill="#abc"[^>]*><title>Tapped plate.*?<rect[^>]* y="([\d.]+)"[^>]* height="([\d.]+)"/).map(Number);
-    const [, threadY, threadH] = drawing.match(/<rect[^>]* y="([\d.]+)"[^>]* height="([\d.]+)"[^>]* fill-opacity="0.55"/).map(Number);
-    const scale = plateH / 9;
-    assert.ok(Math.abs(plateY - threadY - 10 * scale) < 1e-9);
-    assert.ok(Math.abs(threadH - length * scale) < 1e-9);
-    const arrows = [...drawing.matchAll(/stroke="#def" fill="#def"><line[^>]* y1="([\d.]+)"[^>]* y2="([\d.]+)"/g)];
-    const [, arrowStart, arrowEnd] = arrows[1].map(Number);
-    assert.ok(Math.abs(arrowStart - (plateY + plateH + 4)) < 1e-9);
-    assert.ok(Math.abs(arrowEnd - arrowStart - 24) < 1e-9);
+    const model = boltModel(design, result, { tones: ['#123', '#456'], tapped: '#abc', ink: '#fff', steel: '#ccc', body: '#888', edge: '#000', load: '#def', cut: 0 }, { texture: () => null });
+    const plate = model.parts.find((p) => p.id === 'plate1'), screw = model.parts.find((p) => p.id === 'bolt');
+    assert.deepEqual([plate.top, plate.bottom], [-10, -19]);
+    assert.equal(screw.bottom, -length);
+    assert.ok(model.anchors.axialDown.point.y < plate.bottom);
     assert.match(renderToStaticMarkup(createElement(JointEquations, props)), /Thread engaged.*Effective grip/);
   }
 });
@@ -271,4 +273,23 @@ test('a held ranking only disables applying a recommendation', () => {
   assert.match(html, /IPE 200.*22\.4 kg\/m/);
   assert.match(html, /<button[^>]* disabled="">Use<\/button>/);
   assert.match(html, /<button(?:(?!disabled)[^>])*>Mass<\/button>/);
+});
+
+test('the bolt pattern\'s plan fits both plates the view draws inside its box, the load beside the bolts or far off', () => {
+  const stock = structuredClone(useJoint.getState().design);
+  stock.bolt.pattern.on = true;
+  const far = structuredClone(stock);
+  Object.assign(far.bolt.pattern, { x: 110, angle: 90 });
+  for (const design of [stock, far]) {
+    const result = solveBolt(design), plates = patternPlates(design, result);
+    for (const [W, H] of [[865, 260], [480, 260], [1300, 360]]) {
+      const { cx, cy, scale } = patternFit(design, result, W, H);
+      assert.ok(scale > 0);
+      for (const box of [plates.upper, plates.lower]) {
+        const left = W / 2 + (box.x0 - cx) * scale, right = W / 2 + (box.x1 - cx) * scale;
+        const top = H / 2 - (box.y1 - cy) * scale, bottom = H / 2 - (box.y0 - cy) * scale;
+        assert.ok(left >= 0 && right <= W && top >= 0 && bottom <= H, `${W}×${H}: a plate runs out of the box (${[left, top, right, bottom].map(Math.round)})`);
+      }
+    }
+  }
 });

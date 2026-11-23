@@ -1,10 +1,18 @@
 /* The Fasteners page: the joint drawn to scale, its key numbers and where the torque goes beside it, the checks. (The
    safety factor's bar and the equation cards are the beam page's.) */
 
-/* ---- the drawing ---- */
+/* ---- the joint in 3D (features/joint/JointView.jsx): it takes the height its tile is stretched to, never less than
+   its own; its title sits over its top left like the other 3D views' controls ---- */
+.joint-view { position: relative; flex: 1 1 auto; min-block-size: var(--joint-view-height, 440px); border-radius: inherit; }
+.joint-view__canvas { position: absolute; inset: 0; border-radius: inherit; }
+.joint-view__head { position: absolute; top: var(--tile-pad); left: var(--tile-pad); z-index: 3; }
+@container workspace (min-width: 1100px) {
+  .joint-figure { --joint-view-height: clamp(440px, 46cqi, 560px); }
+}
+
+/* ---- the bolt pattern's drawing ---- */
 .joint-drawing svg { display: block; width: 100%; font-family: var(--body); }
 .joint-drawing__label { font: 600 var(--fs-caption) var(--body); font-variant-numeric: tabular-nums; }
-.joint-drawing__title { font: 500 var(--fs-small) var(--body); }
 
 /* ---- beside it: the key numbers over the torque's split (four columns to the drawing's eight: the page's one split) ---- */
 .joint-side { grid-column: span 4; }
@@ -31,5 +39,9 @@
 
 /* ---- a bolt pattern: its plan beside each bolt's share (the most loaded marked) ---- */
 .pattern { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: var(--space-8); align-items: center; }
+/* the plates and heads (the fasteners view, a fixed camera) under the drawing's arrows and numbers */
+.pattern__plan { position: relative; }
+.pattern__view { position: absolute; inset: 0; overflow: hidden; border-radius: var(--radius-lg); }
+.pattern__plan > svg { position: relative; z-index: 1; }
 @container workspace (max-width: 900px) { .pattern { grid-template-columns: minmax(0, 1fr); } }
 .pattern__table td.is-worst { color: var(--t-peak); font-weight: 700; }
