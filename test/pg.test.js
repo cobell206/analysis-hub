@@ -22,6 +22,7 @@ const indexes = [
   'CREATE INDEX IF NOT EXISTS proposals_user ON proposals (user_id, created_at)',
   'CREATE INDEX IF NOT EXISTS jobs_user ON jobs (user_id, kind, created_at)',
   'CREATE INDEX IF NOT EXISTS token_ledger_org ON token_ledger (org_id, created_at)',
+  'CREATE INDEX IF NOT EXISTS orgs_stripe_customer ON orgs (stripe_customer)',
 ];
 const deletedColumns = [
   'ALTER TABLE projects ADD COLUMN deleted_at TIMESTAMPTZ',
@@ -29,7 +30,10 @@ const deletedColumns = [
   'ALTER TABLE calculations ADD COLUMN deleted_at TIMESTAMPTZ',
   'ALTER TABLE calculations ADD COLUMN deleted_by TEXT',
 ];
-const migrationCount = 24, nameMigration = 22;
+// billing's columns on orgs (server/billing.js)
+const billingColumns = ['plan TEXT', 'stripe_customer TEXT', 'stripe_subscription TEXT', 'billing_status TEXT',
+  'billing_interval TEXT', 'billing_period_end TIMESTAMPTZ', 'billing_event_at TIMESTAMPTZ'].map((c) => `ALTER TABLE orgs ADD COLUMN ${c}`);
+const migrationCount = 34, nameMigration = 22;
 const schemaCount = 'SELECT COUNT(*)::int AS done FROM schema_version';
 const schemaCreate = 'CREATE TABLE IF NOT EXISTS schema_version (id INTEGER PRIMARY KEY, at TIMESTAMPTZ NOT NULL)';
 const schemaRecord = 'INSERT INTO schema_version (id, at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING';
@@ -76,7 +80,8 @@ test('Postgres migrations, handle and workspace over a local wire connection', a
   assert.equal(installed.length, migrationCount);
   assert.deepEqual(installed.filter((sql) => sql.startsWith('ALTER TABLE')),
     [...deletedColumns, 'ALTER TABLE jobs ADD COLUMN org_id TEXT', 'ALTER TABLE users ADD COLUMN name TEXT',
-      'ALTER TABLE users ADD COLUMN deleted_at TIMESTAMPTZ', 'ALTER TABLE orgs ADD COLUMN deleted_at TIMESTAMPTZ']);
+      'ALTER TABLE users ADD COLUMN deleted_at TIMESTAMPTZ', 'ALTER TABLE orgs ADD COLUMN deleted_at TIMESTAMPTZ', ...billingColumns,
+      'ALTER TABLE orgs ADD COLUMN billing_ends_at TIMESTAMPTZ']);
   assert.deepEqual(installed.filter((sql) => sql.startsWith('CREATE INDEX')), indexes);
   assert.equal(statements.filter((sql) => sql === schemaRecord).length, installed.length);
   const versions = () => wire.query('SELECT * FROM schema_version ORDER BY id');

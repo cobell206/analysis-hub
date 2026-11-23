@@ -47,16 +47,18 @@ export function authConfig(env = process.env) {
 
 // What the page needs to sign in (src/lib/auth.js), for GET /api/auth/config, which answers without a token: the
 // local server has no sign-in; the hosted one names its sign-in domain, the page's client, the resource the tokens
-// are issued for and the scope they carry, or, with no page client, offers the page no sign-in.
-export function pageAuth(cfg) {
+// are issued for and the scope they carry, and billing: true when paid plans are on (server/billing.js), or, with no
+// page client, offers the page no sign-in.
+export function pageAuth(cfg, { billing = false } = {}) {
   if (!cfg) return { mode: 'local' };
   if (!cfg.page) return { mode: 'hosted' };
-  return { mode: 'hosted', domain: cfg.page.domain, clientId: cfg.page.clientId, resource: cfg.resource, scope: cfg.scope };
+  return { mode: 'hosted', domain: cfg.page.domain, clientId: cfg.page.clientId, resource: cfg.resource, scope: cfg.scope,
+    ...(billing ? { billing: true } : {}) };
 }
 
 // GET /auth/config, for the server's /api router (mounted before the token guard). cfg: authConfig's, null for local.
-export function pageAuthRouter(cfg) {
-  const body = pageAuth(cfg), router = express.Router();
+export function pageAuthRouter(cfg, options) {
+  const body = pageAuth(cfg, options), router = express.Router();
   router.get('/auth/config', (req, res) => res.set('Cache-Control', 'no-cache').json(body));
   return router;
 }

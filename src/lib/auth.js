@@ -203,11 +203,11 @@ export async function startAuth() {
   reloading = false;
   const offered = await askServer();
   if (offered?.mode === 'local') {
-    useAuth.setState({ mode: 'local', status: 'signed-out', email: null, canSignIn: false, error: null });
+    useAuth.setState({ mode: 'local', status: 'signed-out', email: null, canSignIn: false, error: null, billing: false });
     return true;
   }
   config = offered?.clientId && offered.domain ? offered : null;
-  useAuth.setState({ mode: 'hosted', status: 'loading', email: null, canSignIn: !!config, error: null });
+  useAuth.setState({ mode: 'hosted', status: 'loading', email: null, canSignIn: !!config, error: null, billing: !!config?.billing });
   followOtherTabs();
   if (config && globalThis.location.pathname === CALLBACK) await finishSignIn();
   else if (!config || !await refresh()) useAuth.setState({ status: 'signed-out' });

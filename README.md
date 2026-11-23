@@ -33,6 +33,7 @@ marked, and the temperatures along the flow and up a fin](docs/images/thermal-pa
 - [Design decisions and trade-offs](#design-decisions-and-trade-offs)
 - [Security model](#security-model)
   - [Hosted mode](#hosted-mode)
+  - [Billing](#billing)
   - [AWS deployment](#aws-deployment)
 - [Configuration](#configuration)
 - [Repository layout](#repository-layout)
@@ -392,7 +393,7 @@ project holding more is removed in batches).
 
 | Table | Holds |
 | --- | --- |
-| `orgs` | Organizations |
+| `orgs` | Organizations, and with billing each one's plan, Stripe customer and subscription, its status, interval, period end and when a cancelled one ends |
 | `members` | Who is in each, and as what: owner, admin or member |
 | `projects` | An organization's projects, unique by name in any case |
 | `calculations` | A project's calculations: kind, name (unique in the project for its kind), inputs, results, and a version that counts its saves, so a save over someone else's newer one is refused |
@@ -403,6 +404,7 @@ project holding more is removed in batches).
 | `jobs` | CFD checks and heat sink optimizations with requests, results and their organization, if known (newest 200 per user) |
 | `token_ledger` | Each change to an organization's tokens, with its kind and reference |
 | `token_balances` | The tokens each organization can spend |
+| `stripe_events` | The Stripe events handled, so one sent again does nothing |
 
 Working state is keyed by user. Project access is checked through `members`. The local server uses the reserved
 user id `local`.
@@ -621,8 +623,8 @@ server serves only the built page in `dist/`, never Vite's development server.
 | Hosted API route | Methods |
 | --- | --- |
 | `/api/auth/config` | `GET`, without a token: how the page signs in (`AUTH_CLIENT_ID`, `AUTH_DOMAIN`, the resource and the scope) |
-| `/api/me` | `GET` returns `{ id, name, created }`: the token's subject, the name the user gave, and when they were set up. `PATCH` with `{ "name": ... }` sets the name, trimmed, of 1 to 48 characters; `null` or `""` clears it. `DELETE` with `{ "confirm": "delete" }` deletes the account (anything else is a 400): `{ deleted: true, signIn }`, `signIn` false if Cognito's user could not be deleted, when the same call, which a deleted account may still make, tries again; a 409 names each organization the user is the only owner of while others are in it |
-| `/api/orgs` | `GET` |
+| `/api/me` | `GET` returns `{ id, name, created }`: the token's subject, the name the user gave, and when they were set up. `PATCH` with `{ "name": ... }` sets the name, trimmed, of 1 to 48 characters; `null` or `""` clears it. `DELETE` with `{ "confirm": "delete" }` deletes the account (anything else is a 400): `{ deleted: true, signIn }`, `signIn` false if Cognito's user could not be deleted, when the same call, which a deleted account may still make, tries again; with billing on also `billing`, false if Stripe did not cancel a subscription, which the same call also tries again; a 409 names each organization the user is the only owner of while others are in it |
+| `/api/orgs` | `GET`: `[{ id, name, role }]`; with billing on, each also has `plan` (`free` or `paid`), `status` (Stripe's subscription status, or `null`), `interval` (`month`, `year` or `null`), `renews` (the period's end), `ends` (when a cancelled subscription ends instead of renewing, or `null`) and `subscribed` (a live subscription) |
 | `/api/orgs/:id` | `PATCH` with `{ "name": ... }` renames the organization, by the project name rules. Owners and admins only: a member gets `403`, anyone else `404`. The local server has this route too |
 | `/api/tokens` | `GET` returns the balance, tokens held and newest 50 ledger entries. `org` defaults to the user's first organization. `entries` sets how many entries (at most 200); `entries=0` returns the balance alone, without reading the ledger |
 | `/api/projects` | `GET`, `POST`. `GET` takes an optional `org` query parameter and defaults to the user's first organization |
@@ -633,6 +635,9 @@ server serves only the built page in `dist/`, never Vite's development server.
 | `/api/calculations/:id/restore` | `POST` |
 | `/api/deleted` | `GET`: what the organization (`org`, optional) can still restore |
 | `/api/screen`, `/api/screen/beam`, `/api/screen/joint` | `PUT` with `{ "design": { ... } }` |
+| `/api/billing/checkout` | Billing on only. `POST` with `{ org, interval: "month" \| "year" }` returns `{ url }`, a Stripe Checkout page for the paid plan. Owners and admins only: a member gets `403`, anyone else `404`; an organization on a live subscription gets `409` with `portal: true` |
+| `/api/billing/portal` | Billing on only. `POST` with `{ org }` returns `{ url }`, Stripe's Customer Portal for the organization. Owners and admins only; `409` before the organization has a Stripe customer |
+| `/api/stripe/webhook` | Billing on only. `POST` from Stripe, without a token, checked by its `Stripe-Signature` instead (see [Billing](#billing)) |
 
 With a valid token, other API routes return `404`, including events, proposal replies, heat sink optimization and
 CFD. There is no per-user rate limit.
@@ -644,8 +649,9 @@ token is one the server takes. The page keeps the access and ID tokens in memory
 work, since they solve in the browser, and the page makes no `/api` call but `/api/auth/config`: saving, Projects,
 optimization and CFD show Sign in instead. Signed in, Account at the foot of the rail opens `/profile`: the email,
 the user's name, Reset password (managed login's `/forgotPassword`, which comes back as a sign-in does), Sign out, and
-each organization with the user's role and its token balance, renamed there by owners and admins, and Delete account,
-which asks for the account's email first. The local server has no sign-in and no `/profile`.
+each organization with the user's role and its token balance, renamed there by owners and admins (with
+[billing](#billing) on, also its plan and the date it renews or, cancelled, ends, and for owners and admins Upgrade, with monthly or annual
+picked beside it, or Billing), and Delete account, which asks for the account's email first. The local server has no sign-in and no `/profile`.
 
 Deleting an account (`DELETE /api/me`) ends its sign-in at once: the server deletes the Cognito user
 (`AdminDeleteUser`, `server/cognito.js`, tried twice more on throttling, a 5xx or a timeout) and from then on answers
@@ -682,6 +688,51 @@ the pool and registered clients, `sweep` deletes registered clients and `delete`
 An earlier local run with a live pool verified that Claude Code could register, sign a user in and call MCP tools
 (2026-11-16).
 
+### Billing
+
+Paid plans are per organization, since tokens are, through [Stripe](https://stripe.com) (`server/billing.js`). Billing
+is on only in hosted mode with all four `STRIPE_*` variables set; a partial set stops the server at start-up. Card
+details never reach the server. Upgrade on the profile opens Stripe Checkout; Billing opens Stripe's Customer Portal,
+where the card, monthly or annual, cancelling and invoices are managed. The prices are set in Stripe; the tokens each
+plan grants are set by `BILLING_TOKENS_*` (see [Configuration](#configuration)), with placeholder defaults. The server
+calls Stripe's REST API with `fetch`, form-encoded, with an `Idempotency-Key` on each create; there is no Stripe
+package.
+
+Only Stripe's signed webhooks change a plan. The server checks the `Stripe-Signature` header itself (HMAC-SHA256 of
+`<t>.<body>` with `STRIPE_WEBHOOK_SECRET`, any of its `v1` values, constant-time, within 5 minutes; otherwise `400`)
+and records each event's id, so an event sent again does nothing. It handles:
+
+| Event | Effect on the organization |
+| --- | --- |
+| `checkout.session.completed` | Links the Stripe customer and subscription to the organization in `client_reference_id`. If another subscription already holds the organization (two checkouts finished), the new one is cancelled at once, grants nothing, and is logged with both ids for its payment to be refunded by hand |
+| `customer.subscription.created`, `.updated`, `.deleted` | The plan, status, interval, period end and, once cancelled, when it ends (`cancel_at`, else the period's end with `cancel_at_period_end`): `paid` while active, trialing or past due; `free` once unpaid, cancelled or deleted. An event older than the last one applied, an event for another subscription than the organization's own (unless that one ended), an incomplete status after a later one, and any event for an ended subscription change nothing |
+| `invoice.paid` | Grants the tokens of the period the invoice starts (`BILLING_TOKENS_MONTH` or `_YEAR`), once per invoice (ledger reference `invoice:<id>`). Tokens follow money paid: only for `billing_reason` `subscription_create`, `subscription_cycle` or `subscription_update`, with `amount_paid` above 0, for the organization's own subscription, and not for a deleted organization. The period is the invoice's line that is not a proration and whose period starts within the invoice's own, so switching monthly to annual grants the year, a switch a credit pays for grants nothing, and a change within a period grants nothing. An invoice for a subscription not yet linked gets `500`, so Stripe sends it again |
+| `invoice.payment_failed` | Marks an active subscription past due |
+
+Other events get `200` and are ignored. An event whose customer no organization has (nor its `org_id` metadata) gets
+`200` and is logged. An organization on the free plan gets `BILLING_TOKENS_FREE` once each calendar month (UTC),
+granted when one of its members next lists their organizations (`GET /api/orgs` alone; ledger reference
+`free:<YYYY-MM>`). Checkout is refused (`409`) while a subscription holds the organization. Deleting an
+account cancels the subscription of each organization it deletes; if Stripe fails, the account is still deleted, the
+failure is logged and the answer says `billing: false`, and the same call again retries it (one already cancelled is
+not sent twice). A subscription that starts for an organization already deleted is cancelled when its event arrives.
+The purge 30 days on cancels a deleted organization's subscription that still runs before removing it, and keeps the
+organization if Stripe fails (`mountHosted` returns a `purgeDeleted` that does so; nothing runs it hosted yet).
+
+To try it in Stripe's test mode:
+
+1. Make a Stripe account and stay in test mode. Copy the secret key (`sk_test_...`) into `STRIPE_SECRET_KEY`.
+2. Add a product with two recurring prices, monthly and annual, and put their ids (`price_...`) in
+   `STRIPE_PRICE_MONTHLY` and `STRIPE_PRICE_ANNUAL`.
+3. Turn on the Customer Portal (Settings, Billing, Customer portal), allowing payment method updates, invoice history,
+   cancellation and switching between the two prices.
+4. Add a webhook endpoint at `https://<domain>/api/stripe/webhook` for the six events above, and put its signing
+   secret (`whsec_...`) in `STRIPE_WEBHOOK_SECRET`. Stripe cannot reach `localhost`: on a laptop, forward events with
+   the Stripe CLI (`stripe listen --forward-to localhost:3100/api/stripe/webhook`, which prints its own secret) or a
+   tunnel.
+
+`server/billing.js`'s `stripeSignature` signs a body as Stripe would, for posting a test event by hand.
+
 ### AWS deployment
 
 The CDK app in `infra/` defines three stacks in `us-east-1`.
@@ -689,7 +740,7 @@ The CDK app in `infra/` defines three stacks in `us-east-1`.
 | Stack | Resources |
 | --- | --- |
 | Data | An Aurora DSQL cluster with deletion protection and a private S3 files bucket. Both are retained when the stack is deleted. The bucket expires objects under `runs/` after 30 days |
-| Api | The Express server in an arm64 Lambda image with the AWS Lambda Web Adapter and a function URL. The role grants `dsql:DbConnectAdmin` on the cluster so the server can sign in with IAM and create its tables, and `cognito-idp:AdminDeleteUser` on the issuer's user pool so that deleting an account deletes its sign-in. The stack also passes `FILES_BUCKET`, which the server does not use yet |
+| Api | The Express server in an arm64 Lambda image with the AWS Lambda Web Adapter and a function URL. The role grants `dsql:DbConnectAdmin` on the cluster so the server can sign in with IAM and create its tables, and `cognito-idp:AdminDeleteUser` on the issuer's user pool so that deleting an account deletes its sign-in. The stack also passes `FILES_BUCKET`, which the server does not use yet, and the four `STRIPE_*` variables when the deploy is given them (`-c stripeSecretKey=...` and so on, or the same names as in [Configuration](#configuration) in the deploying shell, which the synth then names on stderr), with any `BILLING_TOKENS_*` given the same way (`-c billingTokensFree=...`); they are plain environment variables, so the secret key and webhook secret are readable in the function's configuration. `npm run check` gives them placeholders and keeps the shell's own out of its templates |
 | Site | The Vite build in a private S3 bucket behind CloudFront. CloudFront forwards `/mcp`, `/api/*` and the sign-in metadata to the function URL over HTTPS with caching off and the caller's `Authorization` header |
 
 1. Choose the public hostname and get an ACM certificate for it in `us-east-1`.
@@ -733,6 +784,13 @@ Environment variables read by the server:
 | `DSQL_ENDPOINT` | unset | unset | Hosted mode only. The Aurora DSQL cluster hostname. The server uses verified TLS and generates an IAM token for each new connection without a stored password |
 | `DSQL_REGION` | `AWS_REGION` or region in the cluster hostname | unset | The region used to sign DSQL tokens. `DSQL_REGION` takes precedence over both defaults |
 | `DSQL_USER` | `admin` | unset | The DSQL database user |
+| `STRIPE_SECRET_KEY` | unset | unset | Hosted mode only; all four `STRIPE_*` or none. Turns billing on. Stripe's secret key (`sk_test_...` in test mode) |
+| `STRIPE_WEBHOOK_SECRET` | unset | unset | The webhook endpoint's signing secret (`whsec_...`) |
+| `STRIPE_PRICE_MONTHLY` | unset | unset | The paid plan's monthly price id (`price_...`) |
+| `STRIPE_PRICE_ANNUAL` | unset | unset | The paid plan's annual price id |
+| `BILLING_TOKENS_FREE` | `100` | unset | Tokens a free organization gets each calendar month. `0` grants none. Not decided yet |
+| `BILLING_TOKENS_MONTH` | `2000` | unset | Tokens granted for each paid monthly period. Not decided yet |
+| `BILLING_TOKENS_YEAR` | `24000` | unset | Tokens granted for each paid annual period. Not decided yet |
 
 `.mcp.json` names port 3100; change it together with `PORT`.
 
@@ -829,6 +887,8 @@ whose longest test takes about 54 s.
 | `test/local.test.js` | The local-only guard on `/api` and `/mcp` |
 | `test/auth.test.js` | The hosted MCP challenge and metadata, token checks and tool list |
 | `test/hosted.test.js` | First use, project and screen isolation, and available routes and tools over HTTP as two signed-in users |
+| `test/billing.test.js` | Billing over HTTP with a stand-in for Stripe: the configuration, the webhook's signature, each event's effect on the plan, replays, the tokens granted once, the Checkout and portal requests and who may make them, the free plan's tokens, cancelling on account deletion, and billing off |
+| `test/profileBilling.test.js` | The profile's plan column and actions for owners and members, free, paid, past due and unpaid, and the store's Upgrade, Billing and return from Checkout |
 | `test/deleteAccount.test.js` | Deleting an account over HTTP: the confirm, the only owner refused, what is marked and left, the refusal on `/api` and `/mcp` on two servers, a failed Cognito deletion, the purge after 30 days (the user's row kept bare, its subject refused for good), a restore to a new account, deleting again after a failed Cognito deletion, the retries, batches inside DSQL's row limit, and the signed `AdminDeleteUser` request |
 | `test/beam.test.js` | The [beam solver](#beam-calculator) against closed forms, the section properties and the US unit conversions |
 | `test/beam-mcp.test.js` | The beam tools through the SDK's in-memory client |

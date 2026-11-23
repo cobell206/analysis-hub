@@ -73,6 +73,23 @@ const MIGRATIONS = [
   // stays for good with only its id and dates, so a new users column that holds anything personal is cleared there.
   'ALTER TABLE users ADD COLUMN deleted_at TIMESTAMPTZ',
   'ALTER TABLE orgs ADD COLUMN deleted_at TIMESTAMPTZ',
+  // Billing (server/billing.js), set only by Stripe's signed webhooks, so nothing here lets anyone pay for anything:
+  // the plan ('paid'; none or 'free' is free), the org's Stripe customer and subscription, the subscription's status,
+  // interval ('month', 'year') and the end of its period, and the time of the last subscription event applied (Stripe
+  // does not promise their order).
+  'ALTER TABLE orgs ADD COLUMN plan TEXT',
+  'ALTER TABLE orgs ADD COLUMN stripe_customer TEXT',
+  'ALTER TABLE orgs ADD COLUMN stripe_subscription TEXT',
+  'ALTER TABLE orgs ADD COLUMN billing_status TEXT',
+  'ALTER TABLE orgs ADD COLUMN billing_interval TEXT',
+  'ALTER TABLE orgs ADD COLUMN billing_period_end TIMESTAMPTZ',
+  'ALTER TABLE orgs ADD COLUMN billing_event_at TIMESTAMPTZ',
+  'CREATE INDEX IF NOT EXISTS orgs_stripe_customer ON orgs (stripe_customer)',
+  // the Stripe events handled, so one sent again does nothing
+  'CREATE TABLE IF NOT EXISTS stripe_events (id TEXT PRIMARY KEY, type TEXT NOT NULL, received_at TIMESTAMPTZ NOT NULL)',
+  // when the org's subscription ends instead of renewing (cancelled at its period end, or at a set time); none while
+  // it renews
+  'ALTER TABLE orgs ADD COLUMN billing_ends_at TIMESTAMPTZ',
 ];
 
 const handle = (query) => ({

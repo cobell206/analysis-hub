@@ -1,10 +1,12 @@
 // The signed-in user's account, for the profile page: their record (server/me.js: the name they give themselves) and
-// the organizations they are in (server/projects.js), each with their role and its token balance; and deleting it.
-// Read each time the page is shown; nothing is kept on this device. A failed read or save is said in the tile it
-// belongs to.
+// the organizations they are in (server/projects.js), each with their role and its token balance, and its plan when
+// the server has paid plans (server/billing.js); and deleting it. Read each time the page is shown; nothing is kept
+// on this device. A failed read or save is said in the tile it belongs to.
 import { create } from 'zustand';
 import { apiJSON as call } from '../lib/api.js';
 import { signOut } from '../lib/auth.js';
+import { replace } from '../lib/route.js';
+import { needsSignIn, useAuth } from './auth.js';
 import { useProjects } from './projects.js';
 
 export const useProfile = create(() => ({
@@ -12,6 +14,8 @@ export const useProfile = create(() => ({
   me: null, orgs: null, loading: false, accountError: null, orgsError: null,
   // the account's deletion: on its way; why it was refused
   deleting: false, deleteError: null,
+  // the organization whose Checkout or portal is being asked for
+  billingOrg: null,
 }));
 const set = useProfile.setState;
 const said = (e) => (e.message === 'Failed to fetch' ? 'The server is not reachable.' : e.message);
@@ -90,3 +94,45 @@ export async function deleteAccount() {
 
 // The deletion put aside: its refusal is no longer shown.
 export const keepAccount = () => set({ deleteError: null });
+
+// An organization's paid plan, for its owners and admins: Upgrade asks for a Stripe Checkout for the interval picked
+// ('month' or 'year'), Billing for Stripe's Customer Portal, and the page goes to the address the server answers. A
+// refusal is said in the Organizations tile. → whether the page is on its way there.
+const toStripe = async (path, body) => {
+  set({ billingOrg: body.org, orgsError: null });
+  try {
+    const { url } = await call(path, 'POST', body);
+    if (typeof url !== 'string' || !url) throw new Error('The server could not do that.');
+    globalThis.location.assign(url);
+    return true;
+  } catch (e) { set({ orgsError: said(e) }); return false; } finally { set({ billingOrg: null }); }
+};
+export const upgrade = (org, interval) => toStripe('/api/billing/checkout', { org, interval });
+export const openBilling = (org) => toStripe('/api/billing/portal', { org });
+
+// Back from Checkout (/profile?billing=done): the query leaves the address, and the organizations are read again every
+// 2 s, five times at most, since Stripe's webhook may land after the return; once an organization is subscribed that
+// was not at the first read, the reads stop. Signed out, or followed again meanwhile, it stops too.
+// → whether this was the return from Checkout.
+export const CHECKOUT_READS = { times: 5, every: 2000 };
+let following = 0;
+export async function followCheckout({ wait = (ms) => new Promise((done) => setTimeout(done, ms)), ...reads } = {}) {
+  const { times, every } = { ...CHECKOUT_READS, ...reads }, { pathname, search, hash } = globalThis.location;
+  const query = new URLSearchParams(search);
+  if (query.get('billing') !== 'done') return false;
+  query.delete('billing');
+  replace(`${pathname}${query.size ? `?${query}` : ''}${hash}`);
+  const mine = ++following;
+  const subscribed = () => new Set((useProfile.getState().orgs ?? []).filter((o) => o.subscribed).map((o) => o.id));
+  // (the page's own first read may still be on its way: then the first read here is what is compared with)
+  let first = useProfile.getState().orgs ? subscribed() : null;
+  for (let i = 0; i < times; i++) {
+    await wait(every);
+    if (mine !== following || needsSignIn(useAuth.getState())) break;
+    await loadProfile();
+    const now = subscribed();
+    if (first && [...now].some((id) => !first.has(id))) break;
+    first ??= now;
+  }
+  return true;
+}

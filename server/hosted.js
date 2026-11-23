@@ -1,6 +1,7 @@
 // The hosted routes share a database. The OAuth subject binds each call to its own projects and screens.
 import express from 'express';
 import { pageAuthRouter } from './auth.js';
+import { createBilling } from './billing.js';
 import { cognitoSignIn } from './cognito.js';
 import { savedDesigns } from './library.js';
 import { deletionSteps, meRouter } from './me.js';
@@ -65,18 +66,26 @@ function refuseDeleted(db, auth, allowed = () => false) {
 }
 
 // deleteSignIn(username): deletes the person's sign-in when their account is deleted; by default from the Cognito user
-// pool that issues the tokens (server/cognito.js).
-export async function mountHosted(app, db, workspace, auth, { deleteSignIn = cognitoSignIn(auth.config.issuer) } = {}) {
-  const ensureUser = enrollment(db), store = createStore(db);
+// pool that issues the tokens (server/cognito.js). billing: billingConfig's (server/billing.js), or null for no paid
+// plans: no billing routes, and the organizations without their plans. stripeFetch: fetch for Stripe's API (the tests').
+export async function mountHosted(app, db, workspace, auth, { deleteSignIn = cognitoSignIn(auth.config.issuer), billing = null, stripeFetch } = {}) {
+  const ensureUser = enrollment(db), store = createStore(db), tokens = createTokens(db);
   const live = refuseDeleted(db, auth), liveOrDeleting = refuseDeleted(db, auth, (req) => req.method === 'DELETE' && req.path === '/me');
   const enter = async (req, res, next) => { await ensureUser(userOf(req)); next(); };
+  // (Checkout and the portal come back to the public site, the MCP URL's origin, not to whatever host was asked)
+  const plans = billing && createBilling(db, billing, { origin: new URL(auth.config.resource).origin, userOf, before: [enter], fetch: stripeFetch, tokens });
   const api = express.Router();
   api.get('/health', (req, res) => res.json({ ok: true }));
   // (before the guard: the page reads it to sign in)
-  api.use(pageAuthRouter(auth.config));
+  api.use(pageAuthRouter(auth.config, { billing: Boolean(plans) }));
+  // (before the guard too: Stripe signs its events and has no token)
+  if (plans) api.use(plans.webhook);
   api.use(auth.guard, liveOrDeleting);
-  api.use(projectsRouter(workspace, userOf, { before: [enter], orgs: workspace.orgs, tokens: createTokens(db) }));
-  api.use(meRouter(db, userOf, { before: [enter], workspace, steps: deletionSteps({ deleteSignIn }) }));
+  // (GET /api/orgs lists them with their plans, and grants the free plan's month; the other routes' default org is
+  // read without either)
+  api.use(projectsRouter(workspace, userOf, { before: [enter], orgs: workspace.orgs, listOrgs: plans?.orgs, tokens }));
+  if (plans) api.use(plans.router);
+  api.use(meRouter(db, userOf, { before: [enter], workspace, steps: deletionSteps({ deleteSignIn, cancelBilling: plans?.cancelAccount }) }));
   api.use(hostedScreenRouter((req) => store.of(userOf(req)), enter));
   api.use((req, res) => res.status(404).json({ error: 'Not part of the hosted service yet.' }));
   app.use(auth.metadata);
@@ -86,4 +95,6 @@ export async function mountHosted(app, db, workspace, auth, { deleteSignIn = cog
     await ensureUser(user);
     return screenState(store.of(user), savedDesigns(workspace, user));
   }, [live]));
+  // for whatever runs the purge (nothing hosted yet): it cancels a deleted organization's subscription first
+  return { purgeDeleted: (at) => workspace.purgeDeleted(at, { cancelBilling: plans?.cancelOrgs }) };
 }
