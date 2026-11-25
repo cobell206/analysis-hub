@@ -80,6 +80,10 @@
 
   /* controls */
   --ctl-h: 36px; --ctl-h-sm: 30px; --ctl-r: var(--radius-md);
+  /* the Setup drawer: the inset its title, tab bar and cards share; a card's padding; the one width of a row's
+     control (with the inset and padding, a 420 px drawer leaves its label 140 px); a card header's height */
+  --setting-inset: var(--space-6); --setting-pad: var(--space-8);
+  --setting-ctl-w: 208px; --setting-head-h: 28px;
 
   /* glass: only for surfaces that float over content (dock, top bar, viewport buttons, tooltips) */
   --glass-tint: color-mix(in srgb, var(--sheet) 58%, transparent);

@@ -1,8 +1,8 @@
 // The Projects page reserves space for the organization's projects and the picked project's saved calculations.
 // Projects and calculations can be renamed and deleted here, with restorable items listed below both tiles. Hosted
-// and signed out, the page reads nothing: both tiles stay empty, with Sign in at the head of the page.
+// and signed out, the page reads nothing: both tiles stay empty, with Sign in at the head of the project list.
 import { useLayoutEffect, useState } from 'react';
-import { Bento, Section, Tile, TitleRow } from '../../components/layout/Bento.jsx';
+import { Bento, Section, Tile } from '../../components/layout/Bento.jsx';
 import { SignIn } from '../../components/calc/SignIn.jsx';
 import { Button, IconButton } from '../../components/ui/Button.jsx';
 import { Ph, StatusNote } from '../../components/ui/display.jsx';
@@ -174,7 +174,7 @@ export function ProjectsPage() {
   return signedOut ? <ProjectsFrame {...state} {...SIGNED_OUT} signIn /> : <ProjectsFrame {...state} />;
 }
 
-// signIn: Sign in heads the page in the organization picker's place.
+// signIn: Sign in heads the project list in the organization picker's place.
 export function ProjectsFrame({ orgs, org, projects, previousProjects, projectsLoading, project, projectLoading, selected, deleted, open, error, signIn }) {
   const shownProjects = projects ?? previousProjects;
   const listState = shownProjects ? (projectsLoading || !projects ? 'stale' : projects.length ? undefined : 'empty')
@@ -185,11 +185,13 @@ export function ProjectsFrame({ orgs, org, projects, previousProjects, projectsL
   return (
     <div className="page projects-page">
       <main className="page__body">
-        <TitleRow title="Projects" status={error && <StatusNote state="crit" label="Error">{error}</StatusNote>} actions={signIn ? <SignIn size="sm" />
-          : orgs?.length > 1 ? <Picker label="Organization" value={org} onChange={setOrg} options={orgs.map((o) => ({ value: o.id, label: o.name }))} />
-          : null} />
+        {/* the navbar marks the page; the organization (with more than one), or Sign in, and an error head the list */}
+        <h1 className="visually-hidden">Projects</h1>
         <Bento>
-          <Tile as="section" aria-label="Project list" span={4} spanMd={12} className="project-list" state={listState}>
+          <Tile as="section" aria-label="Project list" span={4} spanMd={12} className="project-list" state={listState}
+            title={error && <StatusNote state="crit" label="Error">{error}</StatusNote>}
+            actions={signIn ? <SignIn size="sm" />
+              : orgs?.length > 1 && <Picker label="Organization" value={org} onChange={setOrg} options={orgs.map((o) => ({ value: o.id, label: o.name }))} />}>
             <div className="project-rows" style={ROWS}>
               {listState === 'loading' || shownProjects?.length ? <ul>
                 {listState === 'loading' ? placeholderRows.map((i) => (

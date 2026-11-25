@@ -1,4 +1,5 @@
-// The Settings drawer's first frame and its automatic opening on the first visit to a calculator.
+// The Setup drawer's first frame (and whether the window is wide) and its automatic opening on the first visit to a
+// calculator.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { navigate } from '../src/lib/route.js';
@@ -35,7 +36,7 @@ for (const [path, page, opensWide] of [
       stubWindow(t, path, width);
       const { useSettingsDrawer } = await import(`../src/state/settingsDrawer.js?${page}-${width}`);
       const initial = useSettingsDrawer.getInitialState();
-      assert.deepEqual([initial.page, initial.open], [page, width === 1100 && opensWide]);
+      assert.deepEqual([initial.page, initial.open, initial.wide], [page, width === 1100 && opensWide, width === 1100]);
     });
   }
 }

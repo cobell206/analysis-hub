@@ -32,6 +32,13 @@ export const useJoint = create((set, get) => {
       b.members.splice(i, 0, i > 0 ? { ...b.members[i - 1] } : part('a36', { t: 10 }));
     }),
     removePlate: (i) => edit(({ bolt: b }) => { if (b.members.length > 2) b.members.splice(i, 1); }),
+    // a clamped plate one place up (dir −1, toward the head) or down (+1); the tapped plate stays last and nothing
+    // moves past it
+    movePlate: (i, dir) => edit(({ bolt: b }) => {
+      const j = i + dir, clamped = b.members.length - (b.fastening === 'tapped' ? 1 : 0);
+      if (Math.abs(dir) !== 1 || i < 0 || j < 0 || i >= clamped || j >= clamped) return;
+      [b.members[i], b.members[j]] = [b.members[j], b.members[i]];
+    }),
     // the standard head and hole (null: they follow the thread), or the sizes given
     setSeat: (head, hole) => edit((d) => { d.bolt.head = head; d.bolt.hole = hole; }),
     reset: () => put(clone(DEFAULT_DESIGN)),

@@ -1,15 +1,13 @@
 // The thermal page: a heat sink design tool. The results (the temperature field in 3D, or the CFD check on this
 // design, and beside it the key numbers, the axial temperature profile, the transient run and the operating point) and
 // which change helps most (a setting moved either way, one over a wider range, the other fin types). How far to trust the numbers is with the thermal resistance (KeyNumbers). Every input is in the
-// Settings drawer (the title row's gear); the solver (engine/thermal) runs in a worker on every change.
-import { SaveBar } from '../../components/calc/SaveBar.jsx';
-import { SettingsButton } from '../settings/SettingsDrawer.jsx';
+// Setup drawer; the solver (engine/thermal) runs in a worker on every change.
+import { SaveBar, SaveName } from '../../components/calc/SaveBar.jsx';
 import { Bento, Section, SectionRow, TitleRow, TitleStatus } from '../../components/layout/Bento.jsx';
 import { Status } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
 import { useThermal } from '../../state/thermal.js';
-import { FIN_TYPES, FLUIDS } from '../../lib/thermal/design.js';
-import { cx, fmt } from '../../lib/format.js';
+import { cx } from '../../lib/format.js';
 import { FieldView } from './FieldView.jsx';
 import { OperatingPoint } from './OperatingPoint.jsx';
 import { AxialProfile } from './ProfileCharts.jsx';
@@ -35,7 +33,7 @@ function Results({ solve, design, transient, state, runState }) {
   const fieldRun = transient && result?.pending ? run : null;
   const field = fieldRun?.result ?? result, fieldState = state === 'held' ? 'held' : fieldRun ? 'stale' : state;
   return (
-    <Section id="th-field" title="Results" hint={FIELD_HINT}>
+    <Section id="th-field" title="Results" hint={`${PAGE_HINT} ${FIELD_HINT}`}>
       <Bento className="results">
         <FieldView result={field} design={design} fieldDesign={fieldRun?.design ?? resultDesign} transient={transient} state={fieldState} />
         <KeyNumbers result={result} design={resultDesign} state={state} />
@@ -47,14 +45,13 @@ function Results({ solve, design, transient, state, runState }) {
   );
 }
 
+// A solve takes a moment on every change, so its mark sits beside the name and moves nothing; a design that cannot be
+// solved says why under it.
 function ThermalTitle({ solve, design, failed }) {
-  const ft = FIN_TYPES.find((t) => t.value === design.fin.type);
-  // Heat is with the key numbers; the solve's size and timings are in Settings.
-  const what = `${ft.label}, ${FLUIDS[design.coolant.fluid].label.toLowerCase()} at ${fmt(design.coolant.Tin, 0)} °C`;
-  let status = null;
-  if (failed) status = <TitleStatus icon={<Status state="crit" size="sm" label="Can't solve" />} text={solve.error} />;
-  else if (solve.status !== 'done' || solve.resultDesign !== design) status = <TitleStatus icon={<Icon name="spinner" className="icon-spin" />} text="Solving…" />;
-  return <TitleRow title="Thermal" hint={PAGE_HINT} what={what} status={status} actions={<><SaveBar kind="heatsink" /><SettingsButton size="sm" /></>} />;
+  const solving = !failed && (solve.status !== 'done' || solve.resultDesign !== design);
+  const status = failed && <TitleStatus icon={<Status state="crit" size="sm" label="Can't solve" />} text={solve.error} />;
+  const busy = <span className="title-row__busy" role="status">{solving && <><Icon name="spinner" className="icon-spin" /><span className="visually-hidden">Solving</span></>}</span>;
+  return <TitleRow title="Heat sink" name={<SaveName kind="heatsink" />} busy={busy} status={status} actions={<SaveBar kind="heatsink" />} />;
 }
 
 export function ThermalPage() {

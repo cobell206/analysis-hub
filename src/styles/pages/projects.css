@@ -1,13 +1,7 @@
 /* The Projects page: the projects in a list (the picked one marked) over the field that adds one; beside it the
    picked project's calculations, one to a row; below them the deleted items that can still be restored. */
 html:has(.projects-page) { scrollbar-gutter: stable; }
-.projects-page .title-row { grid-template-rows: minmax(var(--ctl-h), auto); }
 .projects-page .status-note { line-height: calc(var(--ctl-h) / 2); overflow-wrap: anywhere; }
-@container workspace (width < 1100px) {
-  .projects-page .title-row { height: auto; }
-  .projects-page .title-row::after { margin-bottom: var(--space-4); }
-  .projects-page .title-row__status { min-height: var(--ctl-h); height: auto; }
-}
 
 .project-rows { min-height: calc(var(--rows) * var(--row-h) + (var(--rows) - 1) * var(--row-gap, 0px)); }
 .projects-page .tile.is-stale > :not(.tile__busy) { animation: none; opacity: var(--stale-opacity); }

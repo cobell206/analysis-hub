@@ -1,5 +1,5 @@
-/* The run's progress in the title row, the panel over the CFD view, and the number, check and convergence tiles. */
-.cfd-run-ring, .cfd-page .title-row__status .icon-spin { display: block; flex: none; width: 16px; height: 16px; color: var(--accent); }
+/* The run's progress in the design card, the panel over the CFD view, and the number, check and convergence tiles. */
+.cfd-run-ring { display: block; flex: none; width: 16px; height: 16px; color: var(--accent); }
 .cfd-run-ring circle { fill: none; stroke: var(--rule); stroke-width: 1.5; }
 .cfd-run-ring circle:last-child { stroke: currentColor; stroke-linecap: round; }
 .cfd-run-stage { color: var(--ink); font-weight: 600; }
@@ -22,7 +22,7 @@
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   block-size: 2lh; white-space: normal; align-content: center;
 }
-/* The title row already reports the run's progress. */
+/* The design card already reports the run's progress. */
 .cfd-side .tile__busy { display: none; }
 /* ---- the panel over the view: the scales, the section's controls, the layer toggles; one width whatever it shows,
    one size of type and one height of control throughout ---- */

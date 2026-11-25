@@ -1,21 +1,18 @@
 // The Fasteners page: a bolted joint or a pinned joint. The joint drawn to scale beside its key numbers (the factor of
 // the check that governs first, and a bolt pattern in plan with each bolt's share); every way it can fail as a row of checks, with (a bolted joint) the bolt's and the
 // clamp's force against the axial load; under them the equations with this design's values. Every input is in the
-// Settings drawer (the title row's gear); the solver (engine/joint) is closed form and takes microseconds, so the page
+// Setup drawer, bolted or pinned included; the solver (engine/joint) is closed form and takes microseconds, so the page
 // solves as it renders.
 import { useMemo, useState } from 'react';
 import { Chart } from '../../components/charts/Chart.jsx';
-import { SaveBar } from '../../components/calc/SaveBar.jsx';
-import { SettingsButton } from '../settings/SettingsDrawer.jsx';
+import { SaveBar, SaveName } from '../../components/calc/SaveBar.jsx';
 import { Bento, Section, SectionRow, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Legend, Ph, Stat, Status, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
-import { Segmented } from '../../components/ui/Segmented.jsx';
 import { Table } from '../../components/ui/Table.jsx';
 import { usePalette } from '../../hooks/useTheme.js';
 import { solveJoint } from '../../engine/joint/index.js';
-import { KINDS } from '../../lib/joint/design.js';
 import { useJoint } from '../../state/joint.js';
 import { PatternDrawing } from './PatternDrawing.jsx';
 import { JointEquations } from './JointEquations.jsx';
@@ -168,20 +165,15 @@ function LoadChart({ result: r }) {
   );
 }
 
-function JointTitle({ design, reset, ...slots }) {
-  const U = useUnits(), b = design.bolt, p = design.pin;
-  const what = design.kind === 'bolt'
-    ? `${b.thread === 'custom' ? `${U.length(b.custom.d)} thread` : b.thread} × ${U.length(b.length)}, ${b.fastening === 'tapped' ? 'tapped hole' : 'nut'}${b.pattern?.on ? ', the most loaded of a pattern' : b.count > 1 ? `, one of ${b.count}` : ''}`
-    : `${U.length(p.d)} ${p.kind === 'spring' ? 'spring pin' : 'pin'}, ${p.shear} shear`;
-  const kind = <Segmented label="Joint" value={design.kind} onChange={(v) => useJoint.getState().set('kind', v)} options={KINDS.map((k) => ({ value: k.value, label: k.short }))} />;
-  return <TitleRow title="Fasteners" hint={PAGE_HINT} what={what} whatControl={kind} actions={<>{reset}<SaveBar kind="joint" /><SettingsButton size="sm" /></>} {...slots} />;
+function JointTitle({ reset, ...slots }) {
+  return <TitleRow title="Fasteners" name={<SaveName kind="joint" />} actions={<>{reset}<SaveBar kind="joint" /></>} {...slots} />;
 }
 
 function JointContent({ design, result: r, state }) {
   const bolt = design.kind === 'bolt', empty = r ? undefined : 'empty', [pick, setPick] = useState(() => pickOn(design, r, null));
   const picked = pickedCheck(pick, design, r), onPick = (id) => setPick(pickOn(design, r, id));
   return <>
-    <Section id="joint-results" title="Results">
+    <Section id="joint-results" title="Results" hint={PAGE_HINT}>
       <Bento>
         <Tile span={8} spanMd={12} className="joint-figure" flush state={empty}>
           <JointView design={design} result={r} picked={picked} title={bolt ? 'Bolted joint' : 'Pinned joint'} hint={bolt ? BOLT_VIEW_HINT : PIN_VIEW_HINT} />
@@ -218,7 +210,7 @@ export function JointPage() {
   return (
     <div className="page">
       <main className="page__body">
-        <Solved design={design} {...solved} onReset={() => useJoint.getState().reset()} onRestore={(d) => useJoint.getState().load(d)} title={(slots) => <JointTitle design={design} {...slots} />}>
+        <Solved design={design} {...solved} onReset={() => useJoint.getState().reset()} onRestore={(d) => useJoint.getState().load(d)} title={(slots) => <JointTitle {...slots} />}>
           {(s) => <JointContent {...s} />}
         </Solved>
       </main>

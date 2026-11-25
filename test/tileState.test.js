@@ -185,9 +185,9 @@ test('Projects replaces each stale list when the new organization’s data arriv
   assert.doesNotMatch(ready, /First project|Bracket check|Updating/);
 });
 
-test('Projects renders a load error in the title row without dropping the tiles', () => {
+test('Projects renders a load error at the head of the project list without dropping the tiles', () => {
   const html = renderProjects({ error: 'Could not load organizations' });
-  assert.match(html, /class="title-row__status"[^>]*>.*Could not load organizations.*<\/header><div class="bento">/);
+  assert.match(html, /<h1 class="visually-hidden">Projects<\/h1><div class="bento"><section [^>]*project-list"[^>]*><div class="tile__head"><div class="tile__title"><p class="status-note">.*Could not load organizations<\/p>/);
   assert.match(html, /is-empty project-list".*is-empty project"/);
   assert.doesNotMatch(html, /aria-busy/);
 });
@@ -231,9 +231,9 @@ test('CFD settings keep their rows and enable setup controls without CAD', (t) =
     const disabled = html.match(/<fieldset[^>]* disabled=""[^>]*>(.*?)<\/fieldset>/)?.[1];
     assert.ok(disabled);
     assert.deepEqual([...disabled.matchAll(/<h3>([^<]+)<\/h3>/g)].map((match) => match[1]), ['Orientation', 'Duct']);
-    assert.match(disabled, /<h3>Orientation<\/h3>.*?<select/);
+    assert.match(disabled, /<h3>Orientation<\/h3>.*?role="combobox"/);
     assert.match(disabled, /<h3>Duct<\/h3>.*?<input[^>]*type="number"/);
-    for (const title of ['Physics', 'Flow', 'Mesh', 'Heat']) {
+    for (const title of ['Physics', 'Mesh']) {
       const group = html.match(new RegExp(`<h3>${title}</h3>.*?</section>`))?.[0];
       assert.ok(group);
       assert.doesNotMatch(group, / disabled=/);
@@ -243,14 +243,18 @@ test('CFD settings keep their rows and enable setup controls without CAD', (t) =
   }
 });
 
-test('the optional Heat group follows Mesh in CFD settings', (t) => {
+test('the Physics group holds the air speed, and the power for heat only, in CFD settings', (t) => {
   const initial = usePart.getInitialState(), before = { ...initial };
   t.after(() => Object.assign(initial, before));
   for (const physics of ['heat', 'drag']) {
     initial.setup = { ...DEFAULT_SETUP, physics };
     const html = renderToStaticMarkup(createElement(CfdSettings));
     const titles = [...html.matchAll(/<h3>([^<]+)<\/h3>/g)].map((match) => match[1]);
-    assert.deepEqual(titles.slice(titles.indexOf('Mesh')), physics === 'heat' ? ['Mesh', 'Heat'] : ['Mesh']);
+    assert.deepEqual(titles, ['Physics', 'Geometry', 'Orientation', 'Duct', 'Mesh']);
+    const group = html.match(/<h3>Physics<\/h3>.*?<\/section>/)?.[0];
+    assert.match(group, /aria-label="Physics".*>Air speed<\/label>/);
+    assert.equal(group.includes('>Power</label>'), physics === 'heat');
+    assert.equal(html.includes('>Power</label>'), physics === 'heat');
   }
 });
 

@@ -2,21 +2,18 @@
 // bending stress plots on one x axis; beside them the key numbers (the safety factor first) and the stresses through
 // the section's depth; under them the lightest standard section that meets the design's criteria, and the hand
 // calculation: the equations with this design's values. A beam with no load keeps the frame and offers load choices.
-// Inputs are in Settings. The exact solver (engine/beam) takes microseconds, so the page solves as it renders.
+// Inputs are in Setup. The exact solver (engine/beam) takes microseconds, so the page solves as it renders.
 import { useMemo, useState } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
-import { SaveBar } from '../../components/calc/SaveBar.jsx';
-import { SettingsButton } from '../settings/SettingsDrawer.jsx';
+import { SaveBar, SaveName } from '../../components/calc/SaveBar.jsx';
 import { Bento, Section, SectionRow, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Ph, Stat, StatusNote } from '../../components/ui/display.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { usePalette } from '../../hooks/useTheme.js';
 import { solveBeam } from '../../engine/beam/index.js';
-import { SUPPORTS, deflectionLimit, isLoaded, requiredSafety } from '../../lib/beam/design.js';
+import { deflectionLimit, isLoaded, requiredSafety } from '../../lib/beam/design.js';
 import { requiredText } from '../../lib/format.js';
-import { SHAPES } from '../../engine/beam/section.js';
-import { standardName } from '../../lib/beam/sections.js';
 import { useBeam } from '../../state/beam.js';
 import { BeamDiagram } from './BeamDiagram.jsx';
 import { BeamEquations } from './BeamEquations.jsx';
@@ -104,11 +101,8 @@ function BeamNumbers({ result, design }) {
   );
 }
 
-function BeamTitle({ design, reset, ...slots }) {
-  const U = useUnits();
-  const support = SUPPORTS.find((s) => s.value === design.support)?.label, shape = SHAPES.find((s) => s.value === design.section.shape)?.label;
-  const what = [support, U.length(design.L), standardName(design.section) || shape?.replace(/^[A-Z](?=[a-z])/, (ch) => ch.toLowerCase())].filter(Boolean).join(', ');
-  return <TitleRow title="Beam" hint={PAGE_HINT} what={what} actions={<>{reset}<SaveBar kind="beam" /><SettingsButton size="sm" /></>} {...slots} />;
+function BeamTitle({ reset, ...slots }) {
+  return <TitleRow title="Beam" name={<SaveName kind="beam" />} actions={<>{reset}<SaveBar kind="beam" /></>} {...slots} />;
 }
 
 // (exported for its markup test)
@@ -125,7 +119,7 @@ export function BeamContent({ design, result, state }) {
   // not over the last solved design kept through an edit that cannot be solved.
   const canAddLoads = !isLoaded(design) && state !== 'stale';
   return <>
-    <Section id="beam-results" title="Analysis">
+    <Section id="beam-results" title="Analysis" hint={PAGE_HINT}>
       <Bento>
         <Tile span={8} spanMd={12} className="beam-along" state={empty}>
           <BeamDiagram design={design} result={r} left={left} right={RIGHT} hoverX={hover} onHoverX={r ? setHoverX : undefined} />
@@ -158,7 +152,7 @@ export function BeamPage() {
   return (
     <div className="page">
       <main className="page__body">
-        <Solved design={design} {...solved} onReset={() => useBeam.getState().reset()} onRestore={(d) => useBeam.getState().load(d)} title={(slots) => <BeamTitle design={design} {...slots} />}>
+        <Solved design={design} {...solved} onReset={() => useBeam.getState().reset()} onRestore={(d) => useBeam.getState().load(d)} title={(slots) => <BeamTitle {...slots} />}>
           {(s) => <BeamContent {...s} />}
         </Solved>
       </main>

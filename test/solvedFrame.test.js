@@ -93,8 +93,10 @@ test('an unloaded beam keeps every section, nav link and plot axis with its load
   const unloaded = { ...design, loads, selfWeight: false };
   const html = renderDesign(BeamPage, useBeam, unloaded);
   for (const id of ['beam-results', 'beam-optimization', 'beam-equations']) assert.ok(html.includes(`id="${id}"`));
-  // Settings opens from the title row
-  assert.match(html, /<div class="title-row__actions">(?:(?!<\/header>).)*aria-controls="settings-drawer"/s);
+  // the page is named for screen readers only (the navbar shows it), and its design card is in place of the old title
+  // row, without Setup (which is in the bar at the window's top right, Pages)
+  assert.match(html, /<h1 class="visually-hidden">Beam<\/h1><section class="title-row title-row--solved" aria-label="Design">/);
+  assert.doesNotMatch(html, /aria-controls="settings-drawer"/);
   for (const name of ['beam-along', 'beam-numbers', 'section-stress', 'ranking', 'calc']) {
     assert.match(html, new RegExp(`class="tile [^"]*is-empty ${name}"`));
   }
@@ -185,7 +187,6 @@ test('the Fasteners page renders the stock joint with either fastening', () => {
   const design = useJoint.getState().design;
   for (const fastening of ['nut', 'tapped']) {
     const stock = { ...design, bolt: { ...design.bolt, fastening } }, html = renderDesign(JointPage, useJoint, stock);
-    assert.match(html, fastening === 'nut' ? /M10 × 35\.0 mm, nut/ : /M10 × 35\.0 mm, tapped hole/);
     // the joint is drawn in the browser: here, its frame and title, and the words its bolt is labelled with
     assert.match(html, /class="tile span-8 md-span-12 tile--flush joint-figure"><div class="joint-view">.*<h3>Bolted joint<\/h3>/);
     const labels = jointLabels(stock, solveBolt(stock), jointUnits('si'), { tones: ['#123', '#456'], tapped: '#abc' });
@@ -221,7 +222,7 @@ test('tapped settings show two plates and the 3D model sizes the last plate and 
   const design = structuredClone(useJoint.getState().design);
   Object.assign(design.bolt, { fastening: 'tapped', length: 17, members: [{ material: 'a36', t: 10 }, { material: 'al6061', t: 9 }] });
   const settings = renderDesign(JointSettings, useJoint, design);
-  assert.match(settings, /Fastened by.*Thread engaged.*Plate 1.*Tapped plate.*Add a plate/);
+  assert.match(settings, /aria-label="Fastened by".*Plate 1.*Tapped plate.*Thread engaged.*Add plate/);
   assert.equal((settings.match(/>Material</g) ?? []).length, 2);
   assert.doesNotMatch(settings, /Tapped part|Member 1/);
 

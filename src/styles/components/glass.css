@@ -13,9 +13,10 @@
 }
 .glass--strong { background: linear-gradient(180deg, var(--glass-sheen), transparent 55%), var(--glass-tint-strong); }
 .glass .seg { background: var(--glass-fill); }
-.glass .btn:not(.btn--primary) { background: var(--glass-fill); border-color: var(--glass-border); }
-.glass .btn:not(.btn--primary):hover { background: color-mix(in srgb, var(--ink) 12%, transparent); border-color: var(--ink-2); }
-.glass .btn[aria-pressed="true"], .glass .btn[aria-pressed="true"]:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); border-color: var(--accent); color: var(--ink); }
+.glass .btn:not(.btn--primary, .btn--ghost) { background: var(--glass-fill); border-color: var(--glass-border); }
+.glass .btn:not(.btn--primary, .btn--ghost):hover { background: color-mix(in srgb, var(--ink) 12%, transparent); border-color: var(--ink-2); }
+/* pressed, or its panel open (button.css), over the glass as well */
+.glass .btn:is([aria-pressed="true"], [aria-expanded="true"]), .glass .btn:is([aria-pressed="true"], [aria-expanded="true"]):hover { background: color-mix(in srgb, var(--accent) 26%, transparent); border-color: var(--accent); color: var(--ink); }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass, .glass--strong { background: var(--surface); }
 }
