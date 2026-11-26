@@ -1,16 +1,16 @@
 // The Projects page reserves space for the organization's projects and the picked project's saved calculations.
 // Projects and calculations can be renamed and deleted here, with restorable items listed below both tiles. Hosted
-// and signed out, the page reads nothing: both tiles stay empty, with Sign in at the head of the page.
+// and signed out, the page reads nothing: both tiles stay empty, with Sign in at the head of the project list.
 import { useLayoutEffect, useState } from 'react';
-import { Bento, Section, Tile, TitleRow } from '../../components/layout/Bento.jsx';
+import { Bento, Section, Tile, TitleStatus } from '../../components/layout/Bento.jsx';
 import { SignIn } from '../../components/calc/SignIn.jsx';
 import { Button, IconButton } from '../../components/ui/Button.jsx';
-import { Ph, StatusNote } from '../../components/ui/display.jsx';
+import { Ph, Status, StatusNote } from '../../components/ui/display.jsx';
 import { TextInput } from '../../components/ui/fields.jsx';
 import { Picker } from '../../components/ui/Picker.jsx';
 import { cx, plural } from '../../lib/format.js';
 import { go, navigate } from '../../lib/route.js';
-import { useNeedsSignIn } from '../../state/auth.js';
+import { useAuth, useNeedsSignIn } from '../../state/auth.js';
 import { KINDS } from '../../state/kinds.js';
 import {
   addProject, loadProjects, openCalculation, removeCalculation, removeProject, renameCalculation, renameProject,
@@ -167,15 +167,16 @@ function Deleted({ deleted }) {
 const SIGNED_OUT = { orgs: null, projects: null, previousProjects: null, projectsLoading: false, project: null, projectLoading: false, deleted: null, error: null };
 
 export function ProjectsPage() {
-  const state = useProjects(), signedOut = useNeedsSignIn();
+  const state = useProjects(), signedOut = useNeedsSignIn(), signInError = useAuth((s) => s.error);
   // Cached rows are already being refreshed when the user sees them again.
   // (before the first paint, so rows kept from an earlier visit are already marked as being refreshed when seen)
   useLayoutEffect(() => { if (!signedOut) loadProjects(); }, [signedOut]);
-  return signedOut ? <ProjectsFrame {...state} {...SIGNED_OUT} signIn /> : <ProjectsFrame {...state} />;
+  return signedOut ? <ProjectsFrame {...state} {...SIGNED_OUT} signIn signInError={signInError} /> : <ProjectsFrame {...state} signInError={signInError} />;
 }
 
-// signIn: Sign in heads the page in the organization picker's place.
-export function ProjectsFrame({ orgs, org, projects, previousProjects, projectsLoading, project, projectLoading, selected, deleted, open, error, signIn }) {
+// signIn: Sign in heads the project list in the organization picker's place. signInError: why the last sign-in failed
+// (lib/auth.js), shown as the design card shows it, and giving way to the list's own error (layout.css).
+export function ProjectsFrame({ orgs, org, projects, previousProjects, projectsLoading, project, projectLoading, selected, deleted, open, error, signIn, signInError }) {
   const shownProjects = projects ?? previousProjects;
   const listState = shownProjects ? (projectsLoading || !projects ? 'stale' : projects.length ? undefined : 'empty')
     : projectsLoading ? 'loading' : 'empty';
@@ -185,12 +186,18 @@ export function ProjectsFrame({ orgs, org, projects, previousProjects, projectsL
   return (
     <div className="page projects-page">
       <main className="page__body">
-        <TitleRow title="Projects" status={error && <StatusNote state="crit" label="Error">{error}</StatusNote>} actions={signIn ? <SignIn size="sm" />
-          : orgs?.length > 1 ? <Picker label="Organization" value={org} onChange={setOrg} options={orgs.map((o) => ({ value: o.id, label: o.name }))} />
-          : null} />
+        {/* the navbar marks the page; the organization (with more than one), or Sign in, and an error head the list */}
+        <h1 className="visually-hidden">Projects</h1>
         <Bento>
-          <Tile as="section" aria-label="Project list" span={4} spanMd={12} className="project-list" state={listState}>
-            <div className="project-rows" style={ROWS}>
+          {/* (busy is the rows being replaced, not the head: the organization picker in it stays as it is) */}
+          <Tile as="section" aria-label="Project list" span={4} spanMd={12} className="project-list" state={listState} aria-busy={undefined}
+            title={(error || signInError) && <>
+              {error && <StatusNote state="crit" label="Error">{error}</StatusNote>}
+              {signInError && <TitleStatus className="title-row__sign-in" icon={<Status state="crit" size="sm" label="Error" />} text={signInError} />}
+            </>}
+            actions={signIn ? <SignIn size="sm" />
+              : orgs?.length > 1 && <Picker label="Organization" value={org} onChange={setOrg} options={orgs.map((o) => ({ value: o.id, label: o.name }))} />}>
+            <div className="project-rows" style={ROWS} aria-busy={listState === 'stale' || listState === 'loading' || undefined}>
               {listState === 'loading' || shownProjects?.length ? <ul>
                 {listState === 'loading' ? placeholderRows.map((i) => (
                   <li key={i} className="project-item" aria-hidden="true"><Ph n={14} /><Ph n={2} /></li>

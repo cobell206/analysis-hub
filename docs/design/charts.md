@@ -72,11 +72,11 @@ before the numbers come.
 ## Known deviations
 
 - `features/cfd/result/DragConvergence.jsx:26`: `DragPlot` is a second line chart, with its own axes, chips and keys.
-- `features/beam/BeamPage.jsx:55`: two series (top and bottom fibre) with no legend. Accent series: see foundations.md.
+- `features/beam/BeamPage.jsx:52`: two series (top and bottom fibre) with no legend. Accent series: see foundations.md.
 - `styles/pages/beam.css:7`, `styles/pages/joint.css:21`: the free-body diagram and the bolt pattern label with
   `.beam-diagram__label` and `.joint-drawing__label`, not `.chart__label`.
 - Strokes: arrows at 1.75 (`features/beam/BeamDiagram.jsx:20`, `:33`, `features/joint/PatternDrawing.jsx:17`); solid
   1.25 and 1.5 in the free-body diagram (`features/beam/BeamDiagram.jsx:55`, `:70`, `:75`);
   `features/beam/SectionStress.jsx:82` (1.2), `:86`, `:87`, `:92` (solid 1.5).
-- Two arrow helpers (`BeamDiagram.jsx:17`, `PatternDrawing.jsx:17`). `features/beam/BeamPage.jsx:30` copies the
+- Two arrow helpers (`BeamDiagram.jsx:17`, `PatternDrawing.jsx:17`). `features/beam/BeamPage.jsx:27` copies the
   chart's right margin instead of taking it from `lib/chartLayout.js`.

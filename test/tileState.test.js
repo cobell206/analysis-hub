@@ -25,6 +25,7 @@ const { Tile } = await import('../src/components/layout/Bento.jsx');
 const { Ph, Stat, KeyValues } = await import('../src/components/ui/display.jsx');
 const { ProjectsFrame, ProjectsPage } = await import('../src/features/projects/ProjectsPage.jsx');
 const { selectProject, setOrg, useProjects } = await import('../src/state/projects.js');
+const { useAuth } = await import('../src/state/auth.js');
 const { CfdStage } = await import('../src/features/cfd/CfdPage.jsx');
 const { CfdSettings } = await import('../src/features/cfd/CfdSettings.jsx');
 const { KeyNumbers } = await import('../src/features/cfd/result/KeyNumbers.jsx');
@@ -76,7 +77,9 @@ const withoutCalcs = { ...second, calculations: [] };
 
 test('Projects reserves both tiles and shows three placeholder rows before the first reply', () => {
   const html = renderToStaticMarkup(createElement(ProjectsPage));
-  assert.match(html, /class="tile span-4 md-span-12 is-loading project-list" aria-busy="true"/);
+  // the list's rows are busy, not its head (the organization picker stays as it is)
+  assert.match(html, /class="tile span-4 md-span-12 is-loading project-list" aria-label="Project list">/);
+  assert.match(html, /class="project-rows" style="--rows:3" aria-busy="true">/);
   assert.match(html, /class="tile span-8 md-span-12 is-loading project" aria-busy="true"/);
   assert.equal([...html.matchAll(/class="project-rows" style="--rows:3"/g)].length, 2);
   assert.equal([...html.matchAll(/class="project-item" aria-hidden="true"/g)].length, 3);
@@ -185,9 +188,9 @@ test('Projects replaces each stale list when the new organization’s data arriv
   assert.doesNotMatch(ready, /First project|Bracket check|Updating/);
 });
 
-test('Projects renders a load error in the title row without dropping the tiles', () => {
+test('Projects renders a load error at the head of the project list without dropping the tiles', () => {
   const html = renderProjects({ error: 'Could not load organizations' });
-  assert.match(html, /class="title-row__status"[^>]*>.*Could not load organizations.*<\/header><div class="bento">/);
+  assert.match(html, /<h1 class="visually-hidden">Projects<\/h1><div class="bento"><section [^>]*project-list"[^>]*><div class="tile__head"><div class="tile__title"><p class="status-note">.*Could not load organizations<\/p>/);
   assert.match(html, /is-empty project-list".*is-empty project"/);
   assert.doesNotMatch(html, /aria-busy/);
 });
@@ -231,9 +234,9 @@ test('CFD settings keep their rows and enable setup controls without CAD', (t) =
     const disabled = html.match(/<fieldset[^>]* disabled=""[^>]*>(.*?)<\/fieldset>/)?.[1];
     assert.ok(disabled);
     assert.deepEqual([...disabled.matchAll(/<h3>([^<]+)<\/h3>/g)].map((match) => match[1]), ['Orientation', 'Duct']);
-    assert.match(disabled, /<h3>Orientation<\/h3>.*?<select/);
+    assert.match(disabled, /<h3>Orientation<\/h3>.*?role="combobox"/);
     assert.match(disabled, /<h3>Duct<\/h3>.*?<input[^>]*type="number"/);
-    for (const title of ['Physics', 'Flow', 'Mesh', 'Heat']) {
+    for (const title of ['Physics', 'Mesh']) {
       const group = html.match(new RegExp(`<h3>${title}</h3>.*?</section>`))?.[0];
       assert.ok(group);
       assert.doesNotMatch(group, / disabled=/);
@@ -243,14 +246,18 @@ test('CFD settings keep their rows and enable setup controls without CAD', (t) =
   }
 });
 
-test('the optional Heat group follows Mesh in CFD settings', (t) => {
+test('the Physics group holds the air speed, and the power for heat only, in CFD settings', (t) => {
   const initial = usePart.getInitialState(), before = { ...initial };
   t.after(() => Object.assign(initial, before));
   for (const physics of ['heat', 'drag']) {
     initial.setup = { ...DEFAULT_SETUP, physics };
     const html = renderToStaticMarkup(createElement(CfdSettings));
     const titles = [...html.matchAll(/<h3>([^<]+)<\/h3>/g)].map((match) => match[1]);
-    assert.deepEqual(titles.slice(titles.indexOf('Mesh')), physics === 'heat' ? ['Mesh', 'Heat'] : ['Mesh']);
+    assert.deepEqual(titles, ['Physics', 'Geometry', 'Orientation', 'Duct', 'Mesh']);
+    const group = html.match(/<h3>Physics<\/h3>.*?<\/section>/)?.[0];
+    assert.match(group, /aria-label="Physics".*>Air speed<\/label>/);
+    assert.equal(group.includes('>Power</label>'), physics === 'heat');
+    assert.equal(html.includes('>Power</label>'), physics === 'heat');
   }
 });
 
@@ -316,4 +323,23 @@ test('a retained CFD readout uses the run heading after a rerun stops', () => {
   assert.match(html, /<h3><span[^>]*>body\.stl, heat, 3 m\/s, 10 W<\/span><\/h3>/);
   assert.match(html, />25\.0 K<\/span>/);
   assert.doesNotMatch(html, /is-stale|Updating|aria-busy/);
+});
+
+test('Projects shows a failed sign-in at the head of the project list, giving way to the list\'s own error', (t) => {
+  // hosted, signed out, back from a sign-in that failed: Sign in heads the list, and why it failed beside it
+  const auth = useAuth.getInitialState(), before = { ...auth };
+  t.after(() => Object.assign(auth, before));
+  Object.assign(auth, { mode: 'hosted', status: 'signed-out', canSignIn: true, error: 'Sign-in failed' });
+  const html = renderToStaticMarkup(createElement(ProjectsPage));
+  assert.match(html, /project-list" aria-label="Project list"><div class="tile__head"><div class="tile__title"><span class="title-row__status-content title-row__sign-in" title="Sign-in failed"><span class="status status--crit status--sm" role="img" aria-label="Error"[^>]*>.*?<\/span><span class="title-row__status-text">Sign-in failed<\/span><\/span><\/div><div class="tile__actions"><button[^>]*>.*?Sign in<\/button>/);
+  // with an error of the list's own, the sign-in's comes second (and layout.css hides it)
+  const both = renderProjects({ error: 'Could not load organizations', signInError: 'Sign-in failed' });
+  assert.match(both, /<div class="tile__title"><p class="status-note">.*Could not load organizations<\/p><span class="title-row__status-content title-row__sign-in"/);
+});
+
+test('switching organization marks the project list\'s rows busy, not its head with the picker', () => {
+  const orgs = [{ id: 'a', name: 'Home' }, { id: 'b', name: 'Acme' }];
+  const html = renderProjects({ orgs, org: 'b', projects: null, previousProjects: [first], projectsLoading: true });
+  assert.match(html, /<section class="tile span-4 md-span-12 is-stale project-list" aria-label="Project list"><div class="tile__head">.*?aria-label="Organization"/);
+  assert.match(html, /class="project-rows" style="[^"]*" aria-busy="true"><ul>.*First project/);
 });

@@ -1,17 +1,23 @@
-// The CFD set-up in the Settings drawer, with readout rows sized before the CAD and mesh estimate arrive.
-import { useId, useRef } from 'react';
+// The CFD set-up in the Setup drawer, with readout rows sized before the CAD and mesh estimate arrive: the physics
+// and its conditions, the part, how it sits in the duct, the duct and the mesh.
+import { useRef } from 'react';
 import { Button } from '../../components/ui/Button.jsx';
 import { KeyValues, Ph, Status } from '../../components/ui/display.jsx';
-import { Field, NumberField, SelectField } from '../../components/ui/fields.jsx';
+import { NumberField } from '../../components/ui/fields.jsx';
 import { InfoTip } from '../../components/ui/InfoTip.jsx';
+import { PickerField } from '../../components/ui/Picker.jsx';
 import { Segmented } from '../../components/ui/Segmented.jsx';
+import { cx } from '../../lib/format.js';
 import { AXES, placement } from '../../lib/cfd/placement.js';
 import { openFile, setSetup, usePart } from '../../state/part.js';
 import { useNeedsSignIn } from '../../state/auth.js';
 import { SettingGroup } from '../settings/SettingGroup.jsx';
 
 const PHYSICS = [{ value: 'heat', label: 'Heat' }, { value: 'drag', label: 'Drag' }];
-const MOUNTS = { heat: [['floor', 'Floor'], ['float', 'Floating']], drag: [['floor', 'Ground'], ['float', 'Free air']] };
+const MOUNTS = {
+  heat: [{ value: 'floor', label: 'Floor' }, { value: 'float', label: 'Floating' }],
+  drag: [{ value: 'floor', label: 'Ground' }, { value: 'float', label: 'Free air' }],
+};
 const MARGINS = [['up', 'Upstream'], ['down', 'Downstream'], ['side', 'Side'], ['top', 'Top']];
 const LEVELS = [['draft', 'Draft'], ['standard', 'Standard'], ['fine', 'Fine']];
 const integer = new Intl.NumberFormat();
@@ -22,37 +28,34 @@ const hours = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 2 });
 const cellCount = (n) => `${n < 1e6 ? `${integer.format(Math.round(n / 1e4) * 10)}k` : `${millions.format(n / 1e6)}M`} cells`;
 const duration = (minutes) => minutes < 60 ? `${integer.format(Math.round(minutes))} min` : `${hours.format(minutes / 60)} h`;
 
+// A signed axis; the other axis's line can't be picked.
 function AxisField({ label, value, other, onChange }) {
-  const id = useId(), axisOf = (axis) => axis.at(-1).toLowerCase();
+  const axisOf = (axis) => axis.at(-1).toLowerCase();
   const selected = value.startsWith('-') ? `-${axisOf(value)}` : `+${axisOf(value)}`;
-  return <Field row label={label} htmlFor={id}>
-    <span className="ctl-wrap ctl-wrap--select">
-      <select className="ctl" id={id} value={selected} onChange={(e) => onChange(e.target.value)}>
-        {AXES.map((axis) => <option key={axis} value={axis} disabled={axisOf(axis) === axisOf(other)}>{axis.replace('-', '−')}</option>)}
-      </select>
-    </span>
-  </Field>;
+  const options = AXES.map((axis) => ({ value: axis, label: axis.replace('-', '−'), disabled: axisOf(axis) === axisOf(other) }));
+  return <PickerField row label={label} value={selected} options={options} onChange={onChange} />;
 }
 
+// The part: its file beside the button that opens another, then what it is.
 function Geometry({ part, dimensions, uploading }) {
   // (an upload goes to the server: hosted, it needs the user signed in)
-  const file = useRef(null), signedOut = useNeedsSignIn();
+  const file = useRef(null), signedOut = useNeedsSignIn(), loading = uploading ? 'is-loading' : undefined;
   const extent = dimensions && `${dimensions.map((v) => v >= 100 ? integer.format(Math.round(v)) : number.format(v)).join(' × ')} mm`;
   return <SettingGroup title="Geometry" tag={warningTip('Geometry', part?.problems)}>
-    <div className={uploading ? 'cfd-geometry is-loading' : 'cfd-geometry'} aria-busy={uploading || undefined}>
+    <div className={cx('field field--row', loading)} aria-busy={uploading || undefined}>
       <div className="cfd-file" title={part?.name}>{part?.name ?? <Ph n={15} />}</div>
-      <KeyValues items={[
-        ['Triangles', part && integer.format(part.triangles)],
-        ['L × W × H', extent ?? <Ph n={15} />],
-        ['Surface', part && <SurfaceState closed={part.closed} />],
-      ]} />
+      <Button className="cfd-open" icon="upload" disabled={uploading || signedOut} title={signedOut ? 'Sign in to upload' : undefined} onClick={() => file.current.click()}>Open CAD</Button>
+      <input ref={file} type="file" accept=".step,.stp,.stl" hidden onChange={(e) => {
+        const picked = e.target.files[0];
+        if (picked) openFile(picked);
+        e.target.value = '';
+      }} />
     </div>
-    <input ref={file} type="file" accept=".step,.stp,.stl" hidden onChange={(e) => {
-      const picked = e.target.files[0];
-      if (picked) openFile(picked);
-      e.target.value = '';
-    }} />
-    <Button className="cfd-open" icon="upload" disabled={uploading || signedOut} title={signedOut ? 'Sign in to upload' : undefined} onClick={() => file.current.click()}>Open CAD</Button>
+    <KeyValues className={loading} items={[
+      ['Triangles', part && integer.format(part.triangles)],
+      ['L × W × H', extent ?? <Ph n={15} />],
+      ['Surface', part && <SurfaceState closed={part.closed} />],
+    ]} />
   </SettingGroup>;
 }
 
@@ -72,6 +75,8 @@ function warningTip(label, warnings) {
   </InfoTip>;
 }
 
+// One choice on a card of its own: each fidelity shows its cells and run time beside the others', and the choice
+// stays usable before there is a part (the duct's rows do not).
 function Mesh({ fidelity, plan, planning }) {
   const options = LEVELS.map(([value, label]) => {
     const level = plan?.levels?.[value];
@@ -98,27 +103,24 @@ export function CfdSettings() {
   }
   const dimensions = place?.dimensions ?? part?.bounds.hi.map((v, i) => v - part.bounds.lo[i]);
   return <>
+    {/* the page's mode first, with the conditions it is solved at (a heat run's power) */}
     <SettingGroup title="Physics">
       <Segmented label="Physics" value={setup.physics} options={PHYSICS} onChange={(physics) => setSetup({ physics })} />
+      <NumberField row label="Air speed" unit="m/s" value={setup.U} step={0.1} onCommit={(U) => setSetup({ U })} />
+      {setup.physics === 'heat' && <NumberField row label="Power" unit="W" value={setup.W} step={1} onCommit={(W) => setSetup({ W })} />}
     </SettingGroup>
     <Geometry part={part} dimensions={dimensions} uploading={uploading} />
     <fieldset className="cfd-part-settings" aria-label="Part settings" disabled={!part}>
       <SettingGroup title="Orientation">
         <AxisField label="Flow axis" value={setup.flow} other={setup.up} onChange={(flow) => setSetup({ flow })} />
         <AxisField label="Up axis" value={setup.up} other={setup.flow} onChange={(up) => setSetup({ up })} />
-        <SelectField row label="Mount" value={setup.mount} options={MOUNTS[setup.physics]} onChange={(mount) => setSetup({ mount })} />
+        <PickerField row label="Mount" value={setup.mount} options={MOUNTS[setup.physics]} onChange={(mount) => setSetup({ mount })} />
       </SettingGroup>
       <SettingGroup title="Duct">
         {MARGINS.map(([key, label]) => <NumberField key={key} row label={label} unit="mm" step={1}
           value={Math.round(setup.margins?.[key] ?? place?.margins[key])} onCommit={(value) => setSetup({ margins: { [key]: value } })} />)}
       </SettingGroup>
     </fieldset>
-    <SettingGroup title="Flow">
-      <NumberField row label="Air speed" unit="m/s" value={setup.U} step={0.1} onCommit={(U) => setSetup({ U })} />
-    </SettingGroup>
     <Mesh fidelity={setup.fidelity} plan={plan} planning={planning} />
-    {setup.physics === 'heat' && <SettingGroup title="Heat">
-      <NumberField row label="Power" unit="W" value={setup.W} step={1} onCommit={(W) => setSetup({ W })} />
-    </SettingGroup>}
   </>;
 }

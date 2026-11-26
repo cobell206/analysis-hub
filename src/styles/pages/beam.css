@@ -1,5 +1,5 @@
-/* The beam page: the free-body diagram over its plots, the numbers and the section view beside them, the equations,
-   and a load's kind picker in Settings. */
+/* The beam page: the free-body diagram over its plots, the numbers and the section view beside them, and the
+   equations. */
 
 /* ---- along the beam: the diagram, then the plots on its x scale ---- */
 .beam-along { display: flex; flex-direction: column; }
@@ -59,8 +59,3 @@
 @container workspace (min-width: 1800px) {
   #beam-optimization .ranking { block-size: 484px; }
 }
-
-/* ---- Settings, Loads: the kind of a load and its remove button on one row ---- */
-.load-kind { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-2); }
-.load-kind .seg { flex: 1; }
-

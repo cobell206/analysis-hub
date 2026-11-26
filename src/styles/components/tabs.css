@@ -1,0 +1,17 @@
+/* ---- tabs: a line tab list (components/ui/Tabs) ----
+   No pill: the tabs share the bar's width, each an icon and its label, and the chosen one is underlined in the accent
+   over the 1 px rule the bar sits on (the 2 px line's bottom edge is the rule's, hence -1px). A choice of a value
+   inside a card is the Segmented control, not this. */
+.tabs { display: flex; height: var(--ctl-h); border-bottom: 1px solid var(--rule); }
+.tabs button {
+  position: relative; flex: 1 1 0; min-width: 0;
+  display: flex; align-items: center; justify-content: center; gap: var(--space-2);
+  padding: 0 var(--space-2); border: 0; background: transparent; color: var(--ink-2);
+  font: 600 var(--fs-ui) var(--body); cursor: pointer;
+}
+.tabs button:hover, .tabs button[aria-selected="true"] { color: var(--ink); }
+.tabs button[aria-selected="true"]::after { content: ""; position: absolute; inset: auto 0 -1px; height: var(--space-1); background: var(--accent); }
+/* the focus ring inside the tab, clear of its neighbours and the header above */
+.tabs button:focus-visible { outline-offset: calc(-1 * var(--space-1)); }
+.tabs svg { flex: none; display: block; width: var(--space-8); height: var(--space-8); }
+.tabs__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,4 +1,4 @@
-// The load choices over the empty plots. Each opens Settings where the new load is edited.
+// The load choices over the empty plots. Each opens Setup where the new load is edited.
 import { Button } from '../../components/ui/Button.jsx';
 import { useBeam } from '../../state/beam.js';
 import { useSettingsDrawer } from '../../state/settingsDrawer.js';

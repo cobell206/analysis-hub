@@ -2,8 +2,7 @@
 // part of it runs on the server: hosted and signed out, the page reads nothing, and Sign in takes Run's and Save's place.
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { SaveBar } from '../../components/calc/SaveBar.jsx';
-import { SettingsButton } from '../settings/SettingsDrawer.jsx';
+import { SaveBar, SaveName } from '../../components/calc/SaveBar.jsx';
 import { Bento, Section, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Table } from '../../components/ui/Table.jsx';
@@ -14,15 +13,13 @@ import { useProjects } from '../../state/projects.js';
 import { useNeedsSignIn } from '../../state/auth.js';
 import { DropZone } from './DropZone.jsx';
 import { Checks, Convergence, KeyNumbers, LayerPanel, ResultOpen, RunStatus } from './result/index.js';
-import { cdText, FIDELITIES, numberText, resultRun, runLine } from './result/format.js';
+import { cdText, FIDELITIES, numberText, resultRun } from './result/format.js';
 
 const hasOpenCalculation = (s) => !!s.open.cfd;
 const CfdViewport = lazy(() => import('./CfdViewport.jsx').then(({ CfdViewport }) => ({ default: CfdViewport })));
 
 function CfdTitle() {
-  const part = usePart((s) => s.part), setup = usePart((s) => s.setup);
-  return <TitleRow title="CFD" what={part && runLine(part, setup)} status={<RunStatus />}
-    actions={<><RunButton /><SaveBar kind="cfd" /><SettingsButton size="sm" /></>} />;
+  return <TitleRow title="CFD" name={<SaveName kind="cfd" />} status={<RunStatus />} actions={<><RunButton /><SaveBar kind="cfd" /></>} />;
 }
 
 function RunButton() {

@@ -6,7 +6,7 @@
   font: 600 var(--fs-ui) var(--body); white-space: nowrap; cursor: pointer;
 }
 .seg button:hover { color: var(--ink); }
-.seg button[aria-pressed="true"], .seg button[aria-selected="true"] {
+.seg button[aria-pressed="true"] {
   background: var(--sheet); color: var(--ink);
   box-shadow: var(--shadow-raised), 0 0 0 1px var(--rule);
 }

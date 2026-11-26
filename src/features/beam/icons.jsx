@@ -1,4 +1,4 @@
-// The pictures beside the beam's choices (the Settings pickers): a section's shape, drawn by the same outline the
+// The pictures beside the beam's choices (the Setup pickers): a section's shape, drawn by the same outline the
 // stress view uses at typical proportions, and a way of holding the beam, drawn as the diagram draws it.
 import { sectionOutline } from '../../engine/beam/section.js';
 import { supportsOf } from '../../lib/beam/design.js';

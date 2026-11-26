@@ -112,16 +112,6 @@ export function Select({ id, value, onChange, options, label, size }) {
   );
 }
 
-export function SelectField({ label, id, row, ...rest }) {
-  const auto = useId();
-  const fid = id || auto;
-  return (
-    <Field label={label} htmlFor={fid} row={row}>
-      <Select id={fid} {...rest} />
-    </Field>
-  );
-}
-
 export function Switch({ checked, onChange, children }) {
   return (
     <label className="switch">

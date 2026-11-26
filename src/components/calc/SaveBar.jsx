@@ -1,7 +1,7 @@
-// A calculator page's place in the user's projects, beside its title: the project and name of the calculation on
-// the page, Save (lit when it has been edited since) and New (the page back to a design of no one's); or, for a
-// design not saved yet, Save, which asks for the project and a name. Hosted and signed out, Sign in in its place.
-// kind: 'heatsink' | 'cfd' | 'beam' | 'joint'.
+// A calculator page's place in the user's projects, in its design card (components/layout TitleRow): SaveName, the
+// project and name of the calculation on the page, or Untitled; and SaveBar, Save (lit when it has been edited since)
+// and New (the page back to a design of no one's), or, for a design not saved yet, Save, which asks for the project and
+// a name. Hosted and signed out, Sign in in Save's place. kind: 'heatsink' | 'cfd' | 'beam' | 'joint'.
 import { useRef, useState } from 'react';
 import { Button, IconButton } from '../ui/Button.jsx';
 import { Field, TextInput } from '../ui/fields.jsx';
@@ -32,7 +32,7 @@ function SaveNew({ kind }) {
     setBusy(false);
   };
   return <>
-    <Button size="sm" variant="primary" icon="check" onClick={show}>Save</Button>
+    <Button size="sm" onClick={show}>Save</Button>
     <form ref={panel} popover="auto" className="save-panel glass glass--strong" aria-label="Save to a project" onSubmit={save}>
       <Field label="Project"><Picker label="Project" value={into} onChange={setProject} options={options} /></Field>
       {into === NEW && <Field label="Project name"><TextInput value={projectName} onChange={setProjectName} label="Project name" maxLength={NAME_MAX} /></Field>}
@@ -40,6 +40,16 @@ function SaveNew({ kind }) {
       {error && <p className="save-panel__error" role="alert">{error}</p>}
       <Button type="submit" variant="primary" icon="check" disabled={!ready}>Save</Button>
     </form>
+  </>;
+}
+
+export function SaveName({ kind }) {
+  const { open } = useOpen(kind);
+  if (!open) return <span className="save-bar__name is-untitled">Untitled</span>;
+  return <>
+    <a className="save-bar__project" href="/projects" title={open.project.name} onClick={(e) => go(e, '/projects')}>{open.project.name}</a>
+    <span className="save-bar__separator" aria-hidden="true">›</span>
+    <span className="save-bar__name" title={open.name}>{open.name}</span>
   </>;
 }
 
@@ -51,16 +61,13 @@ export function SaveBar({ kind }) {
   const save = async () => { setBusy(true); await saveOpen(kind); setBusy(false); };
   return (
     <div className="save-bar">
-      <a className="save-bar__project" href="/projects" title={open.project.name} onClick={(e) => go(e, '/projects')}>{open.project.name}</a>
-      <span className="save-bar__separator" aria-hidden="true">›</span>
-      <span className="save-bar__name" title={open.name}>{open.name}</span>
       {asking
         ? <>
             <Button size="sm" onClick={() => { setAsking(false); startNew(kind); }}>Discard edits</Button>
             <Button size="sm" onClick={() => setAsking(false)}>Keep</Button>
           </>
         : <>
-            <Button size="sm" variant={dirty ? 'primary' : undefined} icon="check" disabled={!dirty || busy} onClick={save}>{dirty ? 'Save' : 'Saved'}</Button>
+            <Button size="sm" variant={dirty ? 'primary' : undefined} icon={dirty ? undefined : 'check'} disabled={!dirty || busy} onClick={save}>{dirty ? 'Save' : 'Saved'}</Button>
             <IconButton size="sm" icon="plus" label="New calculation" onClick={() => (dirty ? setAsking(true) : startNew(kind))} />
           </>}
       {error && dirty && <p className="save-bar__error glass glass--strong" role="alert">{error}</p>}
