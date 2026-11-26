@@ -5,7 +5,7 @@ How a page is put together. CSS paths are relative to `src/styles/`, JavaScript 
 ## The workspace and its breakpoints
 
 `.workspace` (`Pages.jsx`) holds the page, and is the container named `workspace`. Its width is the window's less
-the navbar's rail and the open Settings drawer: in a window 1100 px or wider the drawer pushes the workspace aside
+the navbar's rail and the open Setup drawer: in a window 1100 px or wider the drawer pushes the workspace aside
 (`.workspace--open`); in a narrower one it floats over the page. Page layout answers to this container:
 
 | Workspace width | What changes |
@@ -22,38 +22,40 @@ drawer, the dock, and the phone overrides in `tokens.css`.
 ## Page shell
 
 A page is `.page` (at most `--page-max` wide, `--page-pad` around; `.page--dock` leaves room for the dock) around
-`<main className="page__body">`, a column with `--section-gap` between its children: the title row (on the account
-page, a hidden `h1`), then sections and section rows in reading order. The navbar is beside it. A calculator's inputs
-are in the Settings drawer (settings.md); the exceptions in use are an unloaded beam's load buttons and the fasteners'
-joint kind in the title row.
+`<main className="page__body">`, a column with `--section-gap` between its children: the hidden `h1`, then sections and
+section rows in reading order. The navbar is beside it. A calculator's inputs are in the Setup drawer (settings.md);
+the exception in use is an unloaded beam's load buttons.
 
 ## Navbar
 
 `Navbar` is the one way to move between pages. It is a glass rail fixed to the window's left edge, `--rail-w` wide and
-as tall as the Settings drawer across from it: the mark, a link for each page in `PAGES` (its icon over its name at
+as tall as the Setup drawer across from it: the mark, a link for each page in `PAGES` (its icon over its name at
 `--fs-caption`, the page on screen marked with `aria-current`), and at its foot the account (on the hosted server only:
 Account, which leads to `/profile`, or Sign in) and the theme, one button that steps through match system, light and
 dark. A new page is a new entry in `PAGES` with an icon from `Icon.jsx` and a name that fits the rail on one line. The
-navbar links pages only: a page's sections are not listed in it, and Settings opens from the gear in the page's title
-row (below).
+navbar links pages only: a page's sections are not listed in it, and Setup opens from the bar at the window's top
+right (Design card, below).
 
 In a window 620 px or narrower the same parts run along the top of the page in one row, without the mark, and stay
 there as the page scrolls; `--rail-w` is then zero and `--nav-h` is the height the row covers. The dock and an agent's
 cards centre on the workspace, so they read `--rail-w` too.
 
-## Title row
+## Design card
 
-A calculator's head is its title row, `TitleRow`, the first child of `.page__body`: the page's name as its `h1`, with
-the page's explanation behind its info button (`hint`); a short summary of the design (`what`), led by a control where
-the page has one (`whatControl`: the fasteners' joint kind); a lasting status (`status`, `TitleStatus`, read out
-politely: a reason the design cannot be solved, a run's progress, a failed sign-in); and what acts on the design
-(`actions`: the reset slot from `Solved`, then Run where there is one, then `SaveBar`, then the gear that opens the
-Settings drawer). Its height is fixed, so a status coming and going moves nothing below it: one line in a workspace
-1100 px or wider; under that, two (the title and the actions, then the summary and the status); under 620 px, three on
-the beam and fasteners pages. Progress and errors for the whole page go in `status`.
+A calculator has no title row. Its name is the page's `h1`, visually hidden: the navbar marks the page on screen.
+The design on the page is a card, `TitleRow`: its name (`SaveName`: the project and the calculation, or a muted
+Untitled), a mark while it solves (`busy`, which takes no line of its own), what acts on it (`actions`: the reset slot
+from `Solved`, then Run where there is one, then `SaveBar`, which is Sign in on the hosted page signed out), all on one
+line; and under them, only while there is one, a lasting status (`status`, `TitleStatus`, read out politely: a reason
+the design cannot be solved, a run's progress, a failed sign-in). The card sits in a glass bar at the window's top
+right with Setup, which opens and closes the drawer. In a window 1100 px or wider, where the page makes room for the
+drawer, the bar slides over with the drawer to stay beside it, and Setup shows pressed while the drawer is open. In a
+narrower window the open drawer covers the bar, so the card is the drawer's first, fixed above its tab bar
+(settings.md). In a window 620 px or narrower the bar is the row under the navbar. Progress and errors for the whole
+page go in `status`.
 
-Projects has a title row of its own: its name, an error as its status, and the organization picker (with more than
-one) or Sign in as its action. The account page has none: its name is a hidden `h1`, as the navbar marks the page.
+Projects and the account page have no design card: each one's name is a hidden `h1`. On Projects the organization
+picker (with more than one), or Sign in, and an error head the project list.
 
 ## Sections
 
@@ -110,32 +112,32 @@ exist. Results only fill them.
 3. A `Chart` with no samples draws its axes and titles in the same box. `HandCalc` keeps its formulas and `Ranking` its
    controls and headings under `state="empty"`.
 4. A tile's `state` says why its values are missing or old (states-motion-text.md); its content stays where it is.
-5. `Solved` keeps the last solved design's content, dimmed and inert, while an edit cannot be solved. The title row
-   keeps its height, so its status coming and going moves nothing below it.
+5. `Solved` keeps the last solved design's content, dimmed and inert, while an edit cannot be solved. The design
+   card is outside the page, so its status line coming and going moves nothing on the page.
 6. Whatever appears over the frame (a hover readout, the busy pill, the save error) is positioned over it, so it covers
    and never pushes.
 
 ## Known deviations
 
 Frame:
-- `features/joint/JointPage.jsx:116`: the cautions appear above the Checks table only when a result has flags.
-- `features/joint/JointPage.jsx:54`: the safety factor's bar and its ends are left out when a result has no load.
+- `features/joint/JointPage.jsx:113`: the cautions appear above the Checks table only when a result has flags.
+- `features/joint/JointPage.jsx:51`: the safety factor's bar and its ends are left out when a result has no load.
 - `features/thermal/ThermalOptimize.jsx:107-111`, `components/calc/Ranking.jsx:57`: the outcome, its notes and the
   ranking table appear in flow after a run.
 - `features/thermal/CfdCheck.jsx:68`: a failure line appears above the run button.
 - `features/thermal/FieldView.jsx:165`: the temperature legend appears only once there is a scale.
-- `features/cfd/CfdPage.jsx:47`: the Runs section exists only while a saved calculation is open.
+- `features/cfd/CfdPage.jsx:44`: the Runs section exists only while a saved calculation is open.
   Whether the open calculation counts as the design is not settled.
 - `features/projects/ProjectsPage.jsx:146`: the Deleted section exists only when something has been deleted.
-- `pages/projects.css:4`, `:7`: the Projects title row grows when its error wraps past two lines.
+- `features/projects/ProjectsPage.jsx:192`: an error adds a head to the project list, or grows it, when it appears.
 
 Layout:
-- `features/cfd/CfdPage.jsx:101`, `pages/cfd.css:10-17`: the CFD side column is built by hand, not with `Stack`; so
-  are the beam's and the fasteners' (`features/beam/BeamPage.jsx:138`, `features/joint/JointPage.jsx:189`,
+- `features/cfd/CfdPage.jsx:98`, `pages/cfd.css:10-17`: the CFD side column is built by hand, not with `Stack`; so
+  are the beam's and the fasteners' (`features/beam/BeamPage.jsx:132`, `features/joint/JointPage.jsx:181`,
   `pages/beam.css:18-24`, `pages/joint.css:24-27`).
-- `features/cfd/CfdPage.jsx:50`, `features/projects/ProjectsPage.jsx:150`: a tile straight in a section, with no `Bento`.
-- `pages/thermal.css:138`: a window media query lays out a tile's content. `pages/joint.css:52`: a workspace query at
+- `features/cfd/CfdPage.jsx:47`, `features/projects/ProjectsPage.jsx:150`: a tile straight in a section, with no `Bento`.
+- `pages/thermal.css:124`: a window media query lays out a tile's content. `pages/joint.css:52`: a workspace query at
   900 px, which is not a breakpoint.
-- `layout.css:230`: the wide page width is set here, not in `tokens.css`.
-- `pages/settings-drawer.css:9`, `:57`, `:58`, `pages/agent.css:8`: the drawer's width is repeated as a raw value;
-  `--drawer-w` is read but never set.
+- `layout.css:198`: the wide page width is set here, not in `tokens.css`.
+- `pages/settings-drawer.css:10`, `:108`, `:109`, `pages/agent.css:8`, `layout.css:46`: the drawer's width is repeated
+  as a raw value; `--drawer-w` is read but never set.

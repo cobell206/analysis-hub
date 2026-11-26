@@ -33,7 +33,7 @@ function RangeEnd({ field, index, range, edited, clamped, onEdit }) {
       onChange={(event) => setDraft(event.target.value)}
       onBlur={() => { if (next && next[index] !== range[index]) onEdit(next); setDraft(null); }}
       onKeyDown={(event) => {
-        // (Escape ends the edit only: it must not also reach the Settings drawer, which closes on it)
+        // (Escape ends the edit only: it must not also reach the Setup drawer, which closes on it)
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(null); }
         if (event.key === 'Enter' && (draft === null || next)) { event.preventDefault(); event.currentTarget.blur(); }
       }}

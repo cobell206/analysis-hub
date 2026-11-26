@@ -1,10 +1,11 @@
 /* The CFD page and Setup drawer: the run controls, the view beside the result tiles, and the CAD and mesh readouts. */
 .cfd-page { --cfd-inset: var(--space-4); font-variant-numeric: tabular-nums; }
-/* CFD needs room for Run and the save buttons alongside the status. */
+/* Run keeps one width as it turns into Cancel, so the design card's other actions stay put. */
 .btn.cfd-run-button { flex: none; width: 5.25rem; padding-inline: var(--space-3); }
 #cfd-runs tbody tr { cursor: pointer; }
-/* the view is as tall as the window leaves under the title row and the section title, and no taller than it is wide;
-   narrower than the split, it keeps the proportions of the heat sink's view */
+/* the view is as tall as the window allows, and no taller than it is wide: from a 1100 px workspace the window's
+   height less 213 px, the 71 px above the view (the page's top padding and the section title) and 142 px left under
+   it; narrower than the split, less 400 px, keeping the proportions of the heat sink's view */
 .cfd-stage { position: relative; isolation: isolate; min-height: max(360px, min(60cqi, 100dvh - 400px)); }
 .cfd-side { display: flex; flex-flow: row wrap; gap: var(--gap); min-width: 0; }
 .cfd-side > .tile { flex: 1 1 320px; }

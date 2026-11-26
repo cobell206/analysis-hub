@@ -10,7 +10,7 @@ paths are relative to `src/styles/`, JavaScript paths to `src/`.
 | Job | Token | Where it is set |
 | --- | --- | --- |
 | Page padding | `--page-pad`; `--space-14` below the last section | `.page` |
-| The title row: between its parts; to the first section | `--space-4`; `--space-6` | `.title-row` |
+| The design card: name to actions, card to status line | `--space-4` | `.title-row` |
 | Between sections | `--section-gap` (read as `--page-gap`) | `.page__body`, `.section-row`, `.solved` |
 | Section title to its grid | `--space-7` | `.section` |
 | Between tiles, both ways | `--gap` | `.bento`, `.stack`, split section rows |
@@ -23,20 +23,22 @@ paths are relative to `src/styles/`, JavaScript paths to `src/`.
 | Between controls in a group | `--space-4` | `.tile__actions`, `.title-row__actions`, `.figure__actions` |
 | Segments of one control; the navbar's links | `--space-1` | `.seg`, `.navbar__pages` |
 | A mark beside its text (icon, status mark, swatch, legend key) | `--space-3` | `.legend__item`, `.stat__label`, `.status` |
-| A title to its info button | page, section `--space-5`; tile, group, drawer `--space-4`; caption, stat label `--space-3` | `.title-row__title`, `.section__title`, `.tile__title`, `.stat__label` |
+| A title to its info button | section `--space-5`; tile, group, drawer `--space-4`; caption, stat label `--space-3` | `.section__title`, `.tile__title`, `.stat__label` |
 | Inside a control | the control's own stylesheet; nothing else changes it | `button.css`, `fields.css`, `segmented.css` |
 | Overlay on a drawing or tile (readout, panel, alert, busy pill) | inset `--space-4`; padding `--space-3` × `--space-5`, a pill's `--space-3` × `--space-6` | `--cfd-inset`, `.viewport__read`, `.cfd-layers`, `.tile__busy-pill` |
 | Tag or chip padding | 1 px × `--space-4` | `.ranking__tag`, `.chart__chip` |
-| Floating bars from the window's edge | top `--space-5`, side `--space-6`, bottom `--space-8` | `.navbar`, `.settings-drawer`, `.dock` |
+| Floating bars from the window's edge | top `--space-5`, side `--space-6`, bottom `--space-8` | `.navbar`, `.page-bar`, `.settings-drawer`, `.dock` |
+
+The Setup drawer's inner spacing is in `settings.md`.
 
 ## Type
 
 | Job | Token |
 | --- | --- |
-| Page title (`h1`, in the title row) | `--fs-h1` |
+| Page title (`h1`; hidden on every page, so in use nowhere) | `--fs-h1` |
 | Section title (`h2`) | `--fs-h2` |
 | The drawer's title | `--fs-heading` |
-| Setting group title, a readout's value over a drawing | `--fs-title` |
+| Setting group title, the design's name in the Setup drawer, a readout's value over a drawing | `--fs-title` |
 | Tile title (`h3`), body text, card names | `--fs-body` |
 | Tables, popover text | `--fs-text` |
 | Controls (buttons, inputs, selects, segments, switches), row labels, legends, compact tables, `h4` | `--fs-ui` |
@@ -45,9 +47,9 @@ paths are relative to `src/styles/`, JavaScript paths to `src/`.
 | A stat's value | `--fs-stat` |
 | Status badges | `--fs-tag` (defined, not used) |
 
-Faces: `--display` for `h1`, `h2`, stat values, group titles and a hand calculation's results; `--mono` for code and
-the 3D view's dimensions; `--body` for the rest, drawings included. Numbers that line up or change in place
-are `tabular-nums`.
+Faces: `--display` for `h1`, `h2`, stat values, group titles, the design's name in the Setup drawer and a hand
+calculation's results; `--mono` for code and the 3D view's dimensions; `--body` for the rest, drawings included.
+Numbers that line up or change in place are `tabular-nums`.
 
 ## Radii
 
@@ -68,7 +70,7 @@ are `tabular-nums`.
 | Token | Where |
 | --- | --- |
 | `--ctl-h` | The default: buttons, inputs, selects, pickers, `Segmented`, a settings row (`.field--row`), the dock, controls over a drawing, a tile's main action |
-| `--ctl-h-sm` (`size="sm"`) | Controls in a table or list row (Ranking's Use, renaming in Projects), the title row's actions (`SaveBar`, Run, the reset slot, the Settings gear), chips |
+| `--ctl-h-sm` (`size="sm"`) | Controls in a table or list row (Ranking's Use, renaming in Projects), the design card's actions (`SaveBar`, Run, the reset slot) and Setup, chips |
 
 `Segmented` has one height. A tile head and a figure caption are at least `--ctl-h-sm` tall, so a small control fits
 without growing them. Every target is at least 24 × 24 px, or has the spacing WCAG 2.5.8 allows.
@@ -98,8 +100,8 @@ Measured against the ground the thing sits on, in each theme (WCAG 2.2, 1.4.3 an
 - The mark that shows a control's state: at least 3:1 against what is beside it. A pressed button takes an `--accent`
   edge over an accent tint; a picked segment is raised in `--sheet` with a `--rule` ring; a switch moves its knob and
   fills its track.
-- Rules between rows, a tile's edge, gridlines: no ratio is required; they stay visibly weaker than a control's edge.
-  `--line`, `--rule`, `--glass-border`.
+- Rules between rows, a card's header rule, a tile's edge, gridlines: no ratio is required; they stay visibly weaker
+  than a control's edge. `--line`, `--rule`, `--glass-border`.
 
 ## Marking an exception
 
@@ -111,58 +113,55 @@ optical nudge and needs no comment (`tokens.css:54-55`). Anything else that brea
 
 Spacing:
 - Raw values: `components/button.css:3` (7 px), `components/chart.css:22` (5 px), a mark beside text;
-  `components/heat-legend.css:4` (16 px); `components/table.css:30` (5 px rows); `pages/thermal.css:117`,
-  `pages/joint.css:30` (2 px gaps); `components/display.css:31`, `pages/thermal.css:134`, `:147` (2 px nudges);
+  `components/heat-legend.css:4` (16 px); `components/table.css:30` (5 px rows); `pages/thermal.css:103`,
+  `pages/joint.css:30` (2 px gaps); `components/display.css:31`, `pages/thermal.css:120`, `:133` (2 px nudges);
   overlay insets `components/viewport.css:8`, `:13`, `:15`, `:18`; window offsets `components/dock.css:3`,
-  `pages/settings-drawer.css:8`, `:61`.
+  `pages/settings-drawer.css:9`, `:112`.
 - Label above off `--space-2`: `components/fields.css:2` (5 px), `components/figure.css:2` (`--space-3`).
 - Rows off `--space-3`: `components/display.css:50`, `pages/joint.css:33`, `pages/agent.css:18` (`--space-2`);
-  `pages/projects.css:32`, `pages/thermal.css:117` (`--space-4`).
-- Blocks in a tile: stacked at `--space-8` (`pages/beam.css:33`, `pages/thermal.css:135`, `:153`); side by side at
-  `--space-6` (`pages/beam.css:43`), `--space-9` (`components/display.css:49`), `--space-10` (`pages/thermal.css:132`,
-  `:177`).
-- A card: the drawer's cards padded `--space-7` at the top and `--space-8` elsewhere, their blocks `--space-3` apart
-  (`pages/settings-drawer.css:39`); an agent's cards padded `--tile-pad` (`pages/agent.css:9`).
-- Controls off `--space-4`: `layout.css:131`, `components/dock.css:4`, `:10`, `pages/thermal.css:179` (`--space-5`);
-  `components/viewport.css:12`, `pages/projects.css:40`, `pages/thermal.css:159` (`--space-3`);
-  `pages/thermal.css:144` (`--space-6`); `components/save-bar.css:6` (a clamp, uncommented).
-- Label beside a control off `--space-6`: `components/fields.css:92`, `pages/thermal.css:170`, `:178` (`--space-5`).
-- Mark beside text off `--space-3`: `components/fields.css:55` (`--space-4`) and `:63` (`--space-5`) for the same
+  `pages/projects.css:26`, `pages/thermal.css:103` (`--space-4`).
+- Blocks in a tile: stacked at `--space-8` (`pages/beam.css:33`, `pages/thermal.css:121`, `:139`); side by side at
+  `--space-6` (`pages/beam.css:43`), `--space-9` (`components/display.css:49`), `--space-10` (`pages/thermal.css:118`,
+  `:163`).
+- A card: an agent's cards padded `--tile-pad` (`pages/agent.css:9`).
+- Controls off `--space-4`: `layout.css:99`, `components/dock.css:4`, `:10`, `pages/thermal.css:165` (`--space-5`);
+  `components/viewport.css:12`, `pages/projects.css:34`, `pages/thermal.css:145` (`--space-3`);
+  `pages/thermal.css:130` (`--space-6`); `components/save-bar.css:6` (a clamp, uncommented).
+- Label beside a control off `--space-6`: `components/fields.css:96`, `pages/thermal.css:156`, `:164` (`--space-5`).
+- Mark beside text off `--space-3`: `components/fields.css:56` (`--space-4`) and `:65` (`--space-5`) for the same
   picture; `components/display.css:30` (`--space-4`); `pages/joint.css:41` (`--space-2`).
 - Padding: `pages/cfd.css:21`, `pages/joint.css:12`, `components/viewport.css:18` (boxes at `--space-6`);
-  `components/calc.css:5`, `components/view3d.css:18`, `pages/projects.css:38` (tags); `components/view3d.css:24`
+  `components/calc.css:5`, `components/view3d.css:18`, `pages/projects.css:32` (tags); `components/view3d.css:24`
   (inset `--space-6`).
 - A control's padding changed outside its stylesheet: `components/dock.css:12`, `:18`,
-  `components/save-bar.css:9`, `pages/cfd.css:5`, `pages/cfd-result.css:17`, `:36`, `pages/settings-drawer.css:30`,
-  `:33`.
+  `components/save-bar.css:9`, `pages/cfd.css:4`, `pages/cfd-result.css:17`, `:36`, `pages/settings-drawer.css:50`.
 
 Type:
 - `tokens.css:49` lists large tile titles under `--fs-heading`, but none uses it.
-- Off the scale: `components/fields.css:27` (number inputs at `--fs-text`); `components/calc.css:13`, `:14`, `:16`,
+- Off the scale: `components/fields.css:25` (number inputs at `--fs-text`); `components/calc.css:13`, `:14`, `:16`,
   `:18`, `:20` (rem and 17 px); `components/calc.css:8`, `pages/cfd-result.css:42` (subscripts at .7 and .8 em);
   `pages/beam.css:35` (the factor of safety's value, 40 px), `:44` (the values in a row of stats, 20 px).
 - `--fs-tag` and `--radius-2xl` are defined and unused.
 
 Radii:
-- Raw: `layout.css:238`, `components/calc.css:5`, `components/ranking.css:14`, `pages/beam.css:37` (999 px);
-  `components/heat-legend.css:6`, `pages/thermal.css:150` (2 px); `pages/thermal.css:121` (4 px, no token).
+- Raw: `layout.css:206`, `components/calc.css:5`, `components/ranking.css:14`, `pages/beam.css:37` (999 px);
+  `components/heat-legend.css:6`, `pages/thermal.css:136` (2 px); `pages/thermal.css:107` (4 px, no token).
 - `components/viewport.css:18`, `:21`: overlay boxes at `--radius-lg`.
 
 Control heights and targets:
-- Off the two heights: `pages/cfd-result.css:36` (23 px), `:43` (`--ctl-h-sm` redefined as 17 px), `pages/cfd.css:46`
-  (two controls tall); `layout.css:208`, `components/figure.css:3` (head height as raw 30 px).
-- Under 24 px: `components/info.css:4` (22 px), `components/view3d.css:7` (22 px), `:39` (16 px),
-  `components/fields.css:34-35` (the stepper's buttons, 22 px wide and half a control tall), `pages/cfd-result.css:36`,
-  `:43`; each to be checked against the 2.5.8 spacing exception.
+- Off the two heights: `pages/cfd-result.css:36` (23 px), `:43` (`--ctl-h-sm` redefined as 17 px), `pages/cfd.css:45`
+  (two controls tall); `layout.css:176`, `components/figure.css:3` (head height as raw 30 px).
+- Under 24 px: `components/view3d.css:7` (22 px), `:39` (16 px), `pages/cfd-result.css:36`, `:43`; each to be checked
+  against the 2.5.8 spacing exception.
 
 Colour:
 - `--axis` is under the 3:1 a control's edge needs: 1.6:1 on a tile in the light theme (`tokens.css:13`), 1.8:1 in
-  the dark (`tokens.css:113`, `:135`).
+  the dark (`tokens.css:117`, `:139`).
 - `Segmented` has no edge, and its picked segment is `--sheet` on a `--line` track with a `--rule` ring: each is 1.2:1
   on what it sits on (`components/segmented.css:2`, `:9-12`).
-- Accent as data: `components/ranking.css:11`, `pages/thermal.css:82`, `:86`; `features/beam/SectionStress.jsx:41`,
+- Accent as data: `components/ranking.css:11`, `pages/thermal.css:68`, `:72`; `features/beam/SectionStress.jsx:41`,
   `features/thermal/OperatingPoint.jsx:19`, `features/thermal/Sensitivity.jsx:125`,
   `features/cfd/result/Diagnostics.jsx:20`, `features/cfd/result/DragConvergence.jsx:12`.
-- Status colour without its mark: `pages/thermal.css:124`, `components/save-bar.css:16`. A series colour as emphasis:
+- Status colour without its mark: `pages/thermal.css:110`, `components/save-bar.css:17`. A series colour as emphasis:
   `pages/joint.css:53`.
-- `components/glass.css:2-4` says tiles stay opaque; tiles are glass (`layout.css:190-202`).
+- `components/glass.css:2-4` says tiles stay opaque; tiles are glass (`layout.css:158-170`).

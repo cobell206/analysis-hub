@@ -46,8 +46,8 @@ hints.
 | File | What it covers |
 | --- | --- |
 | [foundations.md](foundations.md) | Spacing, type sizes, radii, control heights, colour roles, marking an exception |
-| [layout.md](layout.md) | Page shell, the title row, sections, the bento grid and its breakpoints, the frame rule |
+| [layout.md](layout.md) | Page shell, the design card, sections, the bento grid and its breakpoints, the frame rule |
 | [components.md](components.md) | The one component for each job, and what not to build |
 | [charts.md](charts.md) | The line chart, its readouts and colours, and engineering drawings |
 | [states-motion-text.md](states-motion-text.md) | Tile states, `Solved`, motion, reduced motion, the page swap, interface text |
-| [settings.md](settings.md) | The Settings drawer: its tabs, cards, rows and repeated groups |
+| [settings.md](settings.md) | The Setup drawer: spacing, rows, cards, repeated groups, the tab bar |

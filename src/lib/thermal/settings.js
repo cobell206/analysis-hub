@@ -1,5 +1,5 @@
 // Every setting of a heat sink design an input or an agent can change: its path in the design, what it is, its unit
-// and limits. The Settings drawer and the MCP server (server/study.js) share it, so both refuse the same values.
+// and limits. The Setup drawer and the MCP server (server/study.js) share it, so both refuse the same values.
 // applyChanges edits a design the way the drawer does.
 import { DEFAULT_DESIGN, FIN_LAYOUTS, finOfType, FIN_TYPES, FLOW_SPECS, FLUIDS, LIQUID_COOLANT, LOADS, MATERIALS, designErrors } from './design.js';
 

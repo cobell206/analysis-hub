@@ -1,4 +1,4 @@
-// Accept CAD drops anywhere on the CFD page, including over the Settings drawer. Hosted and signed out a drop does
+// Accept CAD drops anywhere on the CFD page, including over the Setup drawer. Hosted and signed out a drop does
 // nothing (an upload goes to the server), and the browser still does not open the file in place of the page.
 import { useEffect, useState } from 'react';
 import { needsSignIn, useAuth } from '../../state/auth.js';
