@@ -40,6 +40,7 @@ hints.
 - A delegated agent that finds a gap (a job no rule covers, a component that does not exist) reports it instead of
   inventing an answer.
 - A pull request that clears a known deviation deletes its line.
+- The known-deviation lists are not yet complete. A difference found that is not listed is added to its file's list.
 
 ## Files
 

@@ -15,8 +15,11 @@ every state; only the values and the dimming change.
 | `stale` | Old numbers on screen while new ones are worked out | Dimmed to `--stale-opacity` under an "Updating" pill; `aria-busy` |
 | `held` | Old numbers kept because the design on hand cannot be solved; nothing is being worked out | Dimmed, no pill |
 
-Pass `state` (`busy` is its old name for `stale`). It comes from `Solved` on the beam and fasteners pages, the worker's
-replies on the heat sink page (`features/thermal/ThermalPage.jsx:61-62`) and the run on CFD (`state/part.js:78`).
+Pass `state` (`busy` is its old name for `stale`). It comes from the worker's replies on the heat sink page
+(`features/thermal/ThermalPage.jsx:61-62`) and the run on CFD (`state/part.js:78`). On the beam and fasteners pages a
+tile inside `Solved` takes only `empty` from it: the `.solved` wrapper already dims the held case and makes it `inert`,
+and `Solved` calls that case `stale` (below), so passing it through would add the "Updating" pill to a design nothing
+is solving.
 
 ## Solved
 
@@ -25,7 +28,8 @@ last design that solved, with its result.
 
 - The design solves: the body draws it, with no state.
 - An edit cannot be solved: the design card's status shows a crit mark and the reason, the reset slot offers to go back
-  to the last design that solved, and the body keeps that design's content, dimmed and `inert`, as `stale`.
+  to the last design that solved, and the body keeps that design's content, dimmed and `inert`: the `held` case, which
+  `Solved` names `stale`.
 - Nothing has solved yet (a stored design that cannot be solved): the body draws the current design's empty frame as
   `empty`, and the reset slot offers the defaults.
 
@@ -100,3 +104,5 @@ top, beside the navbar, which keeps its place.
 - A space before a percentage: `features/joint/JointPage.jsx:38`, `:40`, `:78`, `:82`;
   `features/joint/JointSettings.jsx:31`; `features/joint/JointEquations.jsx:63`; `features/joint/JointOptimize.jsx:24`;
   `features/thermal/ThermalOptimize.jsx:109`.
+- One state, two names: `Solved` calls the held case `stale` (`components/layout/Solved.jsx:13`), where the heat sink
+  page and the table above call it `held` (`features/thermal/ThermalPage.jsx:61`).
