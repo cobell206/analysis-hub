@@ -5,6 +5,9 @@ html:has(.projects-page) { scrollbar-gutter: stable; }
 
 .project-rows { min-height: calc(var(--rows) * var(--row-h) + (var(--rows) - 1) * var(--row-gap, 0px)); }
 .projects-page .tile.is-stale > :not(.tile__busy) { animation: none; opacity: var(--stale-opacity); }
+/* (the project list's head, where the organization is picked and an error shows, stays as it is while the list is
+   replaced: it is the organization's, not the old list's) */
+.projects-page .project-list.is-stale > .tile__head { opacity: 1; }
 .project-list { --row-h: var(--ctl-h); --row-gap: var(--space-1); }
 .project { --row-h: calc(var(--ctl-h) + var(--space-9)); }
 .project-list ul, .calc-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }

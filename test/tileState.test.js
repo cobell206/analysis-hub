@@ -25,6 +25,7 @@ const { Tile } = await import('../src/components/layout/Bento.jsx');
 const { Ph, Stat, KeyValues } = await import('../src/components/ui/display.jsx');
 const { ProjectsFrame, ProjectsPage } = await import('../src/features/projects/ProjectsPage.jsx');
 const { selectProject, setOrg, useProjects } = await import('../src/state/projects.js');
+const { useAuth } = await import('../src/state/auth.js');
 const { CfdStage } = await import('../src/features/cfd/CfdPage.jsx');
 const { CfdSettings } = await import('../src/features/cfd/CfdSettings.jsx');
 const { KeyNumbers } = await import('../src/features/cfd/result/KeyNumbers.jsx');
@@ -76,7 +77,9 @@ const withoutCalcs = { ...second, calculations: [] };
 
 test('Projects reserves both tiles and shows three placeholder rows before the first reply', () => {
   const html = renderToStaticMarkup(createElement(ProjectsPage));
-  assert.match(html, /class="tile span-4 md-span-12 is-loading project-list" aria-busy="true"/);
+  // the list's rows are busy, not its head (the organization picker stays as it is)
+  assert.match(html, /class="tile span-4 md-span-12 is-loading project-list" aria-label="Project list">/);
+  assert.match(html, /class="project-rows" style="--rows:3" aria-busy="true">/);
   assert.match(html, /class="tile span-8 md-span-12 is-loading project" aria-busy="true"/);
   assert.equal([...html.matchAll(/class="project-rows" style="--rows:3"/g)].length, 2);
   assert.equal([...html.matchAll(/class="project-item" aria-hidden="true"/g)].length, 3);
@@ -320,4 +323,23 @@ test('a retained CFD readout uses the run heading after a rerun stops', () => {
   assert.match(html, /<h3><span[^>]*>body\.stl, heat, 3 m\/s, 10 W<\/span><\/h3>/);
   assert.match(html, />25\.0 K<\/span>/);
   assert.doesNotMatch(html, /is-stale|Updating|aria-busy/);
+});
+
+test('Projects shows a failed sign-in at the head of the project list, giving way to the list\'s own error', (t) => {
+  // hosted, signed out, back from a sign-in that failed: Sign in heads the list, and why it failed beside it
+  const auth = useAuth.getInitialState(), before = { ...auth };
+  t.after(() => Object.assign(auth, before));
+  Object.assign(auth, { mode: 'hosted', status: 'signed-out', canSignIn: true, error: 'Sign-in failed' });
+  const html = renderToStaticMarkup(createElement(ProjectsPage));
+  assert.match(html, /project-list" aria-label="Project list"><div class="tile__head"><div class="tile__title"><span class="title-row__status-content title-row__sign-in" title="Sign-in failed"><span class="status status--crit status--sm" role="img" aria-label="Error"[^>]*>.*?<\/span><span class="title-row__status-text">Sign-in failed<\/span><\/span><\/div><div class="tile__actions"><button[^>]*>.*?Sign in<\/button>/);
+  // with an error of the list's own, the sign-in's comes second (and layout.css hides it)
+  const both = renderProjects({ error: 'Could not load organizations', signInError: 'Sign-in failed' });
+  assert.match(both, /<div class="tile__title"><p class="status-note">.*Could not load organizations<\/p><span class="title-row__status-content title-row__sign-in"/);
+});
+
+test('switching organization marks the project list\'s rows busy, not its head with the picker', () => {
+  const orgs = [{ id: 'a', name: 'Home' }, { id: 'b', name: 'Acme' }];
+  const html = renderProjects({ orgs, org: 'b', projects: null, previousProjects: [first], projectsLoading: true });
+  assert.match(html, /<section class="tile span-4 md-span-12 is-stale project-list" aria-label="Project list"><div class="tile__head">.*?aria-label="Organization"/);
+  assert.match(html, /class="project-rows" style="[^"]*" aria-busy="true"><ul>.*First project/);
 });

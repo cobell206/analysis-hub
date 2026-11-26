@@ -11,6 +11,8 @@
    acts on it, on one line; under them, only while there is one, a lasting status (a reason it cannot be solved, a
    run's progress, a failed sign-in). It is the Setup drawer's first card (pages/settings-drawer.css), or it sits in
    the bar at the window's top right (.page-bar). ---- */
+/* (the element TitleRow draws the card into, moved between the bar and the drawer: no box of its own) */
+.title-row__host { display: contents; }
 .title-row { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .title-row__head { display: flex; align-items: center; gap: var(--space-4); min-height: var(--ctl-h-sm); }
 .title-row__name { flex: 1 1 auto; display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; font-size: var(--fs-ui); }
@@ -19,7 +21,10 @@
 .title-row__actions { flex: none; display: flex; align-items: center; gap: var(--space-4); }
 .title-row__reset { display: flex; }
 .title-row__reset:empty { display: none; }
-.title-row__status { font-size: var(--fs-ui); color: var(--ink-2); }
+/* the status is at most a control's height (two lines), scrolling inside past that, as the card floats over the page;
+   in the bar it takes the card's width from the line above rather than widening the bar toward the page's heading */
+.title-row__status { max-block-size: var(--ctl-h); overflow: auto; font-size: var(--fs-ui); color: var(--ink-2); }
+.page-bar .title-row__status { contain: inline-size; }
 .title-row__status:empty { display: none; }
 .title-row__status-content { display: flex; align-items: flex-start; gap: var(--space-3); }
 .title-row__status-content > .status { flex: none; margin: 0; }
@@ -41,7 +46,8 @@
 .page-bar[hidden] { display: none; }
 .page-bar__slot { min-width: 0; }
 .page-bar > .btn { flex: none; }
-/* (a transition takes the easing of the state it goes to: out as the drawer slides in, in as it slides out) */
+/* (a transition takes the easing of the state it goes to: out as the drawer slides in, in as it slides out). The
+   width is a wide window's, WIDE in state/settingsDrawer.js: the two must match. */
 @media (min-width: 1100px) {
   .page-bar--beside { --page-bar-right: calc(2 * var(--space-6) + var(--drawer-w, 420px)); transition-timing-function: ease-out; }
 }

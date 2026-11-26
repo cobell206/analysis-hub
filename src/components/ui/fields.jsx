@@ -1,18 +1,15 @@
 // Form controls: label + control field, number input with unit and stepper, text input, select, switch, range slider.
-import { createContext, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../lib/format.js';
 
 const show = (v) => (Number.isFinite(v) ? String(+v.toFixed(4)) : '');
-// The id of a row's label, for a control in it that no htmlFor points at: a Picker names itself by it.
-export const FieldLabel = createContext(undefined);
 
 // Label above a control, or beside it with `row` (label left, control right: settings lists).
 export function Field({ label, htmlFor, children, className, row }) {
-  const id = useId(), labelId = row && !htmlFor ? id : undefined;
   return (
     <div className={cx('field', row && 'field--row', className)}>
-      {htmlFor ? <label className="field__label" htmlFor={htmlFor}>{label}</label> : <span className="field__label" id={labelId}>{label}</span>}
-      <FieldLabel value={labelId}>{children}</FieldLabel>
+      {htmlFor ? <label className="field__label" htmlFor={htmlFor}>{label}</label> : <span className="field__label">{label}</span>}
+      {children}
     </div>
   );
 }
@@ -112,16 +109,6 @@ export function Select({ id, value, onChange, options, label, size }) {
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
     </span>
-  );
-}
-
-export function SelectField({ label, id, row, ...rest }) {
-  const auto = useId();
-  const fid = id || auto;
-  return (
-    <Field label={label} htmlFor={fid} row={row}>
-      <Select id={fid} {...rest} />
-    </Field>
   );
 }
 

@@ -47,13 +47,13 @@ function given `{ design, result, state }`.
 - Two loops, and no others: the spinner (`.icon-spin`, 0.9 s linear) and the placeholder's pulse (1.2 s, ease-in-out).
 - A transition names its properties; never `transition: all`.
 - There are no duration tokens; until there are, use exactly these values. JavaScript that waits for an animation
-  names its constant beside it (`hooks/useDrawer.js:6` waits for `pages/settings-drawer.css:116`).
+  names its constant beside it (`hooks/useDrawer.js:9` waits for `pages/settings-drawer.css:120`).
 
 ## Reduced motion
 
 Every animation has a `prefers-reduced-motion: reduce` branch that drops it and shows the end state at once, as tile
-dimming (`layout.css:209`), the spinner (`components/button.css:29`), the placeholder pulse
-(`components/display.css:37`), the drawer (`pages/settings-drawer.css:118`) and the bar beside it (`layout.css:48`)
+dimming (`layout.css:215`), the spinner (`components/button.css:29`), the placeholder pulse
+(`components/display.css:37`), the drawer (`pages/settings-drawer.css:122`) and the bar beside it (`layout.css:54`)
 do. In JavaScript the 3D views drop damping and camera moves (`lib/view3d/index.js:43`, `:191`,
 `lib/joint3d/viewport.js:108`, `:157`), and a pointer scrolls without smoothing (`features/agent/PointerCard.jsx:51`).
 
@@ -83,18 +83,18 @@ top, beside the navbar, which keeps its place.
 
 ## Known deviations
 
-- Off the two durations: 120 ms (`components/button.css:8`, `components/fields.css:14`), 200 ms (`layout.css:204`,
-  `:205`), 400 ms (`pages/thermal.css:137`), 2.6 s (`pages/agent.css:21`, its timer in
+- Off the two durations: 120 ms (`components/button.css:8`, `components/fields.css:14`), 200 ms (`layout.css:210`,
+  `:211`), 400 ms (`pages/thermal.css:137`), 2.6 s (`pages/agent.css:22`, its timer in
   `features/agent/PointerCard.jsx:53`).
 - No reduced-motion branch: `components/fields.css:81` (switch knob), `pages/thermal.css:137` (progress bar),
-  `pages/agent.css:21` (the pointer's ring). `pages/projects.css:7` drops the stale dimming's delay on one page.
+  `pages/agent.css:22` (the pointer's ring). `pages/projects.css:7` drops the stale dimming's delay on one page.
 - Sentences always on screen: `features/thermal/ThermalOptimize.jsx:109-111`; `features/thermal/CfdCheck.jsx:57`,
   `:68`; `features/thermal/Sensitivity.jsx:58`, `:65`; the joint's cautions over its checks
   (`features/joint/JointPage.jsx:113`); cautions in the drawer (`features/beam/BeamSettings.jsx:16`,
   `features/joint/JointSettings.jsx:21`, `features/thermal/ThermalSettings.jsx:48`); an agent's note
   (`features/agent/PointerCard.jsx:26`, `features/agent/ProposalBanner.jsx:18`); a solver's error in the design card
   (`components/layout/Solved.jsx:17`, `features/thermal/ThermalPage.jsx:52`), at the head of the project list
-  (`features/projects/ProjectsPage.jsx:192`) and over the CFD view (`features/cfd/CfdPage.jsx:88`).
+  (`features/projects/ProjectsPage.jsx:195`) and over the CFD view (`features/cfd/CfdPage.jsx:88`).
 - One job, two names: the hand calculation section is "Hand calculation" on the beam (`features/beam/BeamPage.jsx:142`)
   and "Equations" on fasteners (`features/joint/JointPage.jsx:200`); the first section is "Analysis" on the beam and
   "Results" elsewhere; the material setting is "Alloy" on the heat sink (`features/thermal/ThermalSettings.jsx:59`),

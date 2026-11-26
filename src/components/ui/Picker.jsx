@@ -2,16 +2,15 @@
 // (native Popover API, as InfoTip, so a click outside or Escape closes it). The keyboard is a select's: the focus
 // stays on the button; Enter, Space or an arrow opens the list; arrows, Home and End move in it, past disabled
 // options; a letter goes to the next option starting with it; Enter or Space picks; Tab picks and moves on.
-// options: [{ value, label, icon?, disabled? }]: label is text; icon an element, usually an svg. Its name: label, or
-// else the label of the Field row it sits in (<Field row label="…"><Picker … /></Field>).
-import { useContext, useEffect, useId, useRef, useState } from 'react';
+// options: [{ value, label, icon?, disabled? }]: label is text; icon an element, usually an svg. label: its name
+// (PickerField passes its row's label).
+import { useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../lib/format.js';
-import { Field, FieldLabel } from './fields.jsx';
+import { Field } from './fields.jsx';
 
 export function Picker({ id, value, onChange, options, label }) {
   const auto = useId(), bid = id || auto, lid = `${bid}-list`;
   const button = useRef(null), list = useRef(null);
-  const fieldLabel = useContext(FieldLabel), labelledBy = label ? undefined : fieldLabel;
   const [open, setOpen] = useState(false);
   // the option the keyboard is on while the list is open
   const [active, setActive] = useState(0);
@@ -77,12 +76,12 @@ export function Picker({ id, value, onChange, options, label }) {
   return (
     <span className="ctl-wrap ctl-wrap--select picker">
       <button ref={button} id={bid} type="button" className="ctl picker__button" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={lid}
-        aria-label={label} aria-labelledby={labelledBy} aria-activedescendant={open && options[active] ? `${lid}-${active}` : undefined}
+        aria-label={label} aria-activedescendant={open && options[active] ? `${lid}-${active}` : undefined}
         disabled={first < 0} onClick={() => (open ? hide() : show())} onKeyDown={onKeyDown}>
         {current?.icon && <span className="picker__icon" aria-hidden="true">{current.icon}</span>}
         <span className="picker__label">{current?.label}</span>
       </button>
-      <div ref={list} id={lid} popover="auto" role="listbox" aria-label={label} aria-labelledby={labelledBy} className="picker__list glass glass--strong">
+      <div ref={list} id={lid} popover="auto" role="listbox" aria-label={label} className="picker__list glass glass--strong">
         {options.map((o, i) => (
           <div key={o.value} id={`${lid}-${i}`} role="option" aria-selected={i === chosen} aria-disabled={o.disabled || undefined}
             className={cx('picker__option', i === active && !o.disabled && 'is-active')} onPointerMove={o.disabled ? undefined : () => setActive(i)} onClick={() => pick(i)}>

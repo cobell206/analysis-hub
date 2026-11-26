@@ -47,15 +47,19 @@ The design on the page is a card, `TitleRow`: its name (`SaveName`: the project 
 Untitled), a mark while it solves (`busy`, which takes no line of its own), what acts on it (`actions`: the reset slot
 from `Solved`, then Run where there is one, then `SaveBar`, which is Sign in on the hosted page signed out), all on one
 line; and under them, only while there is one, a lasting status (`status`, `TitleStatus`, read out politely: a reason
-the design cannot be solved, a run's progress, a failed sign-in). The card sits in a glass bar at the window's top
-right with Setup, which opens and closes the drawer. In a window 1100 px or wider, where the page makes room for the
-drawer, the bar slides over with the drawer to stay beside it, and Setup shows pressed while the drawer is open. In a
-narrower window the open drawer covers the bar, so the card is the drawer's first, fixed above its tab bar
-(settings.md). In a window 620 px or narrower the bar is the row under the navbar. Progress and errors for the whole
-page go in `status`.
+the design cannot be solved, a run's progress, a failed sign-in). The status is at most `--ctl-h` high, scrolling
+inside past that, and in the bar it wraps at the width of the line above it, so it never widens the bar toward the
+page's heading. The card sits in a glass bar at the window's top right with Setup, which opens and closes the drawer.
+In a window 1100 px or wider, where the page makes room for the drawer, the bar slides over with the drawer to stay
+beside it, and Setup shows pressed while the drawer is open. In a narrower window the drawer covers the bar while it
+is on screen, sliding out included, so the card is the drawer's first then, fixed above its tab bar (settings.md),
+and moves back to the bar once the drawer has gone (`cardSlotFor`, `state/settingsDrawer.js`). It moves as itself,
+keeping what it is in the middle of (a question, a name being typed, a save). In a window 620 px or narrower the bar
+is the row under the navbar. Progress and errors for the whole page go in `status`.
 
 Projects and the account page have no design card: each one's name is a hidden `h1`. On Projects the organization
-picker (with more than one), or Sign in, and an error head the project list.
+picker (with more than one), or Sign in, and an error head the project list; a failed sign-in shows there as the
+design card shows it, giving way to the list's own error.
 
 ## Sections
 
@@ -129,7 +133,8 @@ Frame:
 - `features/cfd/CfdPage.jsx:44`: the Runs section exists only while a saved calculation is open.
   Whether the open calculation counts as the design is not settled.
 - `features/projects/ProjectsPage.jsx:146`: the Deleted section exists only when something has been deleted.
-- `features/projects/ProjectsPage.jsx:192`: an error adds a head to the project list, or grows it, when it appears.
+- `features/projects/ProjectsPage.jsx:194-197`: an error, or a failed sign-in, adds a head to the project list, or
+  grows it, when it appears.
 
 Layout:
 - `features/cfd/CfdPage.jsx:98`, `pages/cfd.css:10-17`: the CFD side column is built by hand, not with `Stack`; so
@@ -138,6 +143,6 @@ Layout:
 - `features/cfd/CfdPage.jsx:47`, `features/projects/ProjectsPage.jsx:150`: a tile straight in a section, with no `Bento`.
 - `pages/thermal.css:124`: a window media query lays out a tile's content. `pages/joint.css:52`: a workspace query at
   900 px, which is not a breakpoint.
-- `layout.css:198`: the wide page width is set here, not in `tokens.css`.
-- `pages/settings-drawer.css:10`, `:108`, `:109`, `pages/agent.css:8`, `layout.css:46`: the drawer's width is repeated
+- `layout.css:204`: the wide page width is set here, not in `tokens.css`.
+- `pages/settings-drawer.css:10`, `:112`, `:113`, `pages/agent.css:9`, `layout.css:52`: the drawer's width is repeated
   as a raw value; `--drawer-w` is read but never set.

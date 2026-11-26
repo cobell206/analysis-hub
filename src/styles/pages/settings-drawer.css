@@ -35,9 +35,12 @@
    status under a rule, as a group's derived values are */
 .settings-drawer__design { flex: none; padding: 0 var(--setting-inset) var(--setting-inset); overflow: hidden; scrollbar-gutter: stable; }
 .settings-drawer__design:empty { display: none; }
+/* a save's error floats under Save, over the tab bar (save-bar.css): while it shows, the slot lets it out (its scroll
+   bar room goes, so where scroll bars take room the card is that much wider meanwhile) */
+.settings-drawer__design:has(.save-bar__error) { overflow: visible; }
 .settings-drawer__design:has(+ .settings-drawer__body) { padding-bottom: 0; }
 .settings-drawer .title-row .save-bar__name { font: 600 var(--fs-title)/1.2 var(--display); letter-spacing: .005em; }
-.settings-drawer .title-row__status { padding-top: var(--space-4); border-top: 1px solid var(--setting-rule); }
+.settings-drawer .title-row__status { box-sizing: content-box; padding-top: var(--space-4); border-top: 1px solid var(--setting-rule); }
 /* the tab bar (components/ui/Tabs) on the drawer's rule. Below a 400 px drawer its icons go and the labels stay
    (398: the query measures inside the drawer's two 1 px borders). */
 .settings-drawer__sections { padding: 0 var(--setting-inset); }
@@ -103,7 +106,8 @@
 .settings-drawer .setting-add { flex: none; width: 100%; height: var(--ctl-h); font-size: var(--fs-ui); }
 
 
-/* wide windows: the page makes room for the drawer, and the dock centers on the page, not the window */
+/* wide windows (WIDE in state/settingsDrawer.js, which this width must match): the page makes room for the drawer, and
+   the dock centers on the page, not the window */
 @media (min-width: 1100px) {
   .workspace--open { margin-right: var(--drawer-w, 420px); }
   .workspace--open .dock { left: calc(50% + (var(--rail-w) - var(--drawer-w, 420px)) / 2); max-width: calc(100vw - var(--rail-w) - var(--drawer-w, 420px) - 2 * var(--page-pad)); }

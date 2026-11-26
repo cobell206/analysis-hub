@@ -25,8 +25,7 @@ const { SettingsDrawer, TABS } = await import('../src/features/settings/Settings
 const { Button, IconButton } = await import('../src/components/ui/Button.jsx');
 const { Icon } = await import('../src/components/ui/Icon.jsx');
 const { Tabs } = await import('../src/components/ui/Tabs.jsx');
-const { Picker } = await import('../src/components/ui/Picker.jsx');
-const { Field } = await import('../src/components/ui/fields.jsx');
+const { Picker, PickerField } = await import('../src/components/ui/Picker.jsx');
 const { useJoint } = await import('../src/state/joint.js');
 
 const render = (type, props, ...children) => renderToStaticMarkup(createElement(type, props, ...children));
@@ -127,12 +126,13 @@ test('the drawer shows a tab list on a page with tabs, each tab labelling its pa
   assert.match(cfd, /class="settings-drawer__body">.*class="card setting-group"/);
 });
 
-test('a picker in a row takes the row label as its name and lists plain options, disabled ones marked', () => {
+test('a picker row takes the row label as its name and lists plain options, disabled ones marked', () => {
   const options = [{ value: 'x', label: '+X' }, { value: 'y', label: '+Y', disabled: true }, { value: 'z', label: 'A long option name' }];
-  const html = render(Field, { row: true, label: 'Flow axis' }, createElement(Picker, { value: 'z', options, onChange() {} }));
-  const label = literal(html.match(/<span class="field__label" id="([^"]+)">Flow axis<\/span>/)[1]);
-  assert.match(html, new RegExp(`<button [^>]*class="ctl picker__button" role="combobox"[^>]*aria-labelledby="${label}"`));
-  assert.match(html, new RegExp(`role="listbox" aria-labelledby="${label}"`));
+  const html = render(PickerField, { row: true, label: 'Flow axis', value: 'z', options, onChange() {} });
+  // the label points at the button, and the button and its list are named by it
+  const id = literal(html.match(/<label class="field__label" for="([^"]+)">Flow axis<\/label>/)[1]);
+  assert.match(html, new RegExp(`<button [^>]*id="${id}"[^>]*class="ctl picker__button" role="combobox"[^>]*aria-label="Flow axis"`));
+  assert.match(html, /role="listbox" aria-label="Flow axis"/);
   assert.match(html, /<span class="picker__label">A long option name<\/span><\/button>/);
   assert.deepEqual(all(html, /role="option" aria-selected="(true|false)"( aria-disabled="true")?/g).map((m) => [m[1], !!m[2]]),
     [['false', false], ['false', true], ['true', false]]);

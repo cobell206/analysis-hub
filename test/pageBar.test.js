@@ -26,14 +26,15 @@ const { TitleRow } = await import('../src/components/layout/Bento.jsx');
 const { useSettingsDrawer } = await import('../src/state/settingsDrawer.js');
 const { useAuth } = await import('../src/state/auth.js');
 
-// The bar over a drawer store whose initial state (what a server render reads) has the window's width patched in.
-function bar(open, wide) {
-  const initial = useSettingsDrawer.getInitialState(), before = initial.wide;
-  initial.wide = wide;
+// The bar over a drawer store whose initial state (what a server render reads) has the window's width patched in, and
+// whether the drawer is still on screen (shown: sliding out after it closed).
+function bar(open, wide, shown = open) {
+  const initial = useSettingsDrawer.getInitialState(), before = { wide: initial.wide, shown: initial.shown };
+  Object.assign(initial, { wide, shown });
   try {
     return renderToStaticMarkup(createElement(PageBar, { open }));
   } finally {
-    initial.wide = before;
+    Object.assign(initial, before);
   }
 }
 
@@ -45,6 +46,11 @@ test('a wide window keeps the bar in view beside the open drawer, Setup pressed'
 
 test('a narrower window hides the bar under the open drawer', () => {
   assert.match(bar(true, false), /^<div[^>]*hidden/);
+});
+
+test('a narrower window keeps the bar hidden while the closed drawer slides out; a wide one shows it at once', () => {
+  assert.match(bar(false, false, true), /^<div[^>]*hidden/);
+  assert.doesNotMatch(bar(false, true, true), /^<div[^>]*hidden/);
 });
 
 test('with the drawer closed the bar is at the window\'s edge, Setup not pressed', () => {

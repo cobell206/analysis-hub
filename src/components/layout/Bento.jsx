@@ -1,23 +1,32 @@
 // Page structure: a calculator's head (its design card) and sections that hold a bento grid of tiles.
+import { useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Status } from '../ui/display.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { InfoTip } from '../ui/InfoTip.jsx';
 import { cx } from '../../lib/format.js';
 import { useAuth } from '../../state/auth.js';
-import { useSettingsDrawer } from '../../state/settingsDrawer.js';
+import { cardSlotFor, useSettingsDrawer } from '../../state/settingsDrawer.js';
 
 // A calculator's head. The page's name is its h1, hidden: the navbar marks the page on screen. The design on the page
 // is a card: its name (SaveName), a mark while it is being solved (busy), what acts on it (reset, Run, Save, New), and
 // under them a lasting status (a reason it cannot be solved, a run's progress). A failed sign-in (lib/auth.js) is a
 // status too, shown while the page has none of its own (layout.css). The card is in the bar at the window's top right
-// (Pages), which on a wide window slides over beside the open Setup drawer; on a narrower one the open drawer covers
-// the bar, and the card is the drawer's first. Rendered without a document (the markup tests), it stays in place.
+// (Pages), which on a wide window slides over beside the open Setup drawer; on a narrower one the drawer covers the
+// bar while it is on screen, and the card is the drawer's first (state/settingsDrawer cardSlotFor). The card is drawn
+// into one element of its own, which is moved between the two places, so moving the card keeps its state: a question
+// SaveBar is asking, a name being typed, a save under way. Rendered without a document (the markup tests), the card
+// stays in place.
 export function TitleRow({ title, name, busy, status, actions, className }) {
   const signInError = useAuth((s) => s.error);
-  const open = useSettingsDrawer((s) => s.open), wide = useSettingsDrawer((s) => s.wide);
-  const cardSlot = useSettingsDrawer((s) => s.cardSlot), barSlot = useSettingsDrawer((s) => s.barSlot);
-  const inDrawer = open && !wide && !!cardSlot, slot = inDrawer ? cardSlot : barSlot;
+  const slot = useSettingsDrawer(cardSlotFor), cardSlot = useSettingsDrawer((s) => s.cardSlot);
+  const inDrawer = !!slot && slot === cardSlot;
+  const [host] = useState(() => (typeof document === 'undefined' ? null : Object.assign(document.createElement('div'), { className: 'title-row__host' })));
+  useLayoutEffect(() => {
+    if (!slot) return undefined;
+    slot.append(host);
+    return () => host.remove();
+  }, [slot, host]);
   const card = (
     <section className={cx('title-row', inDrawer && 'card setting-group', className)} aria-label="Design">
       <div className="title-row__head">
@@ -33,7 +42,7 @@ export function TitleRow({ title, name, busy, status, actions, className }) {
   );
   return <>
     <h1 className="visually-hidden">{title}</h1>
-    {typeof document === 'undefined' ? card : slot && createPortal(card, slot)}
+    {host ? createPortal(card, host) : card}
   </>;
 }
 

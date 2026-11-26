@@ -116,25 +116,25 @@ Spacing:
   `components/heat-legend.css:4` (16 px); `components/table.css:30` (5 px rows); `pages/thermal.css:103`,
   `pages/joint.css:30` (2 px gaps); `components/display.css:31`, `pages/thermal.css:120`, `:133` (2 px nudges);
   overlay insets `components/viewport.css:8`, `:13`, `:15`, `:18`; window offsets `components/dock.css:3`,
-  `pages/settings-drawer.css:9`, `:112`.
+  `pages/settings-drawer.css:9`, `:116`.
 - Label above off `--space-2`: `components/fields.css:2` (5 px), `components/figure.css:2` (`--space-3`).
-- Rows off `--space-3`: `components/display.css:50`, `pages/joint.css:33`, `pages/agent.css:18` (`--space-2`);
-  `pages/projects.css:26`, `pages/thermal.css:103` (`--space-4`).
+- Rows off `--space-3`: `components/display.css:50`, `pages/joint.css:33`, `pages/agent.css:19` (`--space-2`);
+  `pages/projects.css:29`, `pages/thermal.css:103` (`--space-4`).
 - Blocks in a tile: stacked at `--space-8` (`pages/beam.css:33`, `pages/thermal.css:121`, `:139`); side by side at
   `--space-6` (`pages/beam.css:43`), `--space-9` (`components/display.css:49`), `--space-10` (`pages/thermal.css:118`,
   `:163`).
-- A card: an agent's cards padded `--tile-pad` (`pages/agent.css:9`).
-- Controls off `--space-4`: `layout.css:99`, `components/dock.css:4`, `:10`, `pages/thermal.css:165` (`--space-5`);
-  `components/viewport.css:12`, `pages/projects.css:34`, `pages/thermal.css:145` (`--space-3`);
+- A card: an agent's cards padded `--tile-pad` (`pages/agent.css:10`).
+- Controls off `--space-4`: `layout.css:105`, `components/dock.css:4`, `:10`, `pages/thermal.css:165` (`--space-5`);
+  `components/viewport.css:12`, `pages/projects.css:37`, `pages/thermal.css:145` (`--space-3`);
   `pages/thermal.css:130` (`--space-6`); `components/save-bar.css:6` (a clamp, uncommented).
 - Label beside a control off `--space-6`: `components/fields.css:96`, `pages/thermal.css:156`, `:164` (`--space-5`).
 - Mark beside text off `--space-3`: `components/fields.css:56` (`--space-4`) and `:65` (`--space-5`) for the same
   picture; `components/display.css:30` (`--space-4`); `pages/joint.css:41` (`--space-2`).
 - Padding: `pages/cfd.css:21`, `pages/joint.css:12`, `components/viewport.css:18` (boxes at `--space-6`);
-  `components/calc.css:5`, `components/view3d.css:18`, `pages/projects.css:32` (tags); `components/view3d.css:24`
+  `components/calc.css:5`, `components/view3d.css:18`, `pages/projects.css:35` (tags); `components/view3d.css:24`
   (inset `--space-6`).
 - A control's padding changed outside its stylesheet: `components/dock.css:12`, `:18`,
-  `components/save-bar.css:9`, `pages/cfd.css:4`, `pages/cfd-result.css:17`, `:36`, `pages/settings-drawer.css:50`.
+  `components/save-bar.css:9`, `pages/cfd.css:4`, `pages/cfd-result.css:17`, `:36`, `pages/settings-drawer.css:53`.
 
 Type:
 - `tokens.css:49` lists large tile titles under `--fs-heading`, but none uses it.
@@ -144,13 +144,13 @@ Type:
 - `--fs-tag` and `--radius-2xl` are defined and unused.
 
 Radii:
-- Raw: `layout.css:206`, `components/calc.css:5`, `components/ranking.css:14`, `pages/beam.css:37` (999 px);
+- Raw: `layout.css:212`, `components/calc.css:5`, `components/ranking.css:14`, `pages/beam.css:37` (999 px);
   `components/heat-legend.css:6`, `pages/thermal.css:136` (2 px); `pages/thermal.css:107` (4 px, no token).
 - `components/viewport.css:18`, `:21`: overlay boxes at `--radius-lg`.
 
 Control heights and targets:
 - Off the two heights: `pages/cfd-result.css:36` (23 px), `:43` (`--ctl-h-sm` redefined as 17 px), `pages/cfd.css:45`
-  (two controls tall); `layout.css:176`, `components/figure.css:3` (head height as raw 30 px).
+  (two controls tall); `layout.css:182`, `components/figure.css:3` (head height as raw 30 px).
 - Under 24 px: `components/view3d.css:7` (22 px), `:39` (16 px), `pages/cfd-result.css:36`, `:43`; each to be checked
   against the 2.5.8 spacing exception.
 
@@ -166,4 +166,4 @@ Colour:
   `features/cfd/result/Diagnostics.jsx:20`, `features/cfd/result/DragConvergence.jsx:12`.
 - Status colour without its mark: `pages/thermal.css:110`, `components/save-bar.css:17`. A series colour as emphasis:
   `pages/joint.css:53`.
-- `components/glass.css:2-4` says tiles stay opaque; tiles are glass (`layout.css:158-170`).
+- `components/glass.css:2-4` says tiles stay opaque; tiles are glass (`layout.css:164-176`).

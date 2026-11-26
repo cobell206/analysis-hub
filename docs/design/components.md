@@ -50,7 +50,7 @@ apart, a power of ten past a million.
 | A label with its control | `Field` (`components/ui/fields.jsx`) | `label`, `htmlFor`; `row` puts the label left, the control right | none |
 | A number | `NumberField`, `NumberInput` (`fields.jsx`) | `value`, `onCommit` (returns an error message or nothing), `unit`, `step`, `min`, `max`, `size="sm"`, `row` | invalid: the browser's message |
 | A name | `TextInput` (`fields.jsx`) | `value`, `onChange`, `label`, `maxLength`, `size="sm"` | `disabled` |
-| One of a list of words | `SelectField`, `Select` (`fields.jsx`) | `options`: `[value, label]`, `size="sm"`, `row` | none |
+| One of a list of words | `Select` (`fields.jsx`) | `options`: `[value, label]`, `label`, `size="sm"` | none |
 | One of a list of pictures | `PickerField`, `Picker` (`components/ui/Picker.jsx`) | `options`: `{ value, label, icon, disabled }`, `row` | open |
 | One of a few short options, all in view | `Segmented` (`components/ui/Segmented.jsx`) | `options`: `{ value, label, title, ariaLabel, disabled }`, `label`; `className="seg--icons"` for icons | pressed; `disabled` |
 | On or off | `Switch` (`fields.jsx`) | `checked`, `onChange`, `children` (its label) | none |

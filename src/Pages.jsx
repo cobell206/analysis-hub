@@ -38,11 +38,11 @@ function start(page) {
 }
 
 // The bar at the window's top right: the design card's slot, then Setup. On a wide window it slides over beside the
-// open drawer. On a narrower one the drawer covers it, so it is hidden, and kept so closing the drawer can give focus
-// back to Setup.
+// open drawer. On a narrower one the drawer covers it, so it is hidden while the drawer is on screen (open, or still
+// sliding out), and kept so closing the drawer can give focus back to Setup.
 export function PageBar({ open }) {
-  const wide = useSettingsDrawer((s) => s.wide);
-  return <div className={open ? 'page-bar glass page-bar--beside' : 'page-bar glass'} hidden={open && !wide}>
+  const wide = useSettingsDrawer((s) => s.wide), shown = useSettingsDrawer((s) => s.shown);
+  return <div className={open ? 'page-bar glass page-bar--beside' : 'page-bar glass'} hidden={(open || shown) && !wide}>
     <div className="page-bar__slot" ref={setBarSlot} /><SettingsButton open={open} />
   </div>;
 }

@@ -41,14 +41,14 @@ export const TABS = {
 const HELP = 'Every change is solved at once and saved on this device.';
 
 export function SettingsDrawer({ page = 'thermal' }) {
-  const { open, section: picked, setSection } = useSettingsDrawer();
+  const { open, shown: onScreen, setShown, section: picked, setSection } = useSettingsDrawer();
   // the tab picked, if this page has it: else its first
   const kind = useJoint((s) => s.design.kind);
   const tabs = TABS[page].filter((t) => !t.only || t.only === kind)
     .map((t) => ({ ...t, id: `settings-tab-${t.value}`, controls: `settings-panel-${t.value}` }));
   const section = tabs.some((t) => t.value === picked) ? picked : tabs[0].value, tabbed = tabs.length > 1;
   const close = () => useSettingsDrawer.getState().setOpen(false);
-  const { shown, closing, closeRef } = useDrawer(open, close);
+  const { shown, closing, closeRef } = useDrawer(open, close, onScreen, setShown);
   return (
     <aside id="settings-drawer" className={`settings-drawer glass${open ? ' is-open' : ''}${closing ? ' is-closing' : ''}`} role="dialog" aria-label="Setup" hidden={!shown} inert={closing || undefined}>
       <header className="settings-drawer__head">
