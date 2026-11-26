@@ -92,7 +92,7 @@ without growing them. Every target is at least 24 × 24 px, or has the spacing W
 
 Measured against the ground the thing sits on, in each theme (WCAG 2.2, 1.4.3 and 1.4.11):
 
-- Text: at least 4.5:1. `--ink`, `--ink-2` and `--muted` all pass on a tile and on a card.
+- Text: at least 4.5:1. `--ink` and `--ink-2` pass on a tile and on a card, in both themes.
 - The edge that shows where a control is (an input, a picker, a button, a switch's track, `Segmented`): at least
   3:1. That is `--axis`.
 - The mark that shows a control's state: at least 3:1 against what is beside it. A pressed button takes an `--accent`
@@ -158,6 +158,8 @@ Control heights and targets:
 Colour:
 - `--axis` is under the 3:1 a control's edge needs: 1.6:1 on a tile in the light theme (`tokens.css:13`), 1.8:1 in
   the dark (`tokens.css:113`, `:135`).
+- `--muted` is under 4.5:1 in the light theme (`tokens.css:12`): 4.3:1 on `--field` (`tokens.css:32`), where it is
+  the unit in a number input (`components/fields.css:23`), and 4.5:1 at best on a tile.
 - `Segmented` has no edge, and its picked segment is `--sheet` on a `--line` track with a `--rule` ring: each is 1.2:1
   on what it sits on (`components/segmented.css:2`, `:9-12`).
 - Accent as data: `components/ranking.css:11`, `pages/thermal.css:82`, `:86`; `features/beam/SectionStress.jsx:41`,
