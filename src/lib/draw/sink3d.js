@@ -394,9 +394,11 @@ function flowArrows(ctx, P, m, C, sc) {
     ctx.lineTo(b[0] - hl * Math.cos(ang + 0.45), b[1] - hl * Math.sin(ang + 0.45));
     ctx.closePath(); ctx.fill();
   }
-  // the word beside the first arrow's tail
+  // the word beside the first arrow's tail: before it, or after it where the window's edge is too near
   const t = P([x0, m.W * 0.2, z]);
-  ctx.font = font(C, 'small', 500); ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText('Flow', t[0] - 8, t[1]);
+  ctx.font = font(C, 'small', 500); ctx.textBaseline = 'middle';
+  const before = t[0] - 8 - ctx.measureText('Flow').width >= 4;
+  ctx.textAlign = before ? 'right' : 'left'; ctx.fillText('Flow', t[0] + (before ? -8 : 8), t[1]);
 }
 
 // The patch under canvas point (x, y): the front-most drawn polygon that holds it.
