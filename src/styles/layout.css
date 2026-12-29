@@ -26,6 +26,7 @@
 .title-row__status { max-block-size: var(--ctl-h); overflow: auto; font-size: var(--fs-ui); color: var(--ink-2); }
 .page-bar .title-row__status { contain: inline-size; }
 .title-row__status:empty { display: none; }
+.page-bar .title-row__head > .title-row__status { flex: 1 1 auto; min-width: 0; contain: none; } /* the demo's status, beside the reset button: the bar's width bounds it */
 .title-row__status-content { display: flex; align-items: flex-start; gap: var(--space-3); }
 .title-row__status-content > .status { flex: none; margin: 0; }
 /* a failed sign-in gives way to the page's own status */

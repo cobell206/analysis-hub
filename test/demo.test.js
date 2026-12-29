@@ -95,3 +95,11 @@ test('an invalid design still offers a reset without a save bar', (t) => {
   assert.match(html, /aria-label="Reset to defaults"/);
   assert.doesNotMatch(html, /save-bar/);
 });
+
+test('the build emits the page file for each direct-link address', () => {
+  const plugin = config({ mode: 'demo' }).plugins.find((p) => p?.name === 'demo-pages');
+  const emitted = [];
+  plugin.generateBundle.call({ emitFile: (file) => emitted.push(file) }, {}, { 'index.html': { source: '<!doctype html>' } });
+  assert.deepEqual(emitted.map((f) => f.fileName).sort(), ['beam/index.html', 'joints/index.html']);
+  for (const f of emitted) assert.equal(f.source, '<!doctype html>');
+});

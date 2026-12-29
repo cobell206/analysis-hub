@@ -33,7 +33,7 @@ export function TitleRow({ title, name, busy, status, actions, className }) {
     return () => host.remove();
   }, [slot, host]);
   const card = DEMO ? (
-    <div className="title-row__head" aria-live="polite">{busy}{status}{actions}</div>
+    <div className="title-row__head" aria-live="polite">{busy}<div className="title-row__status">{status}</div>{actions}</div>
   ) : (
     <section className={cx('title-row', inDrawer && 'card setting-group', className)} aria-label="Design">
       <div className="title-row__head">
