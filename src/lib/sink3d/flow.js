@@ -36,25 +36,46 @@ function detour(m, y, clear) {
   };
 }
 
-// The lines' centres: [{ pts: [[x, y, z]...], y, z (where it goes through), r0 (radius, mm), r1 (radius in the sink) }]
+// How far the line that goes through at y is from the metal at its nearest, mm: its centre at x ∈ [0, L] against the
+// fins' footprints (strips and plates: rectangles, pins: circles), the lines being level with them.
+function clearance(m, way) {
+  const pins = m.type.startsWith('pin'), n = 400;
+  let c = Infinity;
+  for (let i = 0; i <= n && c > 0; i++) {
+    const x = (m.L * i) / n, y = way(x);
+    for (const f of m.fins) {
+      const d = pins ? Math.hypot(f.x - x, f.y - y) - f.D / 2 : Math.hypot(Math.max(f.x0 - x, 0, x - f.x1), Math.max(f.y0 - y, 0, y - f.y1));
+      if (d < c) c = d;
+    }
+  }
+  return Math.max(0, c);
+}
+const HAIR = 0.05;       // a line with less room than this (mm) is left out: it would be a hair, and inside the metal
+
+// The lines' centres: [{ pts: [[x, y, z]...], y, z (where it goes through), r0 (radius, mm), r1 (radius in the sink) }].
+// A line that would touch the metal is narrowed to the room it has (80%), and left out where it has none: the lines
+// go along the gaps between the fins, and a gap can be thin, or none (offset strips thicker than half a pitch).
 export function flowPaths(m) {
   const { L, W, tb, H } = m, size = (L + W) / 2, next = sequence(7), all = lanesThrough(m);
   // the outermost gaps left clear when there are plenty, and evenly fewer lanes than there are gaps when there are many
-  const lanes = all.length > 5 ? all.slice(1, -1) : all, count = Math.min(lanes.length, 22), out = [];
+  const lanes = all.length > 5 ? all.slice(1, -1) : all, count = Math.min(lanes.length, 22), out = [], ways = new Map();
   const pins = m.type.startsWith('pin'), gap = lanes.length > 1 ? Math.min(...lanes.slice(1).map((y, i) => y - lanes[i])) : W / 4;
   const r0 = 0.0036 * size, r1 = Math.min(r0, 0.22 * gap), share = Math.min(1, LINES / (count * BANDS));
   for (let n = 0; n < count; n++) for (let b = 0; b < BANDS; b++) {
     const keep = next(), high = next(), a = next(), z1 = next(), phase = next() * 9;
     if (keep > share) continue;
     const y = lanes[Math.round(((n + 0.5) / count) * lanes.length - 0.5)], z = tb + (H * (b + 0.3 + 0.4 * high)) / BANDS;
-    const x0 = -(0.5 + 0.4 * a) * L, x1 = (1.32 + 0.36 * z1) * L, way = detour(m, y, pins ? 2 * r1 : 0), pts = [];
+    if (!ways.has(y)) { const w = detour(m, y, pins ? 2 * r1 : 0); ways.set(y, { w, room: clearance(m, w) }); }
+    const { w: way, room } = ways.get(y);
+    if (room < HAIR) continue;
+    const x0 = -(0.5 + 0.4 * a) * L, x1 = (1.32 + 0.36 * z1) * L, pts = [], radius = Math.min(r1, 0.8 * room);
     for (let i = 0; i <= STEPS; i++) {
       const x = x0 + ((x1 - x0) * i) / STEPS, inlet = smooth(0, -1.2 * L, x), past = smooth(1.02 * L, 2.1 * L, x), s = x / size;
       pts.push([x,
         way(x) + (y - W / 2) * 0.25 * inlet + size * past * (0.09 * Math.sin(4.5 * s + phase) + 0.07 * Math.sin(8.3 * s + 1.7 * phase)),
         z + (z - tb - H * 0.6) * 0.35 * inlet + size * past * (0.08 * Math.sin(3.8 * s + 2 * phase) + 0.05 * Math.sin(7.1 * s + phase) + 0.1)]);
     }
-    out.push({ pts, y, z, r0, r1 });
+    out.push({ pts, y, z, r0, r1: radius });
   }
   return out;
 }

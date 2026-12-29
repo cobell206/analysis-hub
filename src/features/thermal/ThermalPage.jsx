@@ -21,7 +21,7 @@ import { ThermalDock, TimeTile } from './Transient.jsx';
 export const SECTIONS = [['th-field', 'Heat sink'], ['th-sensitivity', 'Sensitivity'], ['th-fin-types', 'Fin types'], !DEMO && ['th-optimization', 'Optimization']].filter(Boolean);
 
 const PAGE_HINT = 'Conduction in the base and fins, coupled to the coolant between them, with published correlations for heat transfer and pressure drop. Method and validation are in docs/thermal-solver.md.';
-const FIELD_HINT = 'The 3D view: drag to orbit, ctrl-scroll to zoom, shift-drag to pan; the flow lines illustrate the coolant\'s way through, from blue at the inlet to orange at its hottest; slice at x, y or z to see inside (the part between the cut and the camera is taken away); click a fin or pin to follow it in the axial profile.';
+const FIELD_HINT = 'The 3D view: drag to orbit, ctrl-scroll to zoom, shift-drag to pan; the flow lines illustrate the coolant\'s way through, coloured from the inlet\'s temperature to its hottest; slice at x, y or z to see inside (the part between the cut and the camera is taken away); click a fin or pin to follow it in the axial profile.';
 
 // The sink beside the key numbers and fin choices. Below them, the operating point and axial profile share
 // a row, followed by the transient run when the load varies.

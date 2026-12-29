@@ -85,7 +85,7 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
   const span = slice.axis === 'x' ? m?.L ?? design.base.L : slice.axis === 'y' ? m?.W ?? design.base.W : (m?.tb ?? design.base.t) + (m?.H ?? design.fin.H);
   const at = slice.at === null ? span / 2 : Math.min(span, slice.at);
   // the three.js view, or without it (and for the CFD's streamlines) the sink drawn on the 2D canvas
-  const { host, view, status } = useSinkView(), flat = lines || status === 'none';
+  const { host, view, status, fail } = useSinkView(), flat = lines || status === 'none';
   const patches = useMemo(() => m && flat && sinkPatches(m), [m, flat]);
   const field = useMemo(() => result && fieldAt(result, t), [result, t]);
   // one scale for the whole run, so the colors mean the same temperature at every moment of the playback, fitted to
@@ -122,14 +122,14 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
       const d = drawSink(cv, { ...drawing, patches, flow: lines ? flow : null });
       drawn.current = { flow: d.flow, hit: (x, y) => d.patches[patchAt(d, x, y)] };
     } else if (field && status === 'ready') {
-      view.current.draw(cv, { ...drawing, flowLines, coolant, playing });
+      try { view.current.draw(cv, { ...drawing, flowLines, coolant, playing }); } catch { fail(); return; }
       drawn.current = view.current;
     } else {
       cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
       view.current?.clear();
       drawn.current = null;
     }
-  }, [patches, m, field, scale, show, cam, zoom, C, pick, flow, lines, marks, cut, flat, status, flowLines, coolant, playing]);
+  }, [patches, m, field, scale, show, cam, zoom, C, pick, flow, lines, marks, cut, flat, status, flowLines, coolant, playing, fail]);
 
   const local = (e) => { const r = ref.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const read = (e) => {

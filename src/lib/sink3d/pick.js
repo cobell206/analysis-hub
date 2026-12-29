@@ -36,21 +36,23 @@ function cylinder(ray, f, z0, z1, cutN, cut) {
 // cut: the slice (camera.js sliceCut) or null; show 'solid' | 'fluid': with the solid, the coolant is only on the cut.
 export function pickSink(m, ray, { show = 'solid', cut = null } = {}) {
   const { nx, ny, nzf } = dims(m), { L, W, tb } = m, zt = tb + m.H, pins = m.type.startsWith('pin');
-  // its own array, so a face that happens to point the same way isn't taken for the cut
   const cutN = cut && [...axes[cut.a][cut.near > 0 ? 1 : 0]];
+  // a face on the cut: facing the viewer and in the plane (not just any face that points that way, and not by the array
+  // the face carries: where a box's own face lies in the plane, that face is the one kept)
+  const onCutFace = (s, ray) => !!cut && s.n[cut.a] === cut.near && Math.abs(ray.o[cut.a] + s.t0 * ray.d[cut.a] - cut.at) < 1e-6;
   let best = null;
   const take = (s, kind, k) => { if (s && (!best || s.t0 < best.s.t0 - 1e-6)) best = { s, kind, k }; };
   // the coolant first or last: where it lies flush with the metal, the coolant's own view reads the coolant
   const coolant = () => m.lanes.forEach((ln, l) => {
     const s = box(ray, [0, ln.y0, tb], [L, ln.y1, zt], cutN, cut);
-    if (s && (show === 'fluid' || s.n === cutN)) take(s, 'u', l);
+    if (s && (show === 'fluid' || onCutFace(s, ray))) take(s, 'u', l);
   });
   if (show === 'fluid') coolant();
   take(box(ray, [0, 0, 0], [L, W, tb], cutN, cut), 'b');
   m.fins.forEach((f, n) => take(pins ? cylinder(ray, f, tb, zt, cutN, cut) : box(ray, [f.x0, f.y0, tb], [f.x1, f.y1, zt], cutN, cut), 'f', n));
   if (show !== 'fluid' && cut) coolant();
   if (!best) return null;
-  const { s, kind, k } = best, n = s.n, onCut = n === cutN;
+  const { s, kind, k } = best, n = s.n, onCut = onCutFace(s, ray);
   // just inside the face, so a point on a cell's edge reads the cell behind it
   const p = [0, 1, 2].map((a) => ray.o[a] + s.t0 * ray.d[a] - 1e-5 * n[a]);
   const cell = (edges, v) => Math.min(edges.length - 2, Math.max(0, cellOf(edges, v)));

@@ -54,6 +54,9 @@ export function createSinkView(host, changed = () => {}) {
   canvas.setAttribute('aria-hidden', 'true');
   host.append(canvas);
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); changed(false); }, { signal });
+  // a shader that does not compile draws nothing: draw() then throws, and the caller falls back to the 2D drawing
+  let broken = false;
+  renderer.debug.onShaderError = () => { broken = true; };
   canvas.addEventListener('webglcontextrestored', () => changed(true), { signal });
 
   const scene = new Scene(), camera = new PerspectiveCamera(), ramp = heatTexture(), basis = new Matrix4();
@@ -153,13 +156,16 @@ export function createSinkView(host, changed = () => {}) {
       flow.uniforms.opacity.value = 1 - endOn;
       // the shadow falls away from the light, which is over the viewer's left shoulder
       shade.uniforms.throwBy.value.set(-0.1 * view.reach * view.right[0], -0.1 * view.reach * view.right[1]);
-      const on = { shadow: true, solid, coolant: !solid, cutSolid: solid && !!cut, cutCoolant: !!cut, flow: !!flowLines && endOn < 1, ghost: !solid, ghostDepth: !solid, cutGhost: !solid && !!cut, cutGhostDepth: !solid && !!cut };
+      // the lines, or where they are off, faded out (seen end on) or none runs clear of the metal, the arrows and "Flow"
+      const lines = !!flowLines && endOn < 1 && parts.flow.geometry.index?.count > 0;
+      const on = { shadow: true, solid, coolant: !solid, cutSolid: solid && !!cut, cutCoolant: !!cut, flow: lines, ghost: !solid, ghostDepth: !solid, cutGhost: !solid && !!cut, cutGhostDepth: !solid && !!cut };
       for (const [name, o] of Object.entries(parts)) o.visible = on[name];
-      flags.visible = !flowLines;
+      flags.visible = !lines;
       renderer.render(scene, camera);
+      if (broken) throw new Error('The 3D view\'s shaders did not compile.');
       shown = { m, view, cut, show };
 
-      if (!flowLines) {
+      if (!lines) {
         // the word beside the first arrow's tail, on the side away from the sink
         const [x, y] = view.project([-ARROW * m.L, m.W * 0.2, m.tb + m.H]), left = x <= view.ox;
         ctx.font = font(C, 'small', 500); ctx.fillStyle = C['ink-2']; ctx.textAlign = left ? 'right' : 'left'; ctx.textBaseline = 'middle';

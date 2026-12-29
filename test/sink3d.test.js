@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { solveHeatSink } from '../src/engine/thermal/index.js';
-import { DEFAULT_DESIGN, FIN_DEFAULTS } from '../src/lib/thermal/design.js';
+import { DEFAULT_DESIGN, FIN_DEFAULTS, designErrors } from '../src/lib/thermal/design.js';
 import { cellWhere, partAt } from '../src/lib/thermal/probe.js';
 import { fieldRange, runRange } from '../src/lib/thermal/mesh.js';
 import { sinkPatches, slicePatches } from '../src/lib/draw/sink3d.js';
@@ -15,6 +15,8 @@ import { fillFlow, flowPart, flowPaths } from '../src/lib/sink3d/flow.js';
 import { finOutline } from '../src/lib/sink3d/outline.js';
 import { pickSink } from '../src/lib/sink3d/pick.js';
 import { zoomAbout } from '../src/hooks/useCanvas.js';
+import { HEAT_LUT, heatRgb } from '../src/lib/heat.js';
+import { heatTexture, metalMaterial } from '../src/lib/sink3d/materials.js';
 
 const solve = (type, edit) => {
   const d = structuredClone(DEFAULT_DESIGN);
@@ -32,8 +34,9 @@ const split = (f, c) => (c < f.base.length ? { src: 'b', i: c } : c < f.base.len
 for (const [type, { mesh: m, steady: f }] of Object.entries(SINKS)) {
   test(`${type}: each vertex sits on or beside the cell whose temperature it takes, facing out`, () => {
     const all = joinField(f), parts = { solid: solidPart(m), coolant: coolantPart(m) };
-    for (const [name, slice] of [['x', { axis: 'x', at: 50 }], ['y', { axis: 'y', at: 50 }], ['z', { axis: 'z', at: 3 }], ['fins', { axis: 'z', at: 20 }]]) {
-      const cut = cutParts(m, sliceCut(m, slice, [0.5, -0.7, 0.4]));
+    for (const [name, slice, toward = [0.5, -0.7, 0.4]] of [['x', { axis: 'x', at: 50 }], ['y', { axis: 'y', at: 50 }], ['z', { axis: 'z', at: 3 }], ['fins', { axis: 'z', at: 20 }],
+      ['base top, from above', { axis: 'z', at: m.tb }, [0, 0, 1]], ['base top, from below', { axis: 'z', at: m.tb }, [0, 0, -1]]]) {
+      const cut = cutParts(m, sliceCut(m, slice, toward));
       parts[`${name} solid`] = cut.solid; parts[`${name} coolant`] = cut.coolant;
     }
     // half a cell each way, and a pin's radius
@@ -99,6 +102,40 @@ for (const [type, { mesh: m, steady: f }] of Object.entries(SINKS)) {
       else assert.ok(temps[v] >= lo - 1e-3 && temps[v] <= hi);
     }
   });
+
+  test(`${type}: a slice at the base's top seen from below cuts the fins' feet and the coolant, not the base`, () => {
+    const cut = cutParts(m, sliceCut(m, { axis: 'z', at: m.tb }, [0, 0, -1])), nBase = f.base.length, nSolid = nBase + f.fin.length;
+    assert.ok(cut.solid.cell.length > 0 && cut.coolant.cell.length > 0);
+    for (const c of cut.solid.cell) assert.ok(c >= nBase && c < nSolid, `cell ${c} is not a fin's`);
+    for (const c of cut.coolant.cell) assert.ok(c >= nSolid, `cell ${c} is not the coolant's`);
+    const above = cutParts(m, sliceCut(m, { axis: 'z', at: m.tb }, [0, 0, 1]));
+    assert.ok(above.solid.cell.length > 0 && above.coolant.cell.length === 0);
+    for (const c of above.solid.cell) assert.ok(c < nBase, `cell ${c} is not the base's`);
+  });
+
+  test(`${type}: a point on the cut face, from either side, reads what is behind the cut, the coolant included`, () => {
+    // x, y and z slices where a face of the coolant or of a fin lies in the plane (a lane's edge, the base's top)
+    let n = 0;
+    for (const [a, ats] of [[0, [50, 20]], [1, [50, 45, 30]], [2, [m.tb, 20, 3]]]) for (const at of ats) {
+      const turns = a === 0 ? [0, 180].map((yaw) => ({ yaw, pitch: 0 })) : a === 1 ? [90, 270].map((yaw) => ({ yaw, pitch: 0 })) : [89, -89].map((pitch) => ({ yaw: 56, pitch }));
+      for (const t of turns) {
+        const cam = { yaw: t.yaw * Math.PI / 180, pitch: t.pitch * Math.PI / 180 }, view = sinkCamera(m, cam, null, 900, 600, { x: 24, y: 64 });
+        const slice = { axis: 'xyz'[a], at }, cut = sliceCut(m, slice, view.toward);
+        if (!cut) continue;
+        for (let k = 0; k < 40; k++) {
+          // a point on the plane, away from the cells' edges, and the same point just behind the cut
+          const q = [(((k + 0.37) * 0.618034) % 1) * m.L, (((k + 0.21) * 0.414214 + 0.137) % 1) * m.W, m.tb + (((k + 0.53) * 0.732051 + 0.3) % 1) * m.H * 0.98];
+          q[a] = cut.at;
+          const behind = q.map((v, i) => (i === a ? v - cut.near * 1e-4 : v)), want = partAt(m, behind);
+          const [px, py] = view.project(q), hit = pickSink(m, view.ray(px, py), { show: 'solid', cut });
+          assert.ok(hit, `nothing at ${q} on the ${slice.axis} cut at ${cut.at} (${t.yaw}, ${t.pitch})`);
+          assert.equal(hit.src, want, `${slice.axis} cut at ${cut.at} (${t.yaw}, ${t.pitch}): ${q} is ${want}, picked ${hit.tag.part}`);
+          n++;
+        }
+      }
+    }
+    assert.ok(n > 100);
+  });
 }
 
 test('the camera keeps the sink clear of the controls at any turn, and its rays go through the px they are asked for', () => {
@@ -145,4 +182,81 @@ test('the color tokens are read as written and as the build shortens them', () =
   assert.deepEqual(rgba('#3366ff80').map((v) => +v.toFixed(2)), [0.2, 0.4, 1, 0.5]);
   assert.deepEqual(rgba(' #36f'), [0.2, 0.4, 1, 1]);
   assert.deepEqual(rgba(undefined), [0, 0, 0, 0]);
+});
+
+// the lines go along the gaps: where a gap is thin they narrow, where there is none (offset strips thicker than half a
+// pitch) they are left out
+const EXTREME = {
+  plate: [{ N: 40, t: 2.2 }, { N: 50, t: 1.75 }, { N: 30, t: 2.9, layout: 'edge' }, { N: 2, t: 30 }, { N: 12, t: 0.3, H: 100 }, { N: 3, t: 0.5, H: 5 }],
+  strip: [{ t: 2 }, { t: 2.4 }, { t: 3 }, { t: 4.7 }, { N: 40, t: 1.2 }, { N: 8, t: 11, Ls: 40 }, { Ls: 2 }, { N: 30, t: 3.1, layout: 'edge' }],
+  'pin-inline': [{ D: 9.7 }, { D: 3, nx: 30, ny: 30 }, { D: 2, nx: 40, ny: 4 }, { D: 15, nx: 5, ny: 5 }, { D: 4.7, nx: 20, ny: 10 }],
+  'pin-staggered': [{ D: 9.7 }, { D: 3, nx: 30, ny: 30 }, { D: 4.7, nx: 6, ny: 20 }, { D: 15, nx: 5, ny: 5 }, { D: 1, nx: 50, ny: 50 }],
+};
+for (const [type, edits] of Object.entries(EXTREME)) {
+  test(`${type}: the flow lines keep their whole width clear of the metal at the extremes of a valid design`, () => {
+    let kept = 0;
+    for (const e of edits) {
+      const design = structuredClone(DEFAULT_DESIGN);
+      Object.assign(design, { fin: { type, ...FIN_DEFAULTS[type], ...e }, solver: { ...design.solver, res: 'coarse' } });
+      design.load.kind = 'steady';
+      assert.deepEqual(designErrors(design), [], `${JSON.stringify(e)} is a valid design`);
+      const { mesh: m } = solveHeatSink(design), paths = flowPaths(m);
+      for (const { pts, r1 } of paths) {
+        assert.ok(r1 > 0.04, `${JSON.stringify(e)}: a line ${r1} mm wide`);
+        for (const p of pts) if (p[0] >= 0 && p[0] <= m.L) for (const d of [[0, 0], [r1, 0], [-r1, 0], [0, r1], [0, -r1]]) {
+          assert.equal(partAt(m, [p[0], p[1] + d[0], p[2] + d[1]]), 'u', `${JSON.stringify(e)}: a line in the metal at ${p} (${d})`);
+        }
+      }
+      // what is drawn is what is left: no lines is an empty part, not an error
+      assert.equal(flowPart(m).index.length > 0, paths.length > 0);
+      kept += paths.length;
+    }
+    assert.ok(kept > 0, 'some line is drawn');
+  });
+}
+
+test('thick offset strips leave no clear gap, so no flow line is drawn through them', () => {
+  const { mesh: m } = solve('strip', (d) => { d.fin.t = 3; });
+  assert.equal(flowPaths(m).length, 0);
+  assert.equal(flowPart(m).index.length, 0);
+});
+
+test('the shader looks a temperature up in the same table as lib/heat, clamped the same way', () => {
+  const texture = heatTexture(), { data, width } = texture.image;
+  assert.equal(width, HEAT_LUT.length);
+  HEAT_LUT.forEach(([r, g, b], i) => assert.deepEqual([...data.subarray(4 * i, 4 * i + 4)], [r, g, b, 255]));
+  // the sampling the shader does, so a change to either side shows here
+  const { fragmentShader } = metalMaterial({ ramp: { value: texture }, range: { value: [0, 1] } });
+  assert.ok(fragmentShader.includes('clamp((vTemp - range.x) / (range.y - range.x), 0.0, 1.0)'));
+  assert.ok(fragmentShader.includes(`texture2D(ramp, vec2((u * ${width - 1}.0 + 0.5) / ${width}.0, 0.5))`));
+  const sample = (T, lo, hi) => {
+    const u = Math.min(1, Math.max(0, (T - lo) / (hi - lo))), at = u * (width - 1), i = Math.floor(at), j = Math.min(width - 1, i + 1), f = at - i;
+    return [0, 1, 2].map((c) => data[4 * i + c] * (1 - f) + data[4 * j + c] * f);
+  };
+  for (const [lo, hi] of [[25, 47], [36, 36.5], [-5, 120]]) {
+    assert.deepEqual(sample(lo - 10, lo, hi), HEAT_LUT[0]);
+    assert.deepEqual(sample(hi + 10, lo, hi), HEAT_LUT.at(-1));
+    assert.deepEqual(sample(lo, lo, hi), heatRgb(lo, lo, hi));
+    assert.deepEqual(sample(hi, lo, hi), heatRgb(hi, lo, hi));
+    for (let k = 0; k <= 200; k++) {
+      const T = lo + ((hi - lo) * k) / 200, want = heatRgb(T, lo, hi), got = sample(T, lo, hi);
+      // the shader blends the two table entries around the point where lib/heat takes the nearest
+      got.forEach((v, c) => assert.ok(Math.abs(v - want[c]) <= 3, `${T}: channel ${c} ${v} vs ${want[c]}`));
+    }
+  }
+});
+
+test('the flow lines switch is kept on this device, on unless it was turned off', async (t) => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), storage = new Map();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) } });
+  t.after(() => { if (saved) Object.defineProperty(globalThis, 'localStorage', saved); else delete globalThis.localStorage; });
+  const fresh = (tag) => import(`../src/state/thermal.js?${tag}`).then((m) => m.useThermal);
+  const first = await fresh('flow-first');
+  assert.equal(first.getState().field.flowLines, true);
+  first.getState().setFlowLines(false);
+  assert.equal(first.getState().field.flowLines, false);
+  assert.equal(storage.get('analysis-flow-lines'), 'false');
+  assert.equal((await fresh('flow-second')).getState().field.flowLines, false);
+  first.getState().setFlowLines(true);
+  assert.equal((await fresh('flow-third')).getState().field.flowLines, true);
 });

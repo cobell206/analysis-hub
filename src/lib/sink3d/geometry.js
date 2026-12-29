@@ -135,7 +135,8 @@ export function cutParts(m, { a, at, near }) {
       S.face(pins ? [f.x - half, f.x + half] : xb.slice(f.ix0, f.ix1 + 1), zf, (x, v) => put(x, tb + v), n, (i, k) => nBase + f.off + (pins ? 0 : i * nzf) + k);
     }
     for (const ln of m.lanes) if (yc > ln.y0 && yc < ln.y1) C.face(xb, z, put, n, (i) => start + ln.off + i);
-  } else if (at <= tb + 1e-6) {
+  } else if (at < tb - 1e-6 || (at <= tb + 1e-6 && near > 0)) {
+    // the base (a cut at its top seen from above shows it; seen from below the base is gone and the fins' feet are cut)
     const kc = behind(zb);
     S.face(xb, yb, (x, y) => [x, y, at], n, (i, j) => base(i, j, kc));
   } else {
