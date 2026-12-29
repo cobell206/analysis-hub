@@ -159,7 +159,7 @@ Control heights and targets:
 
 Colour:
 - `--axis` is under the 3:1 a control's edge needs: 1.9:1 on a tile in both themes (`tokens.css:13`,
-  `:115`, `:139`).
+  `:114`, `:139`).
 - `--muted` in the light theme (`tokens.css:12`) is 5.6:1 on a tile and 4.7:1 on `--field` (`tokens.css:32`), where
   it is the unit in a number input (`components/fields.css:21`).
 - `Segmented` has no edge, and its picked segment is `--sheet` on a `--line` track with a `--rule` ring: each is 1.2:1
