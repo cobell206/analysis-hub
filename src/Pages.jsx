@@ -21,17 +21,17 @@ import { useBeam } from './state/beam.js';
 import { useJoint } from './state/joint.js';
 import { restoreCfd } from './state/cfd.js';
 import { needsSignIn, useAuth } from './state/auth.js';
+import { DEMO } from './lib/demo.js';
 
 // The heat sink's solver, its link to the server and its last CFD check start the first time its page is shown
 // (the beam and fasteners pages' links to the server likewise, the first time each is). Hosted and signed out, the
 // page has no link to the server: the solver alone. (Signing in reloads the page.)
 const started = {};
-function start(page) {
+export function start(page) {
   if (started[page]) return;
   started[page] = true;
-  const server = !needsSignIn(useAuth.getState());
   if (page === 'thermal') startSolver();
-  if (!server || !CALCULATORS.has(page)) return;
+  if (DEMO || needsSignIn(useAuth.getState()) || !CALCULATORS.has(page)) return;
   if (page === 'thermal') { startLive(); restoreCfd(); }
   if (page === 'beam') startPageLive(useBeam, 'beam');
   if (page === 'joint') startPageLive(useJoint, 'joint');
@@ -57,11 +57,11 @@ export default function Pages() {
     <Navbar page={page} />
     {calculator && <PageBar open={open} />}
     <div className={open ? 'workspace workspace--open' : 'workspace'}>
-      {thermal ? <ThermalPage /> : page === 'cfd' ? <CfdPage /> : page === 'beam' ? <BeamPage /> : page === 'joint' ? <JointPage />
+      {page === 'beam' ? <BeamPage /> : page === 'joint' ? <JointPage /> : thermal || DEMO ? <ThermalPage /> : page === 'cfd' ? <CfdPage />
         : page === 'profile' ? <ProfilePage /> : <ProjectsPage />}
     </div>
     {calculator && <SettingsDrawer page={page} />}
-    {thermal && <div className="agent-cards">
+    {!DEMO && thermal && <div className="agent-cards">
       <PointerCard />
       <ProposalBanner />
     </div>}

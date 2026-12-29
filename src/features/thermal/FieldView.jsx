@@ -22,6 +22,7 @@ import { SPEED_GRADIENT } from '../../lib/heat.js';
 import { fieldAt, fieldRange } from '../../lib/thermal/mesh.js';
 import { cellWhere, extremes } from '../../lib/thermal/probe.js';
 import { cx, fmt } from '../../lib/format.js';
+import { DEMO } from '../../lib/demo.js';
 import { HeatLegend } from '../../components/charts/HeatLegend.jsx';
 import { ProbeList, useProbes } from './Probes.jsx';
 import { CfdView, useCfdBusy } from './CfdCheck.jsx';
@@ -68,7 +69,7 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
   const t = transient ? played : null;
   // cfd: the CFD view; lines: an open sink's streamlines in the 3D drawing; otherwise the CFD's pictures in place of the
   // drawing (kept mounted, hidden, so its handlers stay)
-  const chosen = useThermal((s) => s.show), cfd = chosen === 'cfd', lines = cfd && !!flow && cfdView !== 'planes';
+  const chosen = useThermal((s) => s.show), cfd = !DEMO && chosen === 'cfd', lines = cfd && !!flow && cfdView !== 'planes';
   const show = lines ? 'cfd' : cfd ? 'solid' : chosen;
   const [cam, setCam] = useState(CAMS.iso);
   const [zoom, setZoom] = useState(ZOOM_RESET);
@@ -138,7 +139,8 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
   });
 
   const label = lines ? 'Heat sink temperature with the CFD\'s streamlines through and around it in its duct, 3D view' : `Heat sink temperature, 3D view${slice.axis ? `, sliced at ${slice.axis} = ${fmt(at, 0)} mm` : ''}`;
-  const shows = [...SHOWS.map((option) => ({ ...option, disabled: !field })), { value: 'cfd', label: <>CFD{cfdBusy && <Icon name="spinner" className="icon-spin" />}</>, title: 'The CFD check on this design' }];
+  const shows = SHOWS.map((option) => ({ ...option, disabled: !field }));
+  if (!DEMO) shows.push({ value: 'cfd', label: <>CFD{cfdBusy && <Icon name="spinner" className="icon-spin" />}</>, title: 'The CFD check on this design' });
   const showSeg = <Segmented label="Show" value={chosen} onChange={(v) => { useThermal.getState().setShow(v); setHover(null); }} options={shows} />;
   const viewSeg = cfd && flow && <Segmented label="CFD view" value={lines ? 'lines' : 'planes'} onChange={(v) => { setField({ cfdView: v }); setHover(null); }} options={CFD_VIEWS} />;
   return (

@@ -6,6 +6,7 @@
 import { useMemo, useState } from 'react';
 import { ChartStack } from '../../components/charts/ChartStack.jsx';
 import { SaveBar, SaveName } from '../../components/calc/SaveBar.jsx';
+import { DEMO } from '../../lib/demo.js';
 import { Bento, Section, SectionRow, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Ph, Stat, StatusNote } from '../../components/ui/display.jsx';
@@ -102,6 +103,7 @@ function BeamNumbers({ result, design }) {
 }
 
 function BeamTitle({ reset, ...slots }) {
+  if (DEMO) return <TitleRow title="Beam" actions={reset} {...slots} />;
   return <TitleRow title="Beam" name={<SaveName kind="beam" />} actions={<>{reset}<SaveBar kind="beam" /></>} {...slots} />;
 }
 

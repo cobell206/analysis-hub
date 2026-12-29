@@ -6,8 +6,10 @@
 // call as it is.
 import { needsSignIn, useAuth } from '../state/auth.js';
 import { accessToken, refresh, signedOut } from './auth.js';
+import { DEMO } from './demo.js';
 
 export async function api(path, init = {}) {
+  if (DEMO) throw new Error('The demo has no server.');
   const auth = useAuth.getState();
   if (auth.mode !== 'hosted') return fetch(path, init);
   if (needsSignIn(auth)) throw Object.assign(new Error('Sign in to do that.'), { status: 401 });

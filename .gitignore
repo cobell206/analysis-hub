@@ -2,6 +2,7 @@ node_modules/
 # the CDK app's output (infra/)
 cdk.out*/
 dist/
+dist-demo/
 .env
 .env.*
 .DS_Store

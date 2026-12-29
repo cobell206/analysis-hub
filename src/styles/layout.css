@@ -26,6 +26,7 @@
 .title-row__status { max-block-size: var(--ctl-h); overflow: auto; font-size: var(--fs-ui); color: var(--ink-2); }
 .page-bar .title-row__status { contain: inline-size; }
 .title-row__status:empty { display: none; }
+.page-bar .title-row__head > .title-row__status { flex: 1 1 auto; min-width: 0; contain: none; } /* the demo's status, beside the reset button: the bar's width bounds it */
 .title-row__status-content { display: flex; align-items: flex-start; gap: var(--space-3); }
 .title-row__status-content > .status { flex: none; margin: 0; }
 /* a failed sign-in gives way to the page's own status */
@@ -45,6 +46,7 @@
 }
 .page-bar[hidden] { display: none; }
 .page-bar__slot { min-width: 0; }
+.page-bar__slot:empty { display: none; } /* the demo has no design card */
 .page-bar > .btn { flex: none; }
 /* (a transition takes the easing of the state it goes to: out as the drawer slides in, in as it slides out). The
    width is a wide window's, WIDE in state/settingsDrawer.js: the two must match. */

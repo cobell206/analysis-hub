@@ -16,7 +16,7 @@ import { Checks, Convergence, KeyNumbers, LayerPanel, ResultOpen, RunStatus } fr
 import { cdText, FIDELITIES, numberText, resultRun } from './result/format.js';
 
 const hasOpenCalculation = (s) => !!s.open.cfd;
-const CfdViewport = lazy(() => import('./CfdViewport.jsx').then(({ CfdViewport }) => ({ default: CfdViewport })));
+const CfdViewport = /* @__PURE__ */ lazy(() => import('./CfdViewport.jsx').then(({ CfdViewport }) => ({ default: CfdViewport })));
 
 function CfdTitle() {
   return <TitleRow title="CFD" name={<SaveName kind="cfd" />} status={<RunStatus />} actions={<><RunButton /><SaveBar kind="cfd" /></>} />;
