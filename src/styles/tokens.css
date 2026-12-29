@@ -1,20 +1,20 @@
 /* Design tokens.
-   A telemetry screen: dark first, like a data logger's display, with a light mode built from the same steps.
-   Neutrals are one cool slate hue (OKLCH h 245) from page to ink; the chrome stays quiet so color means data. One
-   accent, violet, marks what you act on (primary actions, focus, selection, the playback cursor). Status green /
-   amber / red always comes with its icon and label. Barlow Semi Condensed for headings, IBM Plex Sans for everything
-   else. Sentence case everywhere. The app opens dark unless the user picks light or the system's setting.
+   The look of the project page (pages/), dark first: deep purple from page to ink with one accent, violet, which marks
+   what you act on (primary actions, the page you are on, focus, selection, the playback cursor). The light mode is the
+   same in lilac. The chrome stays in that one hue so color means data. Status green / amber / red always comes with its
+   icon and label. Familjen Grotesk for headings, IBM Plex Sans for everything else. Sentence case everywhere. The app
+   opens dark unless the user picks light or the system's setting.
    Thermal: temperature fields use one semantic-heat ramp (lib/heat, with its scale legend everywhere it is drawn);
    the time-series lines are categorical, in this fixed order (validated with the dataviz skill's script, light and
    dark): fluid outlet blue, fin tip lime, base mean amber, source peak rose. */
 :root {
   /* surfaces and ink */
-  --paper: #eef2f5; --sheet: #ffffff; --ink: #19232c; --ink-2: #4f5b65; --muted: #6b7680;
-  --rule: #d4dadf; --line: #e4e8ec; --axis: #c6cdd4; --frame: #adb5bd;
+  --paper: #e2d8ef; --sheet: #fdfbff; --ink: #2a1840; --ink-2: #554270; --muted: #705e89;
+  --rule: #ddd1ea; --line: #eae2f3; --axis: #c3b3d6; --frame: #a392bb;
   /* accent */
-  --accent: #6741ca; --accent-d: #5530b4; --on-accent: #ffffff;
+  --accent: #7a35a6; --accent-d: #5f2282; --on-accent: #ffffff;
   /* status */
-  --good: #0ca30c; --warn: #fab219; --crit: #d03b3b;
+  --good: #1c8f2e; --warn: #fab219; --crit: #d03b3b;
   /* a change for the better or the worse, as text (darker than the status marks so they read at text size) */
   --better: #0a7a0a; --worse: #c02f2c;
   /* data series, in this order */
@@ -36,7 +36,8 @@
 
   /* type: one family per role, and the sizes the app uses. Canvas and SVG drawings read --body and the sizes too
      (hooks/useTheme), so a change here changes every label. Weights stay with each rule. */
-  --display: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
+  --display: "Familjen Grotesk", system-ui, sans-serif;
+  --track: -.025em;    /* the display face is set tight */
   --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --fs-tag: 10px;      /* status badges */
@@ -49,7 +50,7 @@
   --fs-heading: 21px;  /* large tile titles, the drawer's title */
   --fs-h2: 25px;       /* section titles */
   --fs-stat: 26px;     /* a stat's value */
-  --fs-h1: 32px;       /* the page title */
+  --fs-h1: 52px;       /* the page title */
 
   /* space: --space-N is N × 2 px. Margins, padding and gaps use these; an odd pixel left in a rule is an optical
      nudge (a control's inner padding, a 1 px offset), not a step of the scale. */
@@ -61,7 +62,7 @@
   --radius-2xl: 14px; --radius-3xl: 16px; --radius-pill: 999px;
 
   /* shadows outside the glass (which has its own below) */
-  --shadow-raised: 0 1px 2px rgba(20, 30, 40, .12);      /* the chosen segment of a selector */
+  --shadow-raised: 0 1px 2px rgba(52, 28, 88, .12);      /* the chosen segment of a selector */
   --shadow-knob: 0 1px 2px rgba(0, 0, 0, .25);           /* a switch's knob */
   --shadow-thumb: 0 1px 3px rgba(0, 0, 0, .18);          /* a slider's thumb */
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, .18);          /* an agent's cards */
@@ -71,95 +72,97 @@
   --nav-h: 0px;                   /* what the navbar covers at the top of the page: nothing beside the rail */
   --page-max: 1440px;
   --page-pad: var(--space-14);
-  --gap: var(--space-7);          /* between tiles */
+  --gap: var(--space-8);          /* between tiles */
   --tile-pad: var(--space-8);
-  --tile-r: var(--radius-3xl);
-  --card-r: var(--radius-xl);
+  --tile-r: 22px;
+  --card-r: var(--radius-3xl);
   --section-gap: 44px;
-  --tile-shadow: 0 1px 2px rgba(20, 30, 40, .04), 0 4px 16px rgba(20, 30, 40, .04);
+  --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 2px 4px rgba(52, 28, 88, .07), 0 20px 36px -18px rgba(52, 28, 88, .3);
 
   /* controls */
-  --ctl-h: 36px; --ctl-h-sm: 30px; --ctl-r: var(--radius-md);
+  --ctl-h: 36px; --ctl-h-sm: 30px; --ctl-r: var(--radius-lg);
   /* the Setup drawer: the inset its title, tab bar and cards share; a card's padding; the one width of a row's
      control (with the inset and padding, a 420 px drawer leaves its label 140 px); a card header's height */
   --setting-inset: var(--space-6); --setting-pad: var(--space-8);
   --setting-ctl-w: 208px; --setting-head-h: 28px;
 
   /* glass: only for surfaces that float over content (dock, top bar, viewport buttons, tooltips) */
-  --glass-tint: color-mix(in srgb, var(--sheet) 58%, transparent);
+  --glass-tint: color-mix(in srgb, var(--sheet) 54%, transparent);
   --glass-tint-strong: color-mix(in srgb, var(--sheet) 80%, transparent);   /* text-heavy: tooltips */
   --glass-blur: 18px;
   --glass-saturate: 1.7;
   --glass-border: rgba(255, 255, 255, .7);
-  --glass-edge: rgba(255, 255, 255, .85);    /* top highlight */
+  --glass-edge: rgba(255, 255, 255, .95);    /* top highlight */
   --glass-sheen: rgba(255, 255, 255, .45);   /* light falling on the upper half */
-  --glass-shadow: 0 12px 32px rgba(20, 30, 40, .14), 0 2px 6px rgba(20, 30, 40, .06);
+  --glass-shadow: 0 2px 4px rgba(52, 28, 88, .1), 0 18px 36px -14px rgba(52, 28, 88, .36);
   --glass-fill: color-mix(in srgb, var(--ink) 7%, transparent);  /* controls sitting on glass */
   /* tiles are glass too, tinted more heavily than floating bars so tables and drawings keep their contrast */
-  --tile-tint: color-mix(in srgb, var(--sheet) 74%, transparent);
+  --tile-tint: color-mix(in srgb, var(--sheet) 90%, transparent);
   --tile-blur: 14px;
-  /* behind the glass, fixed to the window: a soft wash of the accent and the coolant blue (the drawer uses it too),
-     and on the page a faint plot grid, as on a logger's trace screen */
+  /* behind the glass, fixed to the window: light from the top left over the page's own colour, as on the project page */
   --backdrop:
-    radial-gradient(70vw 60vh at 0% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
-    radial-gradient(60vw 60vh at 100% 100%, color-mix(in srgb, var(--t-fluid) 9%, transparent), transparent 70%);
-  --grid-line: color-mix(in srgb, var(--ink) 5%, transparent);
-  --grid:
-    linear-gradient(var(--grid-line) 1px, transparent 1px) 0 0 / 32px 32px,
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 32px 32px;
+    radial-gradient(70vw 60vh at 12% -8%, #f6f1fc, transparent 70%),
+    radial-gradient(60vw 60vh at 100% 45%, #ebe2f6, transparent 70%),
+    linear-gradient(#e0d6ee, #cbbde1);
 
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #0e151b; --sheet: #171f26; --ink: #e9edf2; --ink-2: #aeb9c2; --muted: #818c96;
-    --rule: #2e373e; --line: #252c33; --axis: #3c454d; --frame: #545c63;
-    --accent: #a991f9; --accent-d: #c3b3fb; --on-accent: #0e151b;
+    --paper: #140d1f; --sheet: #21172f; --ink: #f2ebfb; --ink-2: #c5b6d9; --muted: #9e8bb5;
+    --rule: #3b2d50; --line: #302443; --axis: #51406a; --frame: #6d5a88;
+    --accent: #c08bf0; --accent-d: #d5adfa; --on-accent: #200a33;
+    --good: #0ca30c;
     --t-fluid: #3f93f7; --t-fin: #79a431; --t-base: #a0600b; --t-peak: #ce6a8c;
     --joint-steel: #c9d1d9; --joint-body: #68737e; --joint-edge: #0b1014;
     --joint-hatch: rgba(8, 14, 20, .3); --joint-cone: rgba(255, 255, 255, .24); --joint-cut: .06;
     --probe-1: #3987e5; --probe-2: #d95926; --probe-3: #199e70; --probe-4: #c98500;
     --better: #62cc6b; --worse: #f27e78;
-    --tile-shadow: none;
+    --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 2px 4px rgba(6, 2, 14, .3), 0 20px 36px -18px rgba(6, 2, 14, .7);
     --glass-tint: color-mix(in srgb, var(--sheet) 55%, transparent);
     --glass-tint-strong: color-mix(in srgb, var(--sheet) 82%, transparent);
     --glass-border: rgba(255, 255, 255, .1);
-    --glass-edge: rgba(255, 255, 255, .14);
+    --glass-edge: rgba(255, 255, 255, .16);
     --glass-sheen: rgba(255, 255, 255, .04);
-    --glass-shadow: 0 12px 32px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3);
+    --glass-shadow: 0 2px 6px rgba(6, 2, 14, .3), 0 18px 36px -12px rgba(6, 2, 14, .7);
     --glass-fill: rgba(255, 255, 255, .07);
-    --tile-tint: color-mix(in srgb, var(--sheet) 72%, transparent);
-    --grid-line: color-mix(in srgb, var(--ink) 4%, transparent);
+    --tile-tint: color-mix(in srgb, var(--sheet) 88%, transparent);
+    --backdrop:
+      radial-gradient(75vw 70vh at 30% -8%, #3d2458, transparent 72%),
+      linear-gradient(#1c122b, #100a19);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --paper: #0e151b; --sheet: #171f26; --ink: #e9edf2; --ink-2: #aeb9c2; --muted: #818c96;
-  --rule: #2e373e; --line: #252c33; --axis: #3c454d; --frame: #545c63;
-  --accent: #a991f9; --accent-d: #c3b3fb; --on-accent: #0e151b;
+  --paper: #140d1f; --sheet: #21172f; --ink: #f2ebfb; --ink-2: #c5b6d9; --muted: #9e8bb5;
+  --rule: #3b2d50; --line: #302443; --axis: #51406a; --frame: #6d5a88;
+  --accent: #c08bf0; --accent-d: #d5adfa; --on-accent: #200a33;
+  --good: #0ca30c;
   --t-fluid: #3f93f7; --t-fin: #79a431; --t-base: #a0600b; --t-peak: #ce6a8c;
   --joint-steel: #c9d1d9; --joint-body: #68737e; --joint-edge: #0b1014;
   --joint-hatch: rgba(8, 14, 20, .3); --joint-cone: rgba(255, 255, 255, .24); --joint-cut: .06;
   --probe-1: #3987e5; --probe-2: #d95926; --probe-3: #199e70; --probe-4: #c98500;
   --better: #62cc6b; --worse: #f27e78;
-  --tile-shadow: none;
+  --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 2px 4px rgba(6, 2, 14, .3), 0 20px 36px -18px rgba(6, 2, 14, .7);
   --glass-tint: color-mix(in srgb, var(--sheet) 55%, transparent);
   --glass-tint-strong: color-mix(in srgb, var(--sheet) 82%, transparent);
   --glass-border: rgba(255, 255, 255, .1);
-  --glass-edge: rgba(255, 255, 255, .14);
+  --glass-edge: rgba(255, 255, 255, .16);
   --glass-sheen: rgba(255, 255, 255, .04);
-  --glass-shadow: 0 12px 32px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3);
+  --glass-shadow: 0 2px 6px rgba(6, 2, 14, .3), 0 18px 36px -12px rgba(6, 2, 14, .7);
   --glass-fill: rgba(255, 255, 255, .07);
-  --tile-tint: color-mix(in srgb, var(--sheet) 72%, transparent);
-  --grid-line: color-mix(in srgb, var(--ink) 4%, transparent);
+  --tile-tint: color-mix(in srgb, var(--sheet) 88%, transparent);
+  --backdrop:
+    radial-gradient(75vw 70vh at 30% -8%, #3d2458, transparent 72%),
+    linear-gradient(#1c122b, #100a19);
   color-scheme: dark;
 }
 
 @media (max-width: 620px) {
   :root {
     --page-pad: var(--space-8); --gap: var(--space-6); --tile-pad: var(--space-7); --section-gap: 32px;
-    --fs-h1: 26px; --fs-h2: 21px;
+    --fs-h1: 36px; --fs-h2: 21px;
     --rail-w: 0px;
     --nav-h: 73px;                /* the navbar runs along the top: its top offset (--space-4) and its height, 65 px
                                      with one line of labels (layout.css, the phone .navbar). Sections scroll to
