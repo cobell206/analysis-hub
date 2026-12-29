@@ -131,6 +131,7 @@ test('a signed-in caller gets calculation and read tools, and no one else\'s sta
   ]);
   const init = (await (await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } }, t)).json()).result;
   assert.match(init.instructions, /^This is the hosted service/);
+  assert.equal(init.serverInfo.name, 'analysis-hub');
   const r = await call('evaluate_design', { design: 'default' }, t);
   assert.equal(r.error, null); assert.ok(r.value.metrics.Rth > 0);
   assert.match((await call('current_design', {}, t)).error, /No Thermal page has sent its design/);
