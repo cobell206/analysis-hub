@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "The hosted service on AWS, as a CDK app: the site, the API and the data. See bin/app.js.",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "synth": "cdk synth",
