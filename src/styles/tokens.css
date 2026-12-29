@@ -101,8 +101,7 @@
   /* tiles are glass too, tinted more heavily than floating bars so tables and drawings keep their contrast */
   --tile-tint: color-mix(in srgb, var(--sheet) 90%, transparent);
   --tile-blur: 14px;
-  /* behind the glass, fixed to the window: light from the top left over the page's own colour, as on the project page
-     (the drawers use it too) */
+  /* behind the glass, fixed to the window: light from the top left over the page's own colour, as on the project page */
   --backdrop:
     radial-gradient(70vw 60vh at 12% -8%, #f6f1fc, transparent 70%),
     radial-gradient(60vw 60vh at 100% 45%, #ebe2f6, transparent 70%),
@@ -116,6 +115,7 @@
     --paper: #140d1f; --sheet: #21172f; --ink: #f2ebfb; --ink-2: #c5b6d9; --muted: #9e8bb5;
     --rule: #3b2d50; --line: #302443; --axis: #51406a; --frame: #6d5a88;
     --accent: #c08bf0; --accent-d: #d5adfa; --on-accent: #200a33;
+    --good: #0ca30c;
     --t-fluid: #3f93f7; --t-fin: #79a431; --t-base: #a0600b; --t-peak: #ce6a8c;
     --joint-steel: #c9d1d9; --joint-body: #68737e; --joint-edge: #0b1014;
     --joint-hatch: rgba(8, 14, 20, .3); --joint-cone: rgba(255, 255, 255, .24); --joint-cut: .06;
@@ -132,8 +132,8 @@
     --glass-fill: rgba(255, 255, 255, .07);
     --tile-tint: color-mix(in srgb, var(--sheet) 88%, transparent);
     --backdrop:
-    radial-gradient(75vw 70vh at 30% -8%, #3d2458, transparent 72%),
-    linear-gradient(#1c122b, #100a19);
+      radial-gradient(75vw 70vh at 30% -8%, #3d2458, transparent 72%),
+      linear-gradient(#1c122b, #100a19);
     color-scheme: dark;
   }
 }
@@ -141,6 +141,7 @@
   --paper: #140d1f; --sheet: #21172f; --ink: #f2ebfb; --ink-2: #c5b6d9; --muted: #9e8bb5;
   --rule: #3b2d50; --line: #302443; --axis: #51406a; --frame: #6d5a88;
   --accent: #c08bf0; --accent-d: #d5adfa; --on-accent: #200a33;
+  --good: #0ca30c;
   --t-fluid: #3f93f7; --t-fin: #79a431; --t-base: #a0600b; --t-peak: #ce6a8c;
   --joint-steel: #c9d1d9; --joint-body: #68737e; --joint-edge: #0b1014;
   --joint-hatch: rgba(8, 14, 20, .3); --joint-cone: rgba(255, 255, 255, .24); --joint-cut: .06;
@@ -156,7 +157,7 @@
   --glass-shadow: 0 2px 6px rgba(6, 2, 14, .3), 0 18px 36px -12px rgba(6, 2, 14, .7);
   --glass-fill: rgba(255, 255, 255, .07);
   --tile-tint: color-mix(in srgb, var(--sheet) 88%, transparent);
-    --backdrop:
+  --backdrop:
     radial-gradient(75vw 70vh at 30% -8%, #3d2458, transparent 72%),
     linear-gradient(#1c122b, #100a19);
   color-scheme: dark;
