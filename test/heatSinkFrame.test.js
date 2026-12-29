@@ -26,7 +26,7 @@ register(new URL(`data:text/javascript,${encodeURIComponent(`
 `)}`));
 
 const { ThermalPage } = await import('../src/features/thermal/ThermalPage.jsx');
-const { DEFAULT_DESIGN, FIN_TYPES } = await import('../src/lib/thermal/design.js');
+const { DEFAULT_DESIGN, FIN_DEFAULTS, FIN_TYPES } = await import('../src/lib/thermal/design.js');
 const { tweakable } = await import('../src/lib/thermal/sensitivity.js');
 const { startSolver } = await import('../src/state/solver.js');
 const { useThermal } = await import('../src/state/thermal.js');
@@ -73,15 +73,18 @@ test('transient Results keep every tile and chart frame through first solve and 
   for (const design of [step, pulse]) {
     const loading = page(design, { status: 'solving', result: null });
     const pending = page(design, fresh(design, { ...steadyResult, pending: true }, { status: 'solving' }));
-    const ready = page(design, fresh(design, result, { run: { result, design } }));
-    assert.deepEqual(tiles(loading), ['span-8 rows-2 field-tile', 'span-4 md-span-6 key-numbers', 'span-8 md-span-6 axial-tile', 'span-4 md-span-6 time-tile', 'span-4 md-span-6 op-tile']);
+    const ready = page(design, fresh(design, result, { run: { result, design }, compare, compareId: 1 }));
+    assert.deepEqual(tiles(loading), ['span-8 rows-2 field-tile', 'span-4 md-span-6 key-numbers', 'span-4 md-span-6 fin-picker', 'span-4 md-span-6 op-tile', 'span-8 md-span-6 axial-tile', 'span-12 time-tile']);
     for (const html of [pending, ready]) {
       assert.deepEqual(tiles(html), tiles(loading));
       assert.deepEqual(chartHeights(html), chartHeights(loading));
     }
     assert.equal(chartHeights(loading).length, design === pulse ? 4 : 3);
-    assert.equal((results(loading).match(/is-loading/g) ?? []).length, 5);
-    assert.equal((results(loading).match(/class="ph"/g) ?? []).length, 12);
+    assert.equal((results(loading).match(/is-loading/g) ?? []).length, 6);
+    assert.equal((results(loading).match(/class="ph"/g) ?? []).length, 16);
+    assert.match(results(loading), /<h1>Heat sink<\/h1>/);
+    assert.match(results(loading), /class="heat-legend" role="img" aria-label="Temperature, °C"/);
+    assert.match(results(ready), /class="heat-legend" role="img" aria-label="Temperature, °C: 36.0 to 42.0"/);
     assert.match(results(loading), /<canvas[^>]*aria-label="Heat sink temperature, 3D view"/);
     assert.doesNotMatch(chartMarkup(results(loading)), /<(path|circle)\b/);
     assert.match(chartMarkup(results(ready)), /<path\b/);
@@ -103,12 +106,12 @@ test('transient Results keep every tile and chart frame through first solve and 
   }
 });
 
-test('steady Results start at full axial span with no time tile or dock', () => {
+test('steady Results pair pressure and axial charts with no time tile or dock', () => {
   const loading = page(steady, { status: 'idle', result: null });
   const ready = page(steady, fresh(steady, steadyResult));
   assert.deepEqual(tiles(loading), tiles(ready));
   for (const html of [loading, ready]) {
-    assert.match(results(html), /span-12 md-span-6 [^"]*axial-tile/);
+    assert.match(results(html), /span-4 md-span-6 [^"]*op-tile.*span-8 md-span-6 [^"]*axial-tile/);
     assert.doesNotMatch(html, /time-tile|page--dock|Warm-up playback/);
   }
 });
@@ -123,8 +126,9 @@ test('Results keep the old values through an edit, pending run and error', () =>
   assert.equal((results(edited).match(/is-stale/g) ?? []).length, 5);
   // a design that cannot be solved holds the last values: dimmed, with nothing announced as updating
   assert.equal((results(error).match(/is-held/g) ?? []).length, 5);
+  assert.match(results(error), /is-empty fin-picker/);
   assert.doesNotMatch(results(error), /is-stale|Updating|aria-busy/);
-  assert.equal((results(failedFirst).match(/is-empty/g) ?? []).length, 5);
+  assert.equal((results(failedFirst).match(/is-empty/g) ?? []).length, 6);
   assert.match(failedFirst, /class="dock glass is-empty"[^>]*aria-label="Warm-up playback"/);
   assert.match(failedFirst, /class="title-row__status-text">No heat: give a source some power\.<\/span>/);
   assert.match(error, /class="title-row__status-text">The fins touch: fewer fins or thinner ones\.<\/span>/);
@@ -182,6 +186,45 @@ test('Flow lines is a toggle among the view buttons, in place before a result, a
   assert.match(withState(useThermal, { field: { ...field, flowLines: false } }, () => page(step, solve)).match(toggle)[0], /aria-pressed="false"/);
   const cfd = { job: { status: 'done', result: { kind: 'duct', visual: { lines3d: [[[0, 0, 0], [1, 0, 0]]] } } }, error: null, forDesign: JSON.stringify(step) };
   assert.doesNotMatch(withState(useCfd, cfd, () => withState(useThermal, { show: 'cfd' }, () => page(step, fresh(step)))), toggle);
+});
+
+const choices = (html) => results(html).match(/<div class="seg fin-picker__choices".*?<\/div>/)[0];
+
+test('fin pictures use the solved peak for the selected shape and fresh estimates for the others', () => {
+  const design = { ...step, fin: { ...step.fin, N: 18 } };
+  const solved = fresh(design, { ...result, summary: { ...result.summary, Tpeak: 63.45 } }, { id: 2 });
+  const render = (solve) => choices(page(design, solve));
+  const loading = render({ status: 'solving', result: null });
+  assert.equal(phCount(loading), 4);
+  const pending = render({ ...solved, compare, compareId: 1 });
+  assert.equal(phCount(pending), 3);
+  assert.match(pending, /aria-pressed="true".*?<b>Plate<\/b>.*?63\.5 °C/);
+  const ready = render({ ...solved, compare, compareId: 2 });
+  assert.equal(phCount(ready), 0);
+  assert.deepEqual([...ready.matchAll(/aria-pressed="(true|false)"><img src="[^"]*m-fin(\d)-420\.webp" alt="Fin shape illustration"\/><b>(.*?)<\/b>.*?([\d.]+) °C/g)].map((m) => m.slice(1)), [
+    ['true', '0', 'Plate', '63.5'], ['false', '1', 'Offset strip', '51.0'],
+    ['false', '2', 'Pins, in line', '50.0'], ['false', '3', 'Pins, staggered', '49.0'],
+  ]);
+  const failed = render({ ...solved, compareId: 2, compare: compare.map((r) => r.type === 'strip' ? { ...r, ok: false, error: 'No fit' } : r) });
+  assert.equal(phCount(failed), 1);
+  assert.match(failed, /title="No fit"/);
+  assert.doesNotMatch(failed, /51\.0 °C/);
+});
+
+test('a fin switch marks the new shape before its solve and both views offer the previous sizes', (t) => {
+  const before = useThermal.getState(), design = { ...step, fin: { ...step.fin, N: 18 } };
+  t.after(() => useThermal.setState(before));
+  useThermal.setState({ design });
+  before.setFinType('strip', true);
+  const switched = useThermal.getState();
+  assert.deepEqual(switched.design.fin, { type: 'strip', ...FIN_DEFAULTS.strip });
+  const html = withState(useThermal, { finBefore: switched.finBefore }, () => page(switched.design, fresh(design, result, { compare, compareId: 1 })));
+  assert.equal(phCount(choices(html)), 4);
+  assert.match(choices(html), /aria-pressed="true"><img [^>]*><b>Offset strip<\/b>/);
+  for (const id of ['th-field', 'th-fin-types']) assert.match(section(html, id), /title="Back to plate fins, 18 fins/);
+  switched.restoreFin();
+  assert.deepEqual(useThermal.getState().design, design);
+  assert.equal(useThermal.getState().finBefore, null);
 });
 
 test('worker replies preserve the previous run and ignore replies for a replaced design', (t) => {

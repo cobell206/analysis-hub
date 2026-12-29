@@ -98,8 +98,8 @@ top, beside the navbar, which keeps its place.
   (`components/layout/Solved.jsx:17`, `features/thermal/ThermalPage.jsx:52`), at the head of the project list
   (`features/projects/ProjectsPage.jsx:195`) and over the CFD view (`features/cfd/CfdPage.jsx:88`).
 - One job, two names: the hand calculation section is "Hand calculation" on the beam (`features/beam/BeamPage.jsx:142`)
-  and "Equations" on fasteners (`features/joint/JointPage.jsx:200`); the first section is "Analysis" on the beam and
-  "Results" elsewhere; the material setting is "Alloy" on the heat sink (`features/thermal/ThermalSettings.jsx:59`),
+  and "Equations" on fasteners (`features/joint/JointPage.jsx:200`); the first section is "Analysis" on the beam,
+  "Heat sink" on the thermal page and "Results" on Fasteners; the material setting is "Alloy" on the heat sink (`features/thermal/ThermalSettings.jsx:59`),
   "Grade" on the beam (`features/beam/BeamSettings.jsx:59`) and "Material" on fasteners
   (`features/joint/JointSettings.jsx:53`); the result is "Factor of safety" on the beam (`features/beam/BeamPage.jsx:79`)
   and "Safety factor" on fasteners (`features/joint/JointPage.jsx:49`).

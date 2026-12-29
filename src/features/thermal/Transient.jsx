@@ -50,7 +50,7 @@ export function TimeTile({ run, design, state }) {
   }, [series, S, k, C, powerStrip, runDesign, limit, steady]);
   const setT = (x) => useThermal.getState().setPb({ t: x / k, playing: false });
   return (
-    <Tile className="time-tile" span={4} spanMd={6} state={state} title="Temperature vs. time" hint="From the whole sink at the inlet temperature. Drag across the chart or play to set the moment the 3D view shows.">
+    <Tile className="time-tile" state={state} title="Temperature vs. time" hint="From the whole sink at the inlet temperature. Drag across the chart or play to set the moment the 3D view shows.">
       <Legend small items={series.map((s) => ({ kind: s.dash ? 'dash' : 'line', color: s.color, label: s.name }))} />
       <ChartStack plots={plots} label="The run: temperatures and probes" xLabel="Time" xUnit={mins ? 'min' : 's'}
         onScrub={run ? setT : undefined} cursorX={run ? (t ?? end) * k : undefined} hoverX={hoverX} onHoverX={(x) => useThermal.getState().setHoverX(x)} />

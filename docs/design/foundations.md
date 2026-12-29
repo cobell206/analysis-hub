@@ -35,7 +35,7 @@ The Setup drawer's inner spacing is in `settings.md`.
 
 | Job | Token |
 | --- | --- |
-| Page title (`h1`; hidden on every page, so in use nowhere) | `--fs-h1` |
+| Page title (`h1`, visible on Heat sink) | `--fs-h1` |
 | Section title (`h2`) | `--fs-h2` |
 | The drawer's title | `--fs-heading` |
 | Setting group title, the design's name in the Setup drawer, a readout's value over a drawing | `--fs-title` |
@@ -59,6 +59,7 @@ Numbers that line up or change in place are `tabular-nums`.
 | Card nested in a tile or the drawer | `--card-r` |
 | Popover panel (`InfoTip`, `Picker` list, `SaveBar` panel and error) | `--radius-xl` |
 | Control | `--ctl-r`; a segment inside `Segmented`: `--radius-sm` |
+| Illustrated fin choices | `--radius-2xl` |
 | Drawing ground (canvas, viewport, figure) | `--radius-lg` |
 | Overlay box on a drawing; a highlighted row in a list or menu | `--radius-md` |
 | Bar, track, tick, swatch | `--radius-xs` |
@@ -72,7 +73,9 @@ Numbers that line up or change in place are `tabular-nums`.
 | `--ctl-h` | The default: buttons, inputs, selects, pickers, `Segmented`, a settings row (`.field--row`), the dock, controls over a drawing, a tile's main action |
 | `--ctl-h-sm` (`size="sm"`) | Controls in a table or list row (Ranking's Use, renaming in Projects), the design card's actions (`SaveBar`, Run, the reset slot) and Setup, chips |
 
-`Segmented` has one height. A tile head and a figure caption are at least `--ctl-h-sm` tall, so a small control fits
+Text and icon segments have one height. The fin pictures use two rows of two equal buttons with `--space-5`
+between them. Each button fits the illustration, name and peak temperature with `--space-1` between them,
+`--space-5` padding vertically and `--space-3` horizontally. A tile head and a figure caption are at least `--ctl-h-sm` tall, so a small control fits
 without growing them. Every target is at least 24 × 24 px, or has the spacing WCAG 2.5.8 allows.
 
 ## Colour roles
@@ -117,7 +120,7 @@ Spacing:
 - Raw values: `components/button.css:3` (7 px), `components/chart.css:22` (5 px), a mark beside text;
   `components/heat-legend.css:4` (16 px); `components/table.css:30` (5 px rows); `pages/thermal.css:103`,
   `pages/joint.css:30` (2 px gaps); `components/display.css:31`, `pages/thermal.css:120`, `:133` (2 px nudges);
-  overlay insets `components/viewport.css:12`, `:17`, `:19`, `:22`; window offsets `components/dock.css:3`,
+  window offsets `components/dock.css:3`,
   `pages/settings-drawer.css:9`, `:116`.
 - Label above off `--space-2`: `components/fields.css:2` (5 px), `components/figure.css:2` (`--space-3`).
 - Rows off `--space-3`: `components/display.css:50`, `pages/joint.css:33`, `pages/agent.css:19` (`--space-2`);
@@ -143,7 +146,7 @@ Type:
 - Off the scale: `components/fields.css:25` (number inputs at `--fs-text`); `components/calc.css:13`, `:14`, `:16`,
   `:18`, `:20` (rem and 17 px); `components/calc.css:8`, `pages/cfd-result.css:42` (subscripts at .7 and .8 em);
   `pages/beam.css:35` (the factor of safety's value, 40 px), `:44` (the values in a row of stats, 20 px).
-- `--fs-tag` and `--radius-2xl` are defined and unused.
+- `--fs-tag` is defined and unused.
 
 Radii:
 - Raw: `layout.css:212`, `components/calc.css:5`, `components/ranking.css:14`, `pages/beam.css:37` (999 px);

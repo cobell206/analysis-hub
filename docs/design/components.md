@@ -8,9 +8,9 @@ a component on its own page, while a component stylesheet never names a page (`s
 
 | Job | Component | Props that matter | States |
 | --- | --- | --- | --- |
-| A calculator's head: its hidden `h1` and the design card (layout.md) | `TitleRow` (`components/layout/Bento.jsx`) | `title`, `name`, `busy`, `status`, `actions` | none |
+| The design card and optional hidden `h1` (layout.md) | `TitleRow` (`components/layout/Bento.jsx`) | `title`, `name`, `busy`, `status`, `actions` | none |
 | The design card's status line | `TitleStatus` (same file) | `icon`, `text` or `children` | none |
-| A titled part of the page | `Section` (same file) | `id`, `title`, `hint`, `actions` | none |
+| A titled part of the page | `Section` (same file) | `id`, `title`, `pageTitle` for the visible `h1`, `hint`, `actions` | none |
 | A grid of tiles | `Bento` (same file) | `className` | none |
 | A tile | `Tile` (same file) | `span`, `spanMd`, `spanXl`, `rows`, `title`, `unit`, `hint`, `infoLabel`, `actions`, `flush` | `state`: `loading`, `empty`, `stale`, `held` |
 | Two sections in one row | `SectionRow` (same file) | none; its sections take `className="section-row__wide"` and `"section-row__narrow"` | none |
@@ -52,6 +52,7 @@ apart, a power of ten past a million.
 | A name | `TextInput` (`fields.jsx`) | `value`, `onChange`, `label`, `maxLength`, `size="sm"` | `disabled` |
 | One of a list of words | `Select` (`fields.jsx`) | `options`: `[value, label]`, `label`, `size="sm"` | none |
 | One of a list of pictures | `PickerField`, `Picker` (`components/ui/Picker.jsx`) | `options`: `{ value, label, icon, disabled }`, `row` | open |
+| Fin shapes with peak temperatures | `FinPicker` (`features/thermal/FinTypes.jsx`), a `Tile` with `Segmented` | `solve`, `design`, `state` | pressed, pending values as `Ph` |
 | One of a few short options, all in view | `Segmented` (`components/ui/Segmented.jsx`) | `options`: `{ value, label, title, ariaLabel, disabled }`, `label`; `className="seg--icons"` for icons | pressed; `disabled` |
 | On or off | `Switch` (`fields.jsx`) | `checked`, `onChange`, `children` (its label) | none |
 | A position along a range | `RangeField`, `RangeInput` (`fields.jsx`) | `min`, `max`, `step`, `value`, `onChange`, `output`, `color` | `disabled` |
@@ -68,14 +69,14 @@ puts it behind an `InfoTip`.
 | --- | --- | --- | --- |
 | A line chart | `Chart` (`components/charts/Chart.jsx`) | see charts.md | no samples: axes and titles only |
 | Charts on one x axis | `ChartStack` (`components/charts/ChartStack.jsx`) | `plots`: `{ key, name, plot, height, fill }`, `hoverX`, `onHoverX`, `onMargin` | as `Chart` |
-| A colour scale under a field | `HeatLegend` (`components/charts/HeatLegend.jsx`) | `lo`, `hi`, `mark`, `label`, `gradient` | none |
+| A colour scale under a field | `HeatLegend` (`components/charts/HeatLegend.jsx`) | `lo`, `hi`, `mark`, `label`, `gradient` | neutral bar until limits arrive |
 | An engineering drawing | an SVG in its feature, as charts.md allows | | |
 
 ## 3D views
 
 | View | Built from | Overlays |
 | --- | --- | --- |
-| The heat sink (`features/thermal/FieldView.jsx`) | three.js through `createSinkView` (`lib/sink3d/view.js`), loaded by `features/thermal/useSinkView.js`, under a 2D canvas that carries the marks (`lib/draw/marks.js`) and the pointer, turned by `hooks/useCanvas.js`, framed by `.viewport` (`styles/components/viewport.css`). The CFD's streamlines, and everything where there is no WebGL, are drawn on the 2D canvas alone (`lib/draw/sink3d.js`) | `.viewport__over--tl` (what it shows, the slice), `--legend` (`HeatLegend`), `--br` (flow lines, probes, camera views), `.viewport__read` (the pointer's readout) |
+| The heat sink (`features/thermal/FieldView.jsx`) | three.js through `createSinkView` (`lib/sink3d/view.js`), loaded by `features/thermal/useSinkView.js`, under a 2D canvas that carries the marks (`lib/draw/marks.js`) and the pointer, turned by `hooks/useCanvas.js`, framed by `.viewport` (`styles/components/viewport.css`). The CFD's streamlines, and everything where there is no WebGL, are drawn on the 2D canvas alone (`lib/draw/sink3d.js`) | `.viewport__over--tl` (what it shows, the slice), `--legend` (`HeatLegend` beside the viewport in the grid, layout.md), `--br` (flow lines, probes, camera views), `.viewport__read` (the pointer's readout) |
 | CFD (`features/cfd/CfdViewport.jsx`, in `CfdStage`) | three.js through `createViewport` (`lib/view3d/index.js`), styled by `styles/components/view3d.css` | `.cfd-overlay--status`, `.cfd-overlay--bottom` with the layer panel (`.cfd-layers`), the axis gizmo |
 | The fasteners (`features/joint/JointView.jsx`; the bolt pattern's plan in `PatternDrawing.jsx`) | three.js through `createJointViewport` (`lib/joint3d/viewport.js`) drawing `lib/joint3d/model.js`, with CFD's gizmo (`lib/view3d/gizmo.js`) and orbit controls (`lib/view3d/controls.js`), styled by `view3d.css` and `joint3d.css` | the title over the top left (`.joint-view__head`), the axis gizmo, labels as the chart's pill (`.joint3d__label`) and dimensions (`.view3d__dimension`) placed from the model's anchors |
 
