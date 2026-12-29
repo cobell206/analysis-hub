@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Heat sink designer: a thermal solver in the browser</title>
-  <meta name="description" content="Shape a heat sink and see how hot the chip gets, solved in your browser, with calculators for beams and bolted joints.">
+  <meta name="description" content="Temperature, pressure drop and airflow for finned heat sinks, with calculators for beams and bolted joints.">
   <meta property="og:title" content="Heat sink designer">
-  <meta property="og:description" content="Shape a heat sink and see how hot the chip gets, solved in your browser, with calculators for beams and bolted joints.">
+  <meta property="og:description" content="Temperature, pressure drop and airflow for finned heat sinks, with calculators for beams and bolted joints.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://cobell206.github.io/heat-sink-designer/">
   <meta property="og:image" content="https://cobell206.github.io/heat-sink-designer/images/share.jpg">
@@ -22,7 +22,7 @@
       <a class="glass jump" href="#run">Run your own</a>
       <div class="glass intro">
         <h1>Heat sink designer</h1>
-        <p>Shape the fins, pick a fan and see how hot the chip gets. The solver runs in your browser.</p>
+        <p>Temperature, pressure drop and airflow for finned heat sinks, with calculators for beams and bolted joints. Runs in the browser.</p>
         <div class="actions">
           <a href="app/">Open the designer</a>
           <a href="https://github.com/cobell206/heat-sink-designer">Get the code</a>
@@ -36,8 +36,8 @@
       <figure>
         <figcaption>
           <h2>Try it</h2>
-          <p>The recording is a 60 W chip warming its heat sink from room temperature to 47 °C, sped up 60 times.</p>
-          <p><a href="app/">Open it</a>, choose Setup and change the fins, the metal or the air. It solves again in about a second.</p>
+          <p>A 60 W chip warming its heat sink from 25 °C to 47 °C, at 60 times speed.</p>
+          <p>Fins, material, coolant and fan are under Setup in the <a href="app/">designer</a>. A change solves in about a second.</p>
         </figcaption>
         <div class="clip">
           <video muted loop playsinline preload="metadata" poster="media/tour-poster.webp" width="1200" height="750" aria-label="A heat sink in 3D changing color as it warms up">
@@ -51,27 +51,27 @@
         <a href="app/beam">
           <img src="images/beam.webp" width="1600" height="1000" loading="lazy" alt="A beam with its load, shear, moment, deflection and stress diagrams">
           <h3>Beams</h3>
-          <p>Load a beam and get its shear, bending, deflection and stress, with the hand calculation written out line by line.</p>
+          <p>Shear, moment, deflection and stress, with the hand calculation shown.</p>
         </a>
         <a href="app/joints">
           <img src="images/fasteners.webp" width="1600" height="1000" loading="lazy" alt="A cutaway of a bolted joint with its loads">
           <h3>Fasteners</h3>
-          <p>Cut open a bolted joint, tighten it and see which way it would fail first.</p>
+          <p>Preload, tightening torque and failure checks for bolted and pinned joints.</p>
         </a>
       </div>
     </section>
 
     <section>
-      <h2>How far to trust it</h2>
-      <p class="lead">Every heat sink result shows its expected error, because some designs are much harder to predict than others.</p>
+      <h2>Accuracy</h2>
+      <p class="lead">Every heat sink result shows its expected error.</p>
       <div class="checks">
         <div>
           <h3>Plate fins in a duct</h3>
-          <p>For laminar flow in the range it was tuned over, expect the temperature rise to be within about 5%. It’s tuned to detailed CFD runs and lands within 2% of a published model of a measured sink.</p>
+          <p>About 5% on temperature rise, for laminar flow in the calibrated range. Calibrated against OpenFOAM, and within 2% of a published model of a measured sink.</p>
         </div>
         <div>
-          <h3>Everything else</h3>
-          <p>Pin fins, strip fins, sinks in open air, and plate fins in transitional or turbulent flow or outside the tuned range are harder: 10 to 25%. Good for choosing between designs, not for signing one off.</p>
+          <h3>Other heat sinks</h3>
+          <p>10 to 25% for pin fins, strip fins, open sinks, and plate fins outside the calibrated range or in transitional or turbulent flow.</p>
         </div>
         <div>
           <h3>Beams and bolts</h3>
@@ -85,19 +85,19 @@
       <ol>
         <li>
           <h3>Start the app</h3>
-          <p>You’ll need <a href="https://nodejs.org">Node.js</a> 22.13 or newer. Then open 127.0.0.1:3100.</p>
+          <p>Needs <a href="https://nodejs.org">Node.js</a> 22.13 or newer. Runs at 127.0.0.1:3100.</p>
           <pre>git clone https://github.com/cobell206/heat-sink-designer.git
 cd heat-sink-designer
 npm install
 npm run dev</pre>
         </li>
         <li>
-          <h3>Let it search for you</h3>
-          <p>Your own copy can hunt for the coolest or lightest design within limits you set, and save your work in projects. An AI agent can use it too: see the <a href="https://github.com/cobell206/heat-sink-designer#mcp-interface">README</a>.</p>
+          <h3>Optimization, projects and AI agents</h3>
+          <p>A local copy also searches for the coolest or lightest heat sink within set limits, saves work in projects and connects to AI agents. Details are in the <a href="https://github.com/cobell206/heat-sink-designer#mcp-interface">README</a>.</p>
         </li>
         <li>
-          <h3>Check it with full CFD</h3>
-          <p>It can also run a design through OpenFOAM, a full airflow simulation. That takes Docker and a build of an hour or more, <a href="https://github.com/cobell206/heat-sink-designer#cfd-check-optional">described here</a>.</p>
+          <h3>CFD check</h3>
+          <p>Runs a design through OpenFOAM. Needs Docker and a one-time build of 1 to 1.5 hours. <a href="https://github.com/cobell206/heat-sink-designer#cfd-check-optional">Setup steps</a>.</p>
         </li>
       </ol>
     </section>
