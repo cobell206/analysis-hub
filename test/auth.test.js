@@ -89,7 +89,7 @@ test('no token: a 401 that says where the metadata is, and the metadata names th
   for (const path of ['/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-protected-resource']) {
     const doc = await (await fetch(base + path)).json();
     // resource is the MCP URL exactly as a user enters it; the first authorization server is the one used
-    assert.deepEqual(doc, { resource: MCP, authorization_servers: [ISSUER], bearer_methods_supported: ['header'], scopes_supported: [SCOPE], resource_name: 'Heat sink designer' });
+    assert.deepEqual(doc, { resource: MCP, authorization_servers: [ISSUER], bearer_methods_supported: ['header'], scopes_supported: [SCOPE], resource_name: 'Analysis Hub' });
   }
 });
 

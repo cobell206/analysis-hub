@@ -8,7 +8,7 @@
 services:
   app:
     build: .
-    image: heat-sink-designer
+    image: analysis-hub
     ports:
       # this machine only: keep the "127.0.0.1:" while the Docker socket is mounted
       - "127.0.0.1:${PORT:-3100}:3100"

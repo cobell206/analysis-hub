@@ -15,7 +15,7 @@ const demoPages = {
 export default defineConfig(({ mode }) => {
   const demo = mode === 'demo';
   return {
-    base: demo ? '/heat-sink-designer/app/' : '/',
+    base: demo ? '/analysis-hub/app/' : '/',
     plugins: [react(), demo && demoPages],
     build: {
       outDir: demo ? 'dist-demo' : 'dist', emptyOutDir: true,

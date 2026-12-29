@@ -1,4 +1,4 @@
-// Express server for the heat sink designer.
+// Express server for Analysis Hub.
 // Development (default): Vite runs as middleware on the same port, with hot reload for the React app.
 // Production (--production, which `npm start` passes): serves the Vite build in dist/ (run `npm run build` first).
 // The solvers run in the browser (src/engine, in a web worker) and here, for agents: /mcp (server/mcp.js) runs the
@@ -104,8 +104,8 @@ server.listen(PORT, HOST, () => {
   if (auth) {
     const label = database?.endpoint ? 'Aurora DSQL' : database ? 'Postgres' : 'PGlite';
     const publicUrl = (value) => { const url = new URL(value); return url.origin + url.pathname; };
-    console.log(`Heat sink designer (hosted) at ${address}, issuer ${publicUrl(auth.config.issuer)}, MCP ${publicUrl(auth.config.resource)}, database ${label}, billing ${billing ? 'Stripe' : 'off'}`);
-  } else console.log(`Heat sink designer (${isProd ? 'production' : 'dev'}) at ${address}`);
+    console.log(`Analysis Hub (hosted) at ${address}, issuer ${publicUrl(auth.config.issuer)}, MCP ${publicUrl(auth.config.resource)}, database ${label}, billing ${billing ? 'Stripe' : 'off'}`);
+  } else console.log(`Analysis Hub (${isProd ? 'production' : 'dev'}) at ${address}`);
 });
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.once(sig, () => {

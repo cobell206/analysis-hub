@@ -101,7 +101,7 @@ export function hostedAuth(cfg, keys) {
     authorization_servers: [cfg.issuer],
     bearer_methods_supported: ['header'],
     ...(cfg.scope ? { scopes_supported: [cfg.scope] } : {}),
-    resource_name: 'Heat sink designer',
+    resource_name: 'Analysis Hub',
   };
   const metadata = express.Router();
   const serve = (req, res) => res.set({ 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' }).json(document);
