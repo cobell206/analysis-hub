@@ -22,9 +22,9 @@ drawer, the dock, and the phone overrides in `tokens.css`.
 ## Page shell
 
 A page is `.page` (at most `--page-max` wide, `--page-pad` around; `.page--dock` leaves room for the dock) around
-`<main className="page__body">`, a column with `--section-gap` between its children: the hidden `h1`, then sections and
-section rows in reading order. The navbar is beside it. A calculator's inputs are in the Setup drawer (settings.md);
-the exception in use is an unloaded beam's load buttons.
+`<main className="page__body">`, a column with `--section-gap` between its children. Sections and section rows follow
+reading order. The heat sink's first section holds the visible `h1`. Other pages start with a hidden `h1`. The navbar sits
+beside the page. A calculator's inputs are in the Setup drawer (settings.md), except an unloaded beam's load buttons.
 
 ## Navbar
 
@@ -42,7 +42,8 @@ cards centre on the workspace, so they read `--rail-w` too.
 
 ## Design card
 
-A calculator has no title row. Its name is the page's `h1`, visually hidden: the navbar marks the page on screen.
+On the heat sink page, the first `Section` supplies the page title and `TitleRow` omits its `title`.
+On the other calculators, `TitleRow` supplies a visually hidden `h1` and the navbar marks the page on screen.
 The design on the page is a card, `TitleRow`: its name (`SaveName`: the project and the calculation, or a muted
 Untitled), a mark while it solves (`busy`, which takes no line of its own), what acts on it (`actions`: the reset slot
 from `Solved`, then Run where there is one, then `SaveBar`, which is Sign in on the hosted page signed out), all on one
@@ -65,7 +66,9 @@ design card shows it, giving way to the list's own error.
 
 `Section` (`id`, `title`, `hint`, `actions`): an `h2` with its info button, actions at the right, then its grid. The
 section's id is where a link or an agent's pointer lands: it scrolls to the top of the window, clear of the navbar
-where that runs along the top (`--nav-h`). A section holds one `Bento` (`HandCalc` and `Ranking` bring their own).
+where that runs along the top (`--nav-h`). On the heat sink page, the first section uses `pageTitle` to render an `h1` with
+`--space-4` above the grid. At mount the page scrolls to the section named by a `#th-*` fragment, even when
+startup delayed rendering. A section holds one `Bento` (`HandCalc` and `Ranking` bring their own).
 
 ## The bento grid
 
@@ -79,6 +82,15 @@ where that runs along the top (`--nav-h`). A section holds one `Bento` (`HandCal
 | 1800 px and up | `spanXl` | none | as at 1100 px, unless the tile sets `spanXl` |
 
 Use only these. The other span classes in `layout.css` are unused, and using one is a change to the standard.
+
+### Heat sink results
+
+The 3D field spans eight columns and two rows beside the key numbers and Fin type, four columns each.
+Pressure drop and the axial profile share the next row in a four/eight split. A transient run fills the row below.
+At the middle breakpoint the field is full width, followed by two pairs of equal tiles and the full-width run.
+On phones the same order stacks. The field keeps the grid cell and tile states with no visible tile or drawing
+ground. Its glass legend shares the drawing's bottom edge when it clears the camera controls. On narrow tiles
+and with two CFD scales it has its own row below the drawing. The flat CFD panel keeps its tile.
 
 ## Section rows
 
@@ -129,7 +141,6 @@ Frame:
 - `features/thermal/ThermalOptimize.jsx:107-111`, `components/calc/Ranking.jsx:57`: the outcome, its notes and the
   ranking table appear in flow after a run.
 - `features/thermal/CfdCheck.jsx:68`: a failure line appears above the run button.
-- `features/thermal/FieldView.jsx:165`: the temperature legend appears only once there is a scale.
 - `features/cfd/CfdPage.jsx:44`: the Runs section exists only while a saved calculation is open.
   Whether the open calculation counts as the design is not settled.
 - `features/projects/ProjectsPage.jsx:146`: the Deleted section exists only when something has been deleted.

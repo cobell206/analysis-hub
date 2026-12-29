@@ -1,4 +1,4 @@
-// Beside the temperature field: the temperatures along the flow, the coolant warming from inlet to outlet, the base
+// Below the temperature field: the temperatures along the flow, the coolant warming from inlet to outlet, the base
 // under it (its mean and hottest across the width) and the followed fin's tip.
 import { useMemo } from 'react';
 import { Chart } from '../../components/charts/Chart.jsx';
@@ -32,7 +32,7 @@ export function AxialProfile({ result, design, transient, state }) {
     ],
   };
   return (
-    <Tile className="axial-tile" span={transient ? 8 : 12} spanMd={6} state={state} title="Axial temperature profile" hint={`Each value across the sink's width at that x; base values at its underside. The tip line follows one ${part.toLowerCase()}: the hottest, or the one clicked.`}>
+    <Tile className="axial-tile" span={8} spanMd={6} state={state} title="Axial temperature profile" hint={`Each value across the sink's width at that x; base values at its underside. The tip line follows one ${part.toLowerCase()}: the hottest, or the one clicked.`}>
       <Legend small items={plot.series.map((s) => ({ kind: 'line', color: s.color, label: s.name }))} />
       <Chart plot={plot} label="Axial temperature profile" xLabel="x from inlet" xUnit="mm" height={150} fill />
     </Tile>

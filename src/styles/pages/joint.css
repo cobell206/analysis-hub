@@ -13,6 +13,8 @@
   border-radius: var(--radius-md); color: var(--ink-2); font-size: var(--fs-ui);
 }
 @container workspace (min-width: 1100px) {
+  /* Only grow vertically beside the drawing. In the horizontal row both tiles need the same flex basis. */
+  .joint-side > .tile:last-child { flex-grow: 1; }
   .joint-figure { --joint-view-height: clamp(440px, 46cqi, 560px); }
 }
 
@@ -22,8 +24,6 @@
 
 /* ---- beside it: the key numbers over the torque's split (four columns to the drawing's eight: the page's one split) ---- */
 .joint-side { grid-column: span 4; }
-/* the last tile beside the drawing takes the height left, so the column ends with the drawing (a pin has no torque) */
-.joint-side > .tile:last-child { flex: 1 1 auto; }
 @container workspace (max-width: 1099px) { .joint-side { grid-column: 1 / -1; } }
 .joint-numbers .stat__sub { text-wrap: balance; }
 .torque-split { display: flex; flex-direction: column; gap: var(--space-6); }

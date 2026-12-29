@@ -9,7 +9,7 @@ import { DEMO } from '../../lib/demo.js';
 import { useAuth } from '../../state/auth.js';
 import { cardSlotFor, useSettingsDrawer } from '../../state/settingsDrawer.js';
 
-// A calculator's head. The page's name is its h1, hidden: the navbar marks the page on screen. The design on the page
+// A calculator's head. Omit title when the first section supplies the visible h1. The design on the page
 // is a card: its name (SaveName), a mark while it is being solved (busy), what acts on it (reset, Run, Save, New), and
 // under them a lasting status (a reason it cannot be solved, a run's progress). A failed sign-in (lib/auth.js) is a
 // status too, shown while the page has none of its own (layout.css). The card is in the bar at the window's top right
@@ -48,7 +48,7 @@ export function TitleRow({ title, name, busy, status, actions, className }) {
     </section>
   );
   return <>
-    <h1 className="visually-hidden">{title}</h1>
+    {title && <h1 className="visually-hidden">{title}</h1>}
     {visible && (host ? createPortal(card, host) : card)}
   </>;
 }
@@ -61,12 +61,12 @@ export function TitleStatus({ icon, text, children, tabIndex, className }) {
 }
 
 // A titled page section. hint is the explanation behind the title's info button; actions sit to the right.
-export function Section({ id, title, hint, actions, children, label, className }) {
+export function Section({ id, title, pageTitle, hint, actions, children, label, className }) {
   return (
     <section className={cx('section', className)} id={id} aria-label={label || (typeof title === 'string' ? title : undefined)}>
       <header className="section__head">
         <div className="section__title">
-          <h2>{title}</h2>
+          {pageTitle ? <h1>{title}</h1> : <h2>{title}</h2>}
           {hint && <InfoTip label={typeof title === 'string' ? title : label}>{hint}</InfoTip>}
         </div>
         {actions && <div className="section__actions">{actions}</div>}

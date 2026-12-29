@@ -5,19 +5,20 @@
 .viewport__canvas:active { cursor: grabbing; }
 .viewport__canvas.is-placing { cursor: crosshair; }
 /* the pointer's readout in the top right */
-.viewport__read { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; max-width: 60%; padding: var(--space-3) var(--space-5); border-radius: var(--radius-md); pointer-events: none; font-size: var(--fs-small); color: var(--ink-2); }
+.viewport__read { position: absolute; top: var(--space-4); right: var(--space-4); display: flex; flex-direction: column; max-width: 60%; padding: var(--space-3) var(--space-5); border-radius: var(--radius-md); pointer-events: none; font-size: var(--fs-small); color: var(--ink-2); }
 .viewport__read b { font: 600 var(--fs-title)/1.1 var(--display); color: var(--ink); font-variant-numeric: tabular-nums; }
 /* controls over the drawing: what it shows and the slice (top left), the legend (bottom middle), placing probes and the
    camera's views (bottom right); each on a frosted ground so it reads over the sink */
 .viewport__over { position: absolute; z-index: 2; display: flex; gap: var(--space-3); }
-.viewport__over--tl { top: 8px; left: 8px; flex-direction: column; align-items: flex-start; max-width: 60%; }
-.viewport__over--tl > .seg { flex-wrap: nowrap; }
-.viewport__over--br { bottom: 8px; right: 8px; align-items: center; }
+.viewport__over--tl { top: var(--space-4); left: var(--space-4); flex-direction: column; align-items: flex-start; max-width: 60%; }
+/* The glass edge is part of the control height. */
+.viewport__over .seg.glass { padding: var(--space-1); }
+.viewport__over--br { bottom: var(--space-4); right: var(--space-4); align-items: center; }
 .viewport__over--br .seg { flex-wrap: nowrap; }
-.viewport__probe { border-color: transparent; background: color-mix(in srgb, var(--surface) 80%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 1px 6px rgba(0, 0, 0, .18); }
-.viewport__over--legend { bottom: 8px; left: 50%; transform: translateX(-50%); gap: var(--space-8); padding: var(--space-3) var(--space-6); border-radius: var(--radius-lg); }
-.viewport__over--legend .heat-legend { flex: none; width: 260px; min-width: 0; }
-.viewport__over .seg { background: color-mix(in srgb, var(--surface) 80%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 1px 6px rgba(0, 0, 0, .18); }
-.viewport__slider { width: 300px; padding: var(--space-3) var(--space-5); border-radius: var(--radius-lg); }
-/* narrow: the legend sits over the top of the controls' row rather than between them */
-@container (max-width: 760px) { .viewport__over--legend { bottom: 92px; } }
+.viewport__over--legend {
+  position: static; align-self: end; justify-self: center; margin-bottom: var(--space-4);
+  max-width: calc(100% - 2 * var(--space-4)); flex-wrap: wrap; justify-content: center;
+  gap: var(--space-8); padding: var(--space-3) var(--space-6); border-radius: var(--radius-lg);
+}
+.viewport__over--legend .heat-legend { flex: none; width: 260px; max-width: 100%; min-width: 0; }
+.viewport__slider { width: min(300px, calc(100cqi - 2 * var(--space-4))); padding: var(--space-3) var(--space-5); border-radius: var(--radius-lg); }

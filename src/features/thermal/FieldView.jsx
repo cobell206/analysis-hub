@@ -141,8 +141,8 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
   const label = lines ? 'Heat sink temperature with the CFD\'s streamlines through and around it in its duct, 3D view' : `Heat sink temperature, 3D view${slice.axis ? `, sliced at ${slice.axis} = ${fmt(at, 0)} mm` : ''}`;
   const shows = SHOWS.map((option) => ({ ...option, disabled: !field }));
   if (!DEMO) shows.push({ value: 'cfd', label: <>CFD{cfdBusy && <Icon name="spinner" className="icon-spin" />}</>, title: 'The CFD check on this design' });
-  const showSeg = <Segmented label="Show" value={chosen} onChange={(v) => { useThermal.getState().setShow(v); setHover(null); }} options={shows} />;
-  const viewSeg = cfd && flow && <Segmented label="CFD view" value={lines ? 'lines' : 'planes'} onChange={(v) => { setField({ cfdView: v }); setHover(null); }} options={CFD_VIEWS} />;
+  const showSeg = <Segmented label="Show" className={lines || !cfd ? 'glass' : undefined} value={chosen} onChange={(v) => { useThermal.getState().setShow(v); setHover(null); }} options={shows} />;
+  const viewSeg = cfd && flow && <Segmented label="CFD view" className={lines ? 'glass' : undefined} value={lines ? 'lines' : 'planes'} onChange={(v) => { setField({ cfdView: v }); setHover(null); }} options={CFD_VIEWS} />;
   return (
     <Tile className="field-tile" span={8} rows={2} state={state}>
       {cfd && !lines && <div className="cfd-view"><div className="cfd-view__bar">{showSeg}{viewSeg}</div><CfdView result={result} design={design} /></div>}
@@ -151,7 +151,7 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
           <canvas ref={ref} className={cx('viewport__canvas', placing && 'is-placing')} aria-label={label} role="img" />
           <div className="viewport__over viewport__over--tl">
             {showSeg}
-            {lines ? viewSeg : <Segmented label="Slice" value={slice.axis || ''} onChange={(v) => setField({ slice: { axis: v || null, at: null } })} options={SLICES} />}
+            {lines ? viewSeg : <Segmented label="Slice" className="glass" value={slice.axis || ''} onChange={(v) => setField({ slice: { axis: v || null, at: null } })} options={SLICES} />}
             {slice.axis && !lines && <div className="viewport__slider glass">
               <RangeField label={`${slice.axis} =`} min={0} max={span} step={0.5} value={at} onChange={(v) => setField({ slice: { axis: slice.axis, at: v } })} output={`${fmt(at, 0)} mm`} color="var(--accent)" />
             </div>}
@@ -164,15 +164,15 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
             <b>{fmt(hover.T, 1)} °C</b>
             <span>{hover.part}{Number.isFinite(hover.x) ? ` · x ${fmt(hover.x, 0)} mm` : ''}{Number.isFinite(hover.z) ? ` · z ${fmt(hover.z, 1)} mm` : ''}</span>
           </div>}
-          {scale && <div className="viewport__over viewport__over--legend glass">
-            <HeatLegend lo={scale[0]} hi={scale[1]} mark={hover?.T} label={lines ? 'Sink temperature, °C' : undefined} />
-            {lines && <HeatLegend lo={0} hi={flow.uMax} mark={hover?.speed} label="Air speed (CFD), m/s" gradient={SPEED_GRADIENT} />}
-          </div>}
           <div className="viewport__over viewport__over--br">
-            <IconButton icon="probe" label={placing ? 'Stop placing probes (Esc)' : 'Place probes: click the sink to pin one'} aria-pressed={placing} className="viewport__probe" disabled={!field && !placing} onClick={() => setField({ placing: !placing })} />
-            <Segmented label="Camera" className="seg--icons" value={Object.keys(CAMS).find((k) => CAMS[k].yaw === cam.yaw && CAMS[k].pitch === cam.pitch) || ''}
+            <IconButton icon="probe" label={placing ? 'Stop placing probes (Esc)' : 'Place probes: click the sink to pin one'} aria-pressed={placing} className="viewport__probe glass" disabled={!field && !placing} onClick={() => setField({ placing: !placing })} />
+            <Segmented label="Camera" className="seg--icons glass" value={Object.keys(CAMS).find((k) => CAMS[k].yaw === cam.yaw && CAMS[k].pitch === cam.pitch) || ''}
               onChange={(k) => { setCam(CAMS[k]); setZoom(ZOOM_RESET); }} options={VIEWS} />
           </div>
+        </div>
+        <div className="viewport__over viewport__over--legend glass">
+          <HeatLegend lo={scale?.[0]} hi={scale?.[1]} mark={hover?.T} label={lines ? 'Sink temperature, °C' : undefined} />
+          {lines && <HeatLegend lo={0} hi={flow.uMax} mark={hover?.speed} label="Air speed (CFD), m/s" gradient={SPEED_GRADIENT} />}
         </div>
         <ProbeList mesh={m} field={field} probes={probes} placing={placing && !!field} />
       </div>

@@ -1,15 +1,34 @@
-/* The thermal page: the stat row, the temperature field tile, the charts beside it, the warm-up readout, the flow
-   tiles, the sensitivity table, its curves and the fin types against this design,
-   the CFD check's results and pictures, and the fin type's picture in Setup. */
+/* Heat sink results, fin choices, sensitivity, CFD checks and optimization. */
 
-/* ---- the temperature field ---- */
-.field-view { display: flex; flex-direction: column; gap: var(--space-6); flex: 1 1 auto; transition: opacity .15s; }
-/* the viewport keeps its proportions as the tile narrows (beside the open drawer, on a phone): cqi is the tile's width */
-.field-view .viewport { flex: 1 1 auto; height: clamp(360px, 62cqi, 680px); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--ink) 3%, transparent); }
-.field-view .viewport__over--legend { width: max-content; max-width: calc(100% - 2 * var(--space-4)); flex-wrap: wrap; justify-content: center; }
-.field-view .viewport__over--legend .heat-legend { max-width: 100%; }
-.field-view .viewport__over--tl > .seg { flex-wrap: wrap; }
+/* The page title sits just above the sink. Leave room for the design bar at narrow workspace widths. */
+#th-field { gap: var(--space-4); }
+#th-field h1 { line-height: 1; }
+@media (width > 620px) {
+  @container workspace (width < 1100px) {
+    .thermal-page { padding-top: calc(var(--page-pad) + var(--ctl-h)); }
+    .thermal-page .section { scroll-margin-top: calc(var(--page-pad) + var(--ctl-h)); }
+  }
+}
+
+/* Keep the tile's sizing and busy state. Only the 3D view sits directly on the page. */
+.field-tile:has(> .field-view:not([hidden])) {
+  padding: 0; background: none; border: 0; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.field-view { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; gap: var(--space-6); flex: 1 1 auto; }
+.field-view .viewport { grid-area: 1 / 1; min-height: min(clamp(360px, 62cqi, 680px), max(400px, 100svh - 210px)); }
+/* in a short window the view ends above the playback dock (.page--dock) instead of running behind it with its legend
+   and buttons: full width, below the title and the toolbar, then beside the key numbers */
+@container workspace (min-width: 1100px) {
+  .field-view:not([hidden]) { max-height: max(400px, calc(100svh - 190px)); }
+  .field-view .viewport { min-height: min(clamp(360px, 62cqi, 680px), max(400px, 100svh - 190px)); }
+}
 .field-view .seg button:disabled { opacity: var(--stale-opacity); cursor: default; }
+/* Share the drawing's row only when a centred legend clears the camera controls. Two CFD scales
+   need more room, so they always have their own row. */
+@container (width > 760px) {
+  .field-view .viewport__over--legend:not(:has(.heat-legend + .heat-legend)) { grid-area: 1 / 1; }
+}
 
 /* the probes under it: a chip each with its number in its color, its temperature and where it is */
 .probe-list { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
@@ -25,13 +44,30 @@
 .probe-hint { margin: 0; font-size: var(--fs-small); color: var(--muted); }
 
 
-/* ---- the results, on the page's one split (two thirds | one third): the field, and beside it the key numbers over
-   the operating point; then the axial profile and the run (the profile across the row when there's no run). A
-   tablet: the field, then the rest two to a row; a phone: one to a row. ---- */
-@container workspace (min-width: 1100px) {
-  .results > .op-tile { order: 1; }
-  .results > .axial-tile, .results > .time-tile { order: 2; }
+/* Fin choices use the same pressed state and keyboard controls as a segmented selector. */
+.fin-picker { gap: var(--space-4); }
+.fin-picker__choices {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1;
+  gap: var(--space-5); background: none; padding: 0;
 }
+.fin-picker__choices button {
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: center; gap: var(--space-1);
+  padding: var(--space-5) var(--space-3); height: auto; white-space: normal;
+  border-radius: var(--radius-2xl); background: color-mix(in srgb, var(--ink) 4%, transparent);
+  font-weight: 500; font-variant-numeric: tabular-nums;
+}
+.fin-picker__choices b { color: var(--ink); font-weight: 600; }
+.fin-picker__choices button:hover { background: var(--glass-fill); }
+.fin-picker__choices button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 13%, var(--sheet)); color: var(--ink-2);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+/* Equal space for all four illustrations, including before the WebPs load. */
+.fin-picker__choices img {
+  width: min(100%, 112px); aspect-ratio: 420 / 299; object-fit: contain;
+  filter: drop-shadow(0 var(--space-2) var(--space-3) color-mix(in srgb, var(--accent-d) 20%, transparent));
+}
+
 /* the key numbers: two to a row, spread over the tile's height */
 .key-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: space-between; gap: var(--space-6) var(--space-8); }
 .key-numbers__item { min-width: 0; }
