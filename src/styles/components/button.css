@@ -9,15 +9,21 @@
 }
 .btn:hover { border-color: var(--ink-2); background: var(--field); }
 .btn svg { width: 16px; height: 16px; flex: none; display: block; }
-.btn--primary { background: var(--accent); border-color: var(--accent-d); color: var(--on-accent); }
-.btn--primary:hover { background: color-mix(in srgb, var(--accent) 86%, var(--ink)); border-color: var(--accent-d); }
+.btn--primary, .btn--primary:hover {
+  border-color: transparent; color: var(--on-accent);
+  background: linear-gradient(color-mix(in srgb, var(--accent) 88%, white), color-mix(in srgb, var(--accent) 88%, black));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 14px -8px var(--accent);
+}
+.btn--primary:hover { filter: brightness(1.08); }
 .btn--sm { height: var(--ctl-h-sm); padding: 0 var(--space-5); font-size: var(--fs-small); }
 .btn--icon { width: var(--ctl-h); padding: 0; }
 .btn--icon.btn--sm { width: var(--ctl-h-sm); }
 /* a toggle that is on (aria-pressed), or a button whose panel is open (aria-expanded: Setup beside the open drawer) */
 .btn[aria-pressed="true"], .btn[aria-pressed="true"]:hover, .btn[aria-expanded="true"], .btn[aria-expanded="true"]:hover { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); border-color: var(--accent); }
 .btn:disabled, .btn:disabled:hover { opacity: .45; cursor: default; background: var(--surface); border-color: var(--axis); }
-.btn--primary:disabled, .btn--primary:disabled:hover { background: var(--accent); border-color: var(--accent-d); }
+.btn--primary:disabled, .btn--primary:disabled:hover {
+  background: var(--accent); border-color: transparent; box-shadow: none; filter: none;
+}
 /* ghost: a borderless 28 px icon button, for a card header's actions (IconButton variant="ghost") */
 .btn.btn--ghost { width: var(--space-14); height: var(--space-14); border: 0; background: transparent; color: var(--ink-2); }
 .btn--ghost:hover:enabled { background: var(--glass-fill); color: var(--ink); }

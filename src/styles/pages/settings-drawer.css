@@ -39,7 +39,7 @@
    bar room goes, so where scroll bars take room the card is that much wider meanwhile) */
 .settings-drawer__design:has(.save-bar__error) { overflow: visible; }
 .settings-drawer__design:has(+ .settings-drawer__body) { padding-bottom: 0; }
-.settings-drawer .title-row .save-bar__name { font: 600 var(--fs-title)/1.2 var(--display); letter-spacing: .005em; }
+.settings-drawer .title-row .save-bar__name { font: 600 var(--fs-title)/1.2 var(--display); letter-spacing: var(--track); }
 .settings-drawer .title-row__status { box-sizing: content-box; padding-top: var(--space-4); border-top: 1px solid var(--setting-rule); }
 /* the tab bar (components/ui/Tabs) on the drawer's rule. Below a 400 px drawer its icons go and the labels stay
    (398: the query measures inside the drawer's two 1 px borders). */
@@ -74,7 +74,7 @@
   display: flex; align-items: center; gap: var(--space-4); box-sizing: content-box; min-height: var(--setting-head-h);
   padding-bottom: var(--space-4); border-bottom: 1px solid var(--setting-rule);
 }
-.setting-group__head h3 { display: flex; align-items: center; font: 600 var(--fs-title)/1.2 var(--display); letter-spacing: .005em; }
+.setting-group__head h3 { display: flex; align-items: center; font: 600 var(--fs-title)/1.2 var(--display); letter-spacing: var(--track); }
 /* Display flex keeps an icon tag's inline baseline from adding to the header height. The first of the tag and the
    actions takes the free space, so both sit at the right. */
 .setting-group__tag, .setting-group__actions { display: flex; align-items: center; margin-left: auto; }

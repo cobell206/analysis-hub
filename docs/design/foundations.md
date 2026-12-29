@@ -80,7 +80,7 @@ without growing them. Every target is at least 24 × 24 px, or has the spacing W
 - Ink: `--ink` for values and names, `--ink-2` for labels, `--muted` for units and dashes. `--line` rules rows;
   `--axis` edges controls and draws chart axes.
 - Accent (`--accent`, `--accent-d`, `--on-accent`, `--focus`) marks only what the user acts on: the primary button,
-  focus, a pressed or picked choice, the playback cursor. Never a data series, bar, mark or drawing stroke.
+  the page on screen, focus, a pressed or picked choice, the playback cursor. Never a data series, bar, mark or drawing stroke.
 - Status (`--good`, `--warn`, `--crit`): only through `Status` or `StatusNote` (the icon with its accessible label),
   or a chart limit with its words. Better or worse, as text: `--better`, `--worse` (`.delta--better`, `.delta--worse`).
 - Series: `--t-fluid`, `--t-fin`, `--t-base`, `--t-peak` in that order, `--t-power`, `--probe-1` to `--probe-4`; a
@@ -107,7 +107,7 @@ Measured against the ground the thing sits on, in each theme (WCAG 2.2, 1.4.3 an
 
 A deliberate exception (a raw value, or a token used outside its job) carries a comment on its rule that says why, as
 `layout.css:8` does: `/* room for the floating dock */`. An odd pixel inside a control, or a 1 px offset, is an
-optical nudge and needs no comment (`tokens.css:54-55`). Anything else that breaks a rule here is a deviation.
+optical nudge and needs no comment (`tokens.css:55-56`). Anything else that breaks a rule here is a deviation.
 
 ## Known deviations
 
@@ -137,7 +137,7 @@ Spacing:
   `components/save-bar.css:9`, `pages/cfd.css:4`, `pages/cfd-result.css:17`, `:36`, `pages/settings-drawer.css:53`.
 
 Type:
-- `tokens.css:49` lists large tile titles under `--fs-heading`, but none uses it.
+- `tokens.css:50` lists large tile titles under `--fs-heading`, but none uses it.
 - Off the scale: `components/fields.css:25` (number inputs at `--fs-text`); `components/calc.css:13`, `:14`, `:16`,
   `:18`, `:20` (rem and 17 px); `components/calc.css:8`, `pages/cfd-result.css:42` (subscripts at .7 and .8 em);
   `pages/beam.css:35` (the factor of safety's value, 40 px), `:44` (the values in a row of stats, 20 px).
@@ -155,10 +155,10 @@ Control heights and targets:
   against the 2.5.8 spacing exception.
 
 Colour:
-- `--axis` is under the 3:1 a control's edge needs: 1.6:1 on a tile in the light theme (`tokens.css:13`), 1.8:1 in
-  the dark (`tokens.css:117`, `:139`).
-- `--muted` is under 4.5:1 in the light theme (`tokens.css:12`): 4.3:1 on `--field` (`tokens.css:32`), where it is
-  the unit in a number input (`components/fields.css:21`), and 4.5:1 at best on a tile.
+- `--axis` is under the 3:1 a control's edge needs: 1.9:1 on a tile in both themes (`tokens.css:13`,
+  `:115`, `:139`).
+- `--muted` in the light theme (`tokens.css:12`) is 5.6:1 on a tile and 4.7:1 on `--field` (`tokens.css:32`), where
+  it is the unit in a number input (`components/fields.css:21`).
 - `Segmented` has no edge, and its picked segment is `--sheet` on a `--line` track with a `--rule` ring: each is 1.2:1
   on what it sits on (`components/segmented.css:2`, `:9-12`).
 - Accent as data: `components/ranking.css:11`, `pages/thermal.css:68`, `:72`; `features/beam/SectionStress.jsx:41`,

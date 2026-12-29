@@ -49,7 +49,7 @@ With no samples the chart draws its axes and titles in the same box, so the fram
   labelled because two fall under 3:1 on white. References and a compared design are `--ink-2`; thresholds are
   `limits`. The accent is never a series colour.
 - A new series colour is checked with the `dataviz` skill's palette validator in light and dark, as the existing ones
-  were (`styles/tokens.css:7-9`, `:27-28`), then added to `tokens.css` for both themes.
+  were (`styles/tokens.css:8-9`, `:27-28`), then added to `tokens.css` for both themes.
 
 ## Strokes
 

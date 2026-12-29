@@ -17,4 +17,4 @@
 .calc__eq--2 { grid-column: 5; }
 .calc__numbers { grid-column: 6; justify-self: start; font-size: .82rem; color: var(--ink-2); }
 .calc__eq--3 { grid-column: 7; }
-.calc__value { grid-column: 8; justify-self: start; font: 600 17px/1.1 var(--display); letter-spacing: .005em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.calc__value { grid-column: 8; justify-self: start; font: 600 17px/1.1 var(--display); letter-spacing: var(--track); font-variant-numeric: tabular-nums; white-space: nowrap; }
