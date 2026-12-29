@@ -11,7 +11,8 @@ These are the owner's rules. They override every external guide.
 - Visible text is a number, a button or a short label. No sentences, captions or hints in the interface. An
   explanation may sit behind an info button (`InfoTip`, or the `hint` on a tile, section or group); that is
   the only place a sentence may appear.
-- Nothing is shown twice. There is one way to do each thing.
+- Show each value and control once. The heat sink's Fin type buttons also show the selected peak from the key
+  numbers. The buttons and detailed comparison table share the same switch and undo so both work in place.
 - Section and group titles are engineering terms.
 - Pages share one standard: one component per job, used the same way on every page.
 - The frame is decided by the route, the window and the design, never by data. Nothing moves, appears or disappears
