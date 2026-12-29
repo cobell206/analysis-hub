@@ -40,6 +40,7 @@ marked, and the temperatures along the flow and up a fin](docs/images/thermal-pa
 - [Testing](#testing)
 - [Limitations and known gaps](#limitations-and-known-gaps)
 - [Further documentation](#further-documentation)
+- [License](#license)
 
 ## Quick start
 
@@ -993,7 +994,6 @@ CFD check:
 
 Engineering:
 
-- No LICENSE file. `package.json` marks the package private.
 - No contribution guide and no changelog.
 - No tests for the React components and no end-to-end test of the page.
 - The suite and the app's image are checked on Linux x86-64 in CI; the CFD runs only on the arm64 M5. The OpenFOAM
@@ -1014,3 +1014,9 @@ Engineering:
 | [docs/upstream-drafts.md](docs/upstream-drafts.md) | Unposted draft text for OpenFOAM's issue tracker |
 | [cfd/openfoam/README.md](cfd/openfoam/README.md) | The OpenFOAM build, the two patches and how to move to a newer `develop` |
 | [tools/benchmark/README.md](tools/benchmark/README.md) | The Python scripts that regenerate the specification's benchmark tables |
+
+## License
+
+[MIT](LICENSE), except for the files derived from OpenFOAM (GPL-3.0-or-later) and the SU2 example case (LGPL-2.1), which
+keep their own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The license texts in `LICENSES/` are the
+GNU licenses themselves and are not under MIT.
