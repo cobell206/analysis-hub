@@ -4,23 +4,24 @@
 // Page links are real links (they open in a new tab, the back button works); a plain click swaps the page without a
 // reload. The page store is notified for both kinds of navigation.
 import { useAuth } from '../state/auth.js';
+import { BASE, DEMO } from './demo.js';
 
 export const PAGES = [
-  { value: 'projects', path: '/projects', label: 'Projects', icon: 'folder' },
-  { value: 'thermal', path: '/', label: 'Heat sink', icon: 'heatsink' },
-  { value: 'cfd', path: '/cfd', label: 'CFD', icon: 'flow' },
-  { value: 'beam', path: '/beam', label: 'Beam', icon: 'beam' },
-  { value: 'joint', path: '/joints', label: 'Fasteners', icon: 'bolt' },
-];
+  !DEMO && { value: 'projects', path: BASE + 'projects', label: 'Projects', icon: 'folder' },
+  { value: 'thermal', path: BASE, label: 'Heat sink', icon: 'heatsink' },
+  !DEMO && { value: 'cfd', path: BASE + 'cfd', label: 'CFD', icon: 'flow' },
+  { value: 'beam', path: BASE + 'beam', label: 'Beam', icon: 'beam' },
+  { value: 'joint', path: BASE + 'joints', label: 'Fasteners', icon: 'bolt' },
+].filter(Boolean);
 
 // The account: a page of the hosted server's, not one of the rail's page links (the account button at its foot leads
 // here). Elsewhere its address is any other.
-export const PROFILE = { value: 'profile', path: '/profile' };
+export const PROFILE = { value: 'profile', path: BASE + 'profile' };
 
 const pageOf = (path) => {
   const at = path.replace(/\/+$/, '');
-  if (at === PROFILE.path && useAuth.getState().mode === 'hosted') return PROFILE.value;
-  return PAGES.find((p) => p.path !== '/' && at === p.path)?.value || 'thermal';
+  if (!DEMO && at === PROFILE.path && useAuth.getState().mode === 'hosted') return PROFILE.value;
+  return PAGES.find((p) => at === p.path)?.value || 'thermal';
 };
 export const currentPage = () => pageOf(globalThis.window?.location.pathname ?? '/');
 

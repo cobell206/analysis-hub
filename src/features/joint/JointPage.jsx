@@ -6,6 +6,7 @@
 import { useMemo, useState } from 'react';
 import { Chart } from '../../components/charts/Chart.jsx';
 import { SaveBar, SaveName } from '../../components/calc/SaveBar.jsx';
+import { DEMO } from '../../lib/demo.js';
 import { Bento, Section, SectionRow, Tile, TitleRow } from '../../components/layout/Bento.jsx';
 import { Solved } from '../../components/layout/Solved.jsx';
 import { Legend, Ph, Stat, Status, StatusNote } from '../../components/ui/display.jsx';
@@ -166,6 +167,7 @@ function LoadChart({ result: r }) {
 }
 
 function JointTitle({ reset, ...slots }) {
+  if (DEMO) return <TitleRow title="Fasteners" actions={reset} {...slots} />;
   return <TitleRow title="Fasteners" name={<SaveName kind="joint" />} actions={<>{reset}<SaveBar kind="joint" /></>} {...slots} />;
 }
 

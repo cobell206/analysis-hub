@@ -5,6 +5,7 @@ import { Status } from '../ui/display.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { InfoTip } from '../ui/InfoTip.jsx';
 import { cx } from '../../lib/format.js';
+import { DEMO } from '../../lib/demo.js';
 import { useAuth } from '../../state/auth.js';
 import { cardSlotFor, useSettingsDrawer } from '../../state/settingsDrawer.js';
 
@@ -19,15 +20,21 @@ import { cardSlotFor, useSettingsDrawer } from '../../state/settingsDrawer.js';
 // stays in place.
 export function TitleRow({ title, name, busy, status, actions, className }) {
   const signInError = useAuth((s) => s.error);
-  const slot = useSettingsDrawer(cardSlotFor), cardSlot = useSettingsDrawer((s) => s.cardSlot);
-  const inDrawer = !!slot && slot === cardSlot;
+  const target = useSettingsDrawer(cardSlotFor), cardSlot = useSettingsDrawer((s) => s.cardSlot);
+  const inDrawer = !!target && target === cardSlot;
+  // Without a saved design's name and controls, leave the drawer clear while editing. The bar can still show
+  // the solver's mark, and either place can show an error and its reset button.
+  const visible = !DEMO || status || (busy && !inDrawer);
+  const slot = visible ? target : null;
   const [host] = useState(() => (typeof document === 'undefined' ? null : Object.assign(document.createElement('div'), { className: 'title-row__host' })));
   useLayoutEffect(() => {
     if (!slot) return undefined;
     slot.append(host);
     return () => host.remove();
   }, [slot, host]);
-  const card = (
+  const card = DEMO ? (
+    <div className="title-row__head" aria-live="polite">{busy}{status}{actions}</div>
+  ) : (
     <section className={cx('title-row', inDrawer && 'card setting-group', className)} aria-label="Design">
       <div className="title-row__head">
         <div className="title-row__name">{name}</div>
@@ -42,7 +49,7 @@ export function TitleRow({ title, name, busy, status, actions, className }) {
   );
   return <>
     <h1 className="visually-hidden">{title}</h1>
-    {host ? createPortal(card, host) : card}
+    {visible && (host ? createPortal(card, host) : card)}
   </>;
 }
 

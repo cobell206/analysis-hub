@@ -8,6 +8,7 @@ import { Status } from '../../components/ui/display.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
 import { useThermal } from '../../state/thermal.js';
 import { cx } from '../../lib/format.js';
+import { DEMO } from '../../lib/demo.js';
 import { FieldView } from './FieldView.jsx';
 import { OperatingPoint } from './OperatingPoint.jsx';
 import { AxialProfile } from './ProfileCharts.jsx';
@@ -18,7 +19,7 @@ import { ThermalOptimize } from './ThermalOptimize.jsx';
 import { ThermalDock, TimeTile } from './Transient.jsx';
 
 // The page's sections, by id: where an agent's pointer can send the reader (features/agent/PointerCard).
-export const SECTIONS = [['th-field', 'Results'], ['th-sensitivity', 'Sensitivity'], ['th-fin-types', 'Fin types'], ['th-optimization', 'Optimization']];
+export const SECTIONS = [['th-field', 'Results'], ['th-sensitivity', 'Sensitivity'], ['th-fin-types', 'Fin types'], !DEMO && ['th-optimization', 'Optimization']].filter(Boolean);
 
 const PAGE_HINT = 'Conduction in the base and fins, coupled to the coolant between them, with published correlations for heat transfer and pressure drop. Method and validation are in docs/thermal-solver.md.';
 const FIELD_HINT = 'The 3D view: drag to orbit, ctrl-scroll to zoom, shift-drag to pan; slice at x, y or z to see inside (the part between the cut and the camera is taken away); click a fin or pin to follow it in the axial profile.';
@@ -33,7 +34,10 @@ function Results({ solve, design, transient, state, runState }) {
   const fieldRun = transient && result?.pending ? run : null;
   const field = fieldRun?.result ?? result, fieldState = state === 'held' ? 'held' : fieldRun ? 'stale' : state;
   return (
-    <Section id="th-field" title="Results" hint={`${PAGE_HINT} ${FIELD_HINT}`}>
+    <Section id="th-field" title="Results" hint={<>
+      {PAGE_HINT} {FIELD_HINT}
+      {DEMO && <> <a href="https://github.com/cobell206/heat-sink-designer#quick-start">Run the app yourself</a> to optimize heat sinks and check them with CFD.</>}
+    </>}>
       <Bento className="results">
         <FieldView result={field} design={design} fieldDesign={fieldRun?.design ?? resultDesign} transient={transient} state={fieldState} />
         <KeyNumbers result={result} design={resultDesign} state={state} />
@@ -51,6 +55,7 @@ function ThermalTitle({ solve, design, failed }) {
   const solving = !failed && (solve.status !== 'done' || solve.resultDesign !== design);
   const status = failed && <TitleStatus icon={<Status state="crit" size="sm" label="Can't solve" />} text={solve.error} />;
   const busy = <span className="title-row__busy" role="status">{solving && <><Icon name="spinner" className="icon-spin" /><span className="visually-hidden">Solving</span></>}</span>;
+  if (DEMO) return <TitleRow title="Heat sink" busy={solving && busy} status={status} />;
   return <TitleRow title="Heat sink" name={<SaveName kind="heatsink" />} busy={busy} status={status} actions={<SaveBar kind="heatsink" />} />;
 }
 
@@ -60,20 +65,23 @@ export function ThermalPage() {
   // held: the design on hand cannot be solved, so the last values stay, dimmed, with nothing being worked out
   const state = r ? (!ok ? 'held' : !solve.steady || solve.resultDesign !== design ? 'stale' : undefined) : ok ? 'loading' : 'empty';
   const runState = run ? (!ok ? 'held' : state === 'stale' || run.design !== design || r?.pending ? 'stale' : undefined) : ok ? 'loading' : 'empty';
+  const fins = (
+    <Section id="th-fin-types" title="Fin types" className={DEMO ? undefined : 'section-row__wide'}>
+      <Bento><FinTypes solve={solve} design={design} state={state} /></Bento>
+    </Section>
+  );
   return (
     <div className={cx('page', 'thermal-page', transient && 'page--dock')}>
       <main className="page__body">
         <ThermalTitle solve={solve} design={design} failed={!ok} />
         <Results solve={solve} design={design} transient={transient} state={state} runState={runState} />
         <Sensitivity solve={solve} design={design} state={state} />
-        <SectionRow>
-          <Section id="th-fin-types" title="Fin types" className="section-row__wide">
-            <Bento><FinTypes solve={solve} design={design} state={state} /></Bento>
-          </Section>
+        {DEMO ? fins : <SectionRow>
+          {fins}
           <Section id="th-optimization" title="Optimization" className="section-row__narrow">
             <ThermalOptimize design={design} result={r} state={state} />
           </Section>
-        </SectionRow>
+        </SectionRow>}
       </main>
       {transient && <ThermalDock run={run} state={runState} />}
     </div>

@@ -11,6 +11,7 @@ import { CfdSettings } from '../cfd/CfdSettings.jsx';
 import { BeamSettings, LoadSettings as BeamLoads } from '../beam/BeamSettings.jsx';
 import { JointLoads, JointSettings, TightenSettings } from '../joint/JointSettings.jsx';
 import { useJoint } from '../../state/joint.js';
+import { DEMO } from '../../lib/demo.js';
 
 // (in view with the drawer open only on a wide window, where it shows pressed; on a narrower one the drawer covers it
 // and its own close button shuts it)
@@ -20,7 +21,7 @@ export function SettingsButton({ open = false }) {
 
 // Each page's tabs: the label, its icon (Icon.jsx) and what the tab's panel holds. A page with one tab has no tab bar.
 export const TABS = {
-  cfd: [{ value: 'cfd', label: 'CFD', icon: 'grid', Content: CfdSettings }],
+  ...(!DEMO && { cfd: [{ value: 'cfd', label: 'CFD', icon: 'grid', Content: CfdSettings }] }),
   thermal: [
     { value: 'sink', label: 'Heat sink', icon: 'heatsink', Content: SinkSettings },
     { value: 'load', label: 'Heat load', icon: 'heatSource', Content: LoadSettings },

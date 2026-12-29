@@ -45,6 +45,7 @@
 }
 .page-bar[hidden] { display: none; }
 .page-bar__slot { min-width: 0; }
+.page-bar__slot:empty { display: none; } /* the demo has no design card */
 .page-bar > .btn { flex: none; }
 /* (a transition takes the easing of the state it goes to: out as the drawer slides in, in as it slides out). The
    width is a wide window's, WIDE in state/settingsDrawer.js: the two must match. */

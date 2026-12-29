@@ -5,7 +5,7 @@ import globals from 'globals';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
-  { ignores: ['dist/', 'data/', 'infra/cdk.out*/', '.e2e-data/', 'test-results/', 'playwright-report/'] },
+  { ignores: ['dist/', 'dist-demo/', 'data/', 'infra/cdk.out*/', '.e2e-data/', 'test-results/', 'playwright-report/'] },
   js.configs.recommended,
   {
     files: ['**/*.{js,jsx,mjs}'],

@@ -12,7 +12,7 @@ async function call(url, init) {
 }
 const live = (j) => j && ['starting', 'queued', 'running'].includes(j.status);
 
-export const useThermalOptimize = create((set, get) => ({
+export const useThermalOptimize = /* @__PURE__ */ create((set, get) => ({
   job: null, ran: null, error: null,
   // starts a run, then waits on it five seconds at a time until it ends; a newer run stops the waiting
   run: async (request) => {

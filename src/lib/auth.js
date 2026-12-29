@@ -15,6 +15,7 @@
 // in is not the last one on this device (the ID token's sub). The device's own preferences stay. A first sign-in keeps
 // what was done signed out: it was the same person, signing in to save it.
 import { useAuth } from '../state/auth.js';
+import { DEMO } from './demo.js';
 import { replace } from './route.js';
 
 export const CALLBACK = '/auth/callback';
@@ -198,6 +199,7 @@ async function askServer() {
 // before. A server that gave no answer is taken as hosted, with no sign-in: nothing is sent without a token. Never
 // fails. → whether to render the page (not while it loads again for another user).
 export async function startAuth() {
+  if (DEMO) return true;
   config = null;
   tokens = { access: null, id: null };
   reloading = false;

@@ -1,5 +1,7 @@
 # Heat sink designer
 
+**[Try it in your browser](https://cobell206.github.io/heat-sink-designer/)**, no install needed.
+
 This project tests how much thermal analysis a laptop can do with open tools, compared with commercial packages
 (ANSYS Icepak, FloTHERM, 6SigmaET, COMSOL). Its one tool is a heat sink designer: a browser page that solves a
 conjugate heat transfer model of the sink on every change, an HTTP server that exposes the same solver to agents over

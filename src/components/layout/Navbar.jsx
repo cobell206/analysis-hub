@@ -5,6 +5,7 @@ import { useThemePreference } from '../../hooks/useTheme.js';
 import { Icon } from '../ui/Icon.jsx';
 import { signIn } from '../../lib/auth.js';
 import { PAGES, PROFILE, go } from '../../lib/route.js';
+import { BASE, DEMO } from '../../lib/demo.js';
 import { useAuth } from '../../state/auth.js';
 
 // The theme choices, in the order a click steps through them; icon: the one on the button while it is the choice.
@@ -78,7 +79,12 @@ export function Navbar({ page }) {
           </a>
         ))}
       </nav>
-      <AccountButton page={page} />
+      {DEMO ? (
+        <a className="navbar__item navbar__account" href={BASE + '../'}>
+          <Icon name="info" />
+          <span>About</span>
+        </a>
+      ) : <AccountButton page={page} />}
       <ThemeButton />
     </header>
   );
