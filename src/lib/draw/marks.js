@@ -21,6 +21,7 @@ function dot(ctx, C, x, y) {
   ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fillStyle = C.ink; ctx.fill();
 }
 
+// the tag is the charts' pill (docs/design/charts.md)
 function extreme(ctx, C, box, { x, y, kind, T }) {
   const text = `${kind === 'hi' ? 'Max' : 'Min'} ${fmt(T, 1)} °C`;
   ctx.font = font(C, 'small', 600);
@@ -35,8 +36,8 @@ function extreme(ctx, C, box, { x, y, kind, T }) {
   ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.stroke();
   dot(ctx, C, x, y);
   ctx.beginPath(); ctx.roundRect(tx, ty, tw, TAG_H, TAG_H / 2);
-  ctx.fillStyle = C.surface; ctx.globalAlpha = 0.94; ctx.fill(); ctx.globalAlpha = 1;
-  ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = C.surface; ctx.fill();
+  ctx.strokeStyle = C.axis; ctx.lineWidth = 1; ctx.stroke();
   ctx.fillStyle = C.ink; ctx.fillText(text, tx + PAD, ey + 0.5);
 }
 

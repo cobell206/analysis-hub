@@ -1,8 +1,9 @@
-// The main plot: the heat sink in 3D (drag to orbit, pinch or ctrl-scroll to zoom), the solid or the coolant on a
+// The main plot: the heat sink in 3D (drag to orbit, pinch or ctrl-scroll to zoom; three.js, lib/sink3d, with the 2D
+// canvas over it for the marks and the pointer, or that canvas alone without WebGL), the solid or the coolant on a
 // temperature scale fitted to it over the whole run, sliced at an x, y or z of choice to see inside it (the part
 // between the cut and the camera taken away, the cut faced with the cells there, the coolant's too). Over the drawing:
-// what it shows and the slice (top left), the legend (bottom middle), placing probes and the camera's views (bottom
-// right); the playback dock gives the moment shown. Pointing at any part reads its temperature; clicking a fin or pin
+// what it shows and the slice (top left), the legend (bottom middle), the flow lines, placing probes and the camera's
+// views (bottom right); the playback dock gives the moment shown. Pointing at any part reads its temperature; clicking a fin or pin
 // picks it for the axial profile, or (placing probes) pins a probe there. The hottest and coolest points of what is
 // shown are marked. Show CFD instead: an open sink's CFD streamlines through and around it in 3D over its temperatures
 // (the lines on the speed scale beside the temperature's), or the flat views (CfdView); a ducted sink's CFD pictures;
@@ -19,18 +20,19 @@ import { drawSink, patchAt, sinkPatches } from '../../lib/draw/sink3d.js';
 import { useThermal } from '../../state/thermal.js';
 import { useCfd } from '../../state/cfd.js';
 import { SPEED_GRADIENT } from '../../lib/heat.js';
-import { fieldAt, fieldRange } from '../../lib/thermal/mesh.js';
+import { fieldAt, runRange } from '../../lib/thermal/mesh.js';
 import { cellWhere, extremes } from '../../lib/thermal/probe.js';
 import { cx, fmt } from '../../lib/format.js';
 import { DEMO } from '../../lib/demo.js';
 import { HeatLegend } from '../../components/charts/HeatLegend.jsx';
 import { ProbeList, useProbes } from './Probes.jsx';
 import { CfdView, useCfdBusy } from './CfdCheck.jsx';
+import { useSinkView } from './useSinkView.js';
 
 const D2R = Math.PI / 180;
 const CAMS = {
-  // the inlet toward the viewer, so the flow comes out of the screen's lower left into the sink
-  iso: { yaw: 145 * D2R, pitch: 30 * D2R },
+  // from the outlet's side, so the flow runs into the sink from the left and out of it toward the viewer
+  iso: { yaw: 56 * D2R, pitch: 26 * D2R },
   front: { yaw: 180 * D2R, pitch: 4 * D2R },
   side: { yaw: 90 * D2R, pitch: 4 * D2R },
   top: { yaw: 90 * D2R, pitch: 89 * D2R },
@@ -43,8 +45,12 @@ const SLICES = [{ value: '', label: 'No slice' }, { value: 'x', label: 'x', titl
 // the parts the 3D view marks the hottest and coolest of, by show (lib/thermal/probe's src letters): the solid
 // includes the sources' surfaces under the base, so its hottest agrees with the hottest source
 const PARTS = { solid: ['b', 'f', 'p'], cfd: ['b', 'f', 'p'], fluid: ['u'] };
-// room kept clear around the drawing for the controls over it
-const PAD = { x: 24, y: 64 };
+// room kept clear around the drawing for the controls over it: at the bottom, up to the legend where it lies
+function roomIn(cv) {
+  const legend = cv.closest('.field-view')?.querySelector('.viewport__over--legend'), h = cv.clientHeight;
+  const box = cv.getBoundingClientRect(), at = legend?.getBoundingClientRect(), over = at && at.top < box.bottom ? box.bottom - at.top + 14 : 0;
+  return { x: 24, y: 64, bottom: Math.min(h * 0.45, Math.max(64, over)) };
+}
 
 // What the open-sink check's flow depends on (server/cfd/duct.js): the base's footprint, the fins and the coolant. The
 // check solves the flow only, so the heat (power, sources, material, the load over time) doesn't change its lines.
@@ -62,9 +68,9 @@ const CFD_VIEWS = [{ value: 'lines', label: 'Streamlines', title: 'The CFD\'s st
 // fieldDesign: the design the result is for; transient: the current load runs over time, so playback picks the moment
 export function FieldView({ result, design, fieldDesign = design, transient, state }) {
   const C = usePalette();
-  const { placing, slice, cfdView } = useThermal((s) => s.field);
+  const { placing, slice, cfdView, flowLines } = useThermal((s) => s.field);
   const setField = (p) => useThermal.getState().setField(p);
-  const pick = useThermal((s) => s.pick), played = useThermal((s) => s.pb.t), cfdBusy = useCfdBusy(), flow = useCfdFlow(fieldDesign);
+  const pick = useThermal((s) => s.pick), played = useThermal((s) => s.pb.t), playing = useThermal((s) => s.pb.playing) && transient, cfdBusy = useCfdBusy(), flow = useCfdFlow(fieldDesign);
   // with a steady load there is no playback dock, so a run kept from before shows where it settled
   const t = transient ? played : null;
   // cfd: the CFD view; lines: an open sink's streamlines in the 3D drawing; otherwise the CFD's pictures in place of the
@@ -78,7 +84,9 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
   // the slice's range along its axis, and where it is (the middle until moved)
   const span = slice.axis === 'x' ? m?.L ?? design.base.L : slice.axis === 'y' ? m?.W ?? design.base.W : (m?.tb ?? design.base.t) + (m?.H ?? design.fin.H);
   const at = slice.at === null ? span / 2 : Math.min(span, slice.at);
-  const patches = useMemo(() => m && sinkPatches(m), [m]);
+  // the three.js view, or without it (and for the CFD's streamlines) the sink drawn on the 2D canvas
+  const { host, view, status, fail } = useSinkView(), flat = lines || status === 'none';
+  const patches = useMemo(() => m && flat && sinkPatches(m), [m, flat]);
   const field = useMemo(() => result && fieldAt(result, t), [result, t]);
   // one scale for the whole run, so the colors mean the same temperature at every moment of the playback, fitted to
   // the part on screen (the coolant, or the solid, and the coolant too where a slice shows its face): from its coolest
@@ -86,10 +94,11 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
   const part = show === 'fluid' ? 'fluid' : slice.axis && !lines ? 'all' : 'solid';
   const scale = useMemo(() => {
     if (!result) return null;
-    let [lo, hi] = fieldRange(result.steady, part);
-    for (const fr of result.frames) hi = Math.max(hi, fieldRange(fr.field, part)[1]);
+    const [lo, hi] = runRange(result, part);
     return [lo, Math.max(hi, lo + 0.5)];
   }, [result, part]);
+  // the flow lines' own two colors: the inlet's temperature and the coolant's hottest
+  const coolant = useMemo(() => result && [result.summary.Tin, runRange(result, 'fluid')[1]], [result]);
   // the marks: the hottest and coolest points (ext) and the probes; placing: a click pins a probe instead of picking
   const probes = useProbes(m);
   useEffect(() => {
@@ -105,11 +114,22 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
     return out;
   }, [field, show, m, probes, C]);
   const cut = useMemo(() => (slice.axis && !lines ? { axis: slice.axis, at } : null), [slice.axis, at, lines]);
-  const drawn = useRef([]);
+  // what the last drawing has under a point: hit(x, y) → { src, i, tag }; its streamlines' points in sight (flow)
+  const drawn = useRef(null);
   const ref = useCanvas((cv) => {
-    if (field) drawn.current = drawSink(cv, { patches, mesh: m, field, scale, show, cam, zoom, C, pick, flow: lines ? flow : null, marks, slice: cut, pad: PAD });
-    else cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
-  }, [patches, m, field, scale, show, cam, zoom, C, pick, flow, lines, marks, cut]);
+    const drawing = { mesh: m, field, scale, show, cam, zoom, C, pick, marks, slice: cut, pad: roomIn(cv) };
+    if (field && flat) {
+      const d = drawSink(cv, { ...drawing, patches, flow: lines ? flow : null });
+      drawn.current = { flow: d.flow, hit: (x, y) => d.patches[patchAt(d, x, y)] };
+    } else if (field && status === 'ready') {
+      try { view.current.draw(cv, { ...drawing, flowLines, coolant, playing }); } catch { fail(); return; }
+      drawn.current = view.current;
+    } else {
+      cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+      view.current?.clear();
+      drawn.current = null;
+    }
+  }, [patches, m, field, scale, show, cam, zoom, C, pick, flow, lines, marks, cut, flat, status, flowLines, coolant, playing, fail]);
 
   const local = (e) => { const r = ref.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const read = (e) => {
@@ -118,12 +138,12 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
     if (lines) {
       // the nearest streamline point in sight within 8 px, else the sink under the pointer
       let best = null, bd = 64;
-      for (const q of drawn.current.flow || []) { const d = (q.px - x) ** 2 + (q.py - y) ** 2; if (d < bd) { bd = d; best = q; } }
+      for (const q of drawn.current?.flow || []) { const d = (q.px - x) ** 2 + (q.py - y) ** 2; if (d < bd) { bd = d; best = q; } }
       if (best) return { part: 'Air, CFD', speed: best.s, x: best.x, z: best.z, fin: undefined };
     }
-    const k = patchAt(drawn.current, x, y);
-    if (k === null) return null;
-    const pa = drawn.current.patches[k], src = { b: field.base, f: field.fin, u: field.fluid }[pa.src];
+    const pa = drawn.current?.hit(x, y);
+    if (!pa) return null;
+    const src = { b: field.base, f: field.fin, u: field.fluid }[pa.src];
     return { ...pa.tag, T: src[pa.i], cell: { src: pa.src, i: pa.i } };
   };
   useOrbit(ref, cam, setCam, {
@@ -148,6 +168,7 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
       {cfd && !lines && <div className="cfd-view"><div className="cfd-view__bar">{showSeg}{viewSeg}</div><CfdView result={result} design={design} /></div>}
       <div className="field-view" hidden={cfd && !lines}>
         <div className="viewport">
+          <div ref={host} className="viewport__gl" hidden={flat} />
           <canvas ref={ref} className={cx('viewport__canvas', placing && 'is-placing')} aria-label={label} role="img" />
           <div className="viewport__over viewport__over--tl">
             {showSeg}
@@ -165,6 +186,7 @@ export function FieldView({ result, design, fieldDesign = design, transient, sta
             <span>{hover.part}{Number.isFinite(hover.x) ? ` · x ${fmt(hover.x, 0)} mm` : ''}{Number.isFinite(hover.z) ? ` · z ${fmt(hover.z, 1)} mm` : ''}</span>
           </div>}
           <div className="viewport__over viewport__over--br">
+            {!flat && <IconButton icon="flow" label="Flow lines" aria-pressed={flowLines} className="viewport__probe glass" onClick={() => useThermal.getState().setFlowLines(!flowLines)} />}
             <IconButton icon="probe" label={placing ? 'Stop placing probes (Esc)' : 'Place probes: click the sink to pin one'} aria-pressed={placing} className="viewport__probe glass" disabled={!field && !placing} onClick={() => setField({ placing: !placing })} />
             <Segmented label="Camera" className="seg--icons glass" value={Object.keys(CAMS).find((k) => CAMS[k].yaw === cam.yaw && CAMS[k].pitch === cam.pitch) || ''}
               onChange={(k) => { setCam(CAMS[k]); setZoom(ZOOM_RESET); }} options={VIEWS} />

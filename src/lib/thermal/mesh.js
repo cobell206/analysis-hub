@@ -35,6 +35,12 @@ export function fieldRange(f, part = 'all', nUnder = 0) {
   return [lo, hi];
 }
 
+// A part's range (fieldRange) over a whole run: from its lowest once settled to its highest at any moment.
+export function runRange(result, part) {
+  const [lo, hi] = fieldRange(result.steady, part);
+  return [lo, result.frames.reduce((h, fr) => Math.max(h, fieldRange(fr.field, part)[1]), hi)];
+}
+
 // A field between two saved frames, by linear interpolation (the playback between the solver's snapshots).
 export function lerpField(a, b, u) {
   if (!b || u <= 0) return a;

@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 const NAMES = ['bg', 'surface', 'ink', 'ink-2', 'muted', 'line', 'axis', 'frame', 'good', 'warn', 'crit', 'field', 'accent', 't-fluid', 't-fin', 't-base', 't-peak', 't-power', 'probe-1', 'probe-2', 'probe-3', 'probe-4',
-  'joint-steel', 'joint-body', 'joint-edge', 'joint-hatch', 'joint-cone', 'joint-cut'];
+  'joint-steel', 'joint-body', 'joint-edge', 'joint-hatch', 'joint-cone', 'joint-cut',
+  'flow-cool', 'flow-warm', 'sink-shadow'];
 
 let version = 0;
 const listeners = new Set();

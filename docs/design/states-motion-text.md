@@ -45,6 +45,8 @@ function given `{ design, result, state }`.
 
 - Busy states wait 250 ms before they show (the dimming, the pill, the pulse), so a quick update does not flicker.
 - Two loops, and no others: the spinner (`.icon-spin`, 0.9 s linear) and the placeholder's pulse (1.2 s, ease-in-out).
+- The heat sink's flow lines drift only while its run plays, on the frames the playback draws anyway; at rest nothing is
+  drawn.
 - A transition names its properties; never `transition: all`.
 - There are no duration tokens; until there are, use exactly these values. JavaScript that waits for an animation
   names its constant beside it (`hooks/useDrawer.js:9` waits for `pages/settings-drawer.css:120`).
@@ -55,7 +57,7 @@ Every animation has a `prefers-reduced-motion: reduce` branch that drops it and 
 dimming (`layout.css:215`), the spinner (`components/button.css:29`), the placeholder pulse
 (`components/display.css:37`), the drawer (`pages/settings-drawer.css:122`) and the bar beside it (`layout.css:54`)
 do. In JavaScript the 3D views drop damping and camera moves (`lib/view3d/index.js:43`, `:191`,
-`lib/joint3d/viewport.js:108`, `:157`), and a pointer scrolls without smoothing (`features/agent/PointerCard.jsx:51`).
+`lib/joint3d/viewport.js:108`, `:157`) and hold the flow lines still (`lib/sink3d/view.js`), and a pointer scrolls without smoothing (`features/agent/PointerCard.jsx:51`).
 
 ## The page swap
 

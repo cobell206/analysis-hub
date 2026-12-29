@@ -37,8 +37,8 @@ React 19, Vite, zustand, plain CSS on design tokens, no component library.
 
 ## Interface work
 
-Before changing anything under `src/components`, `src/features`, `src/styles`, `src/lib/draw`, `src/lib/view3d` or
-`src/lib/joint3d`, or `src/Pages.jsx`, `src/lib/chartLayout.js` or `src/hooks/useTheme.js`:
+Before changing anything under `src/components`, `src/features`, `src/styles`, `src/lib/draw`, `src/lib/view3d`,
+`src/lib/sink3d` or `src/lib/joint3d`, or `src/Pages.jsx`, `src/lib/chartLayout.js` or `src/hooks/useTheme.js`:
 
 1. Read `docs/design/README.md`, then the file for the change: `foundations.md` (spacing, type, radii, control
    heights, colour), `layout.md` (page, grid, the frame rule), `components.md` (which component does which job),

@@ -18,8 +18,8 @@ closed form too: a preloaded bolted joint or a pinned joint, every way it can fa
 Version 0.1.0 runs locally for one user or in hosted mode with sign-in. Timings are from an Apple M5 laptop
 (10 cores, 16 GB, arm64).
 
-![The Thermal page: the headline numbers, the sink's temperature field in 3D with its hottest and coolest points
-marked, and the temperatures along the flow and up a fin](docs/images/thermal-page.jpg)
+![The Heat sink page: the sink's temperature field in 3D with the air's flow lines and its hottest and coolest points
+marked, the headline numbers, the four fin types with their peak temperatures, and the charts below](docs/images/thermal-page.jpg)
 
 ## Contents
 
@@ -138,7 +138,7 @@ The Thermal page shows:
   the air divides between the fins, over the tips and past the sides). In 3D: drag to orbit, pinch or ctrl-scroll to
   zoom, four set views; the solid or the coolant on a temperature scale fitted to it, sliced at an x, y or z to see
   inside; pointing at a part reads its temperature, the hottest and coolest points are marked, and probes can be
-  placed. Beside it on a wide screen, a 2 × 2 of:
+  placed. Flow lines (on or off) illustrate the coolant's way through; they are not a flow solution. Beside it on a wide screen, a 2 × 2 of:
   - the key numbers: the hottest source against its limit, thermal resistance (with how far to trust it: the [trust block](#the-trust-block)), pressure
     drop, flow through the fins, the coolant's rise and the fin efficiency, with the detail behind each info button;
   - the temperatures along the flow (clicking a fin follows it there);
