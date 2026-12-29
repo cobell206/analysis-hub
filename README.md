@@ -18,8 +18,8 @@ closed form too: a preloaded bolted joint or a pinned joint, every way it can fa
 Version 0.1.0 runs locally for one user or in hosted mode with sign-in. Timings are from an Apple M5 laptop
 (10 cores, 16 GB, arm64).
 
-![The Thermal page: the headline numbers, the sink's temperature field in 3D with its hottest and coolest points
-marked, and the temperatures along the flow and up a fin](docs/images/thermal-page.jpg)
+![The Heat sink page: the sink's temperature field in 3D with the air's flow lines and its hottest and coolest points
+marked, the headline numbers, the four fin types with their peak temperatures, and the charts below](docs/images/thermal-page.jpg)
 
 ## Contents
 
