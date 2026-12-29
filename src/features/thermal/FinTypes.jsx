@@ -42,11 +42,12 @@ const PICK_HINT = 'Peak source temperature for the current design and coarse est
 export function FinPicker({ solve, design, state }) {
   const setFinType = useThermal((s) => s.setFinType);
   const { fin } = design;
-  // A switch marks the new type immediately. Never label it with the last design's temperature or the
-  // coarse result for this type at its default sizes.
-  const result = solve.resultDesign === design ? solve.result : null;
-  const compare = result && solve.compareId === solve.id ? solve.compare : null;
-  const tileState = state === 'held' || state === 'empty' ? 'empty' : compare ? undefined : 'loading';
+  // A switch marks the new type immediately. Never label it with the last design's temperature or the coarse result
+  // for this type at its default sizes. An edit within the same type keeps the last numbers, dimmed, like the other tiles.
+  const last = solve.resultDesign, fresh = last === design, sameType = last?.fin.type === fin.type;
+  const result = fresh || sameType ? solve.result : null;
+  const compare = result && (fresh ? solve.compareId === solve.id : sameType) ? solve.compare : null;
+  const tileState = state === 'held' || state === 'empty' ? 'empty' : compare ? (state === 'stale' ? 'stale' : undefined) : 'loading';
   const options = FIN_TYPES.map(({ value, short }) => {
     const selected = value === fin.type;
     const row = compare?.find((c) => !c.current && c.type === value);
@@ -54,7 +55,7 @@ export function FinPicker({ solve, design, state }) {
     return {
       value, title: selected ? sizes(fin) : row?.error ?? sizes(finOfType(value, fin)),
       label: <>
-        <img src={pictures[value]} alt="Fin shape illustration" />
+        <img src={pictures[value]} alt="" />
         <b>{short}</b>
         {Number.isFinite(peak) ? <span><span className="visually-hidden">Peak source temperature </span>{fmt(peak, 1)} °C</span> : <Ph n={7} />}
       </>,
