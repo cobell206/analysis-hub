@@ -201,7 +201,7 @@ test('fin pictures use the solved peak for the selected shape and fresh estimate
   assert.match(pending, /aria-pressed="true".*?<b>Plate<\/b>.*?63\.5 °C/);
   const ready = render({ ...solved, compare, compareId: 2 });
   assert.equal(phCount(ready), 0);
-  assert.deepEqual([...ready.matchAll(/aria-pressed="(true|false)"><img src="[^"]*m-fin(\d)-420\.webp" alt="Fin shape illustration"\/><b>(.*?)<\/b>.*?([\d.]+) °C/g)].map((m) => m.slice(1)), [
+  assert.deepEqual([...ready.matchAll(/aria-pressed="(true|false)"><img src="[^"]*m-fin(\d)-420\.webp" alt=""\/><b>(.*?)<\/b>.*?([\d.]+) °C/g)].map((m) => m.slice(1)), [
     ['true', '0', 'Plate', '63.5'], ['false', '1', 'Offset strip', '51.0'],
     ['false', '2', 'Pins, in line', '50.0'], ['false', '3', 'Pins, staggered', '49.0'],
   ]);
@@ -209,6 +209,30 @@ test('fin pictures use the solved peak for the selected shape and fresh estimate
   assert.equal(phCount(failed), 1);
   assert.match(failed, /title="No fit"/);
   assert.doesNotMatch(failed, /51\.0 °C/);
+});
+
+test('an edit keeps the fin pictures\' last numbers dimmed; only a change of type blanks them', () => {
+  const design = { ...step, fin: { ...step.fin, N: 18 } }, edited = { ...design, power: 1 };
+  const old = fresh(design, { ...result, summary: { ...result.summary, Tpeak: 63.45 } }, { id: 2, compare, compareId: 2 });
+  const same = choices(page(edited, old));
+  assert.equal(phCount(same), 0);
+  assert.match(same, /63\.5 °C/);
+  assert.match(results(page(edited, old)), /is-stale fin-picker/);
+  const switched = { ...edited, fin: { type: 'strip', ...FIN_DEFAULTS.strip } };
+  assert.equal(phCount(choices(page(switched, old))), 4);
+  assert.match(results(page(switched, old)), /is-loading fin-picker/);
+});
+
+test('opening or resetting a design drops the undo of a fin switch', (t) => {
+  const before = useThermal.getState();
+  t.after(() => useThermal.setState(before));
+  for (const leave of ['reset', 'load']) {
+    useThermal.setState({ design: step });
+    before.setFinType('strip', true);
+    assert.ok(useThermal.getState().finBefore);
+    useThermal.getState()[leave](step);
+    assert.equal(useThermal.getState().finBefore, null);
+  }
 });
 
 test('a fin switch marks the new shape before its solve and both views offer the previous sizes', (t) => {

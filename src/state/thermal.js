@@ -92,9 +92,9 @@ export const useThermal = create((set, get) => ({
     d.sources = d.sources.filter((s) => s.id !== id);
     set({ design: d }); saveJSON(KEY, d);
   },
-  reset: () => { const design = clone(DEFAULT_DESIGN); set({ design, pick: null }); saveJSON(KEY, design); },
+  reset: () => { const design = clone(DEFAULT_DESIGN); set({ design, pick: null, finBefore: null }); saveJSON(KEY, design); },
   // a whole design (an agent's proposal the user loaded)
-  load: (d) => { const design = clone(d); set({ design, pick: null }); saveJSON(KEY, design); },
+  load: (d) => { const design = clone(d); set({ design, pick: null, finBefore: null }); saveJSON(KEY, design); },
 
   setPb: (p) => set((s) => ({ pb: { ...s.pb, ...p } })),
   setField: (p) => set((s) => ({ field: { ...s.field, ...p } })),

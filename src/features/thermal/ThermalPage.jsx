@@ -65,11 +65,12 @@ export function ThermalPage() {
   const state = r ? (!ok ? 'held' : !solve.steady || solve.resultDesign !== design ? 'stale' : undefined) : ok ? 'loading' : 'empty';
   const runState = run ? (!ok ? 'held' : state === 'stale' || run.design !== design || r?.pending ? 'stale' : undefined) : ok ? 'loading' : 'empty';
   // Opened on a section (#th-*): the browser tries the fragment before the page is mounted, and what is above the
-  // section grows as its results arrive. Keep the section at the top until the user acts.
+  // section grows as its results arrive. Keep the section named by the fragment (now, not as it was at the start) at the
+  // top until the user acts. The window scrolls, so the body's size is what changes as results arrive.
   useEffect(() => {
-    const id = window.location.hash.slice(1), at = id.startsWith('th-') && document.getElementById(id);
-    if (!at) return undefined;
-    const go = () => at.scrollIntoView({ behavior: 'instant' }), grown = new ResizeObserver(go), acts = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+    const target = () => { const id = window.location.hash.slice(1); return id.startsWith('th-') ? document.getElementById(id) : null; };
+    if (!target()) return undefined;
+    const go = () => target()?.scrollIntoView({ behavior: 'instant' }), grown = new ResizeObserver(go), acts = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
     const stop = () => { grown.disconnect(); acts.forEach((e) => window.removeEventListener(e, stop)); };
     acts.forEach((e) => window.addEventListener(e, stop, { passive: true }));
     go(); grown.observe(document.body);
