@@ -1018,4 +1018,5 @@ Engineering:
 ## License
 
 [MIT](LICENSE), except for the files derived from OpenFOAM (GPL-3.0-or-later) and the SU2 example case (LGPL-2.1), which
-keep their own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+keep their own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The license texts in `LICENSES/` are the
+GNU licenses themselves and are not under MIT.
