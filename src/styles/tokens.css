@@ -99,8 +99,7 @@
   /* tiles are glass too, tinted more heavily than floating bars so tables and drawings keep their contrast */
   --tile-tint: color-mix(in srgb, var(--sheet) 90%, transparent);
   --tile-blur: 14px;
-  /* behind the glass, fixed to the window: light from the top left over the page's own colour, as on the project page
-     (the drawers use it too) */
+  /* behind the glass, fixed to the window: light from the top left over the page's own colour, as on the project page */
   --backdrop:
     radial-gradient(70vw 60vh at 12% -8%, #f6f1fc, transparent 70%),
     radial-gradient(60vw 60vh at 100% 45%, #ebe2f6, transparent 70%),
@@ -129,8 +128,8 @@
     --glass-fill: rgba(255, 255, 255, .07);
     --tile-tint: color-mix(in srgb, var(--sheet) 88%, transparent);
     --backdrop:
-    radial-gradient(75vw 70vh at 30% -8%, #3d2458, transparent 72%),
-    linear-gradient(#1c122b, #100a19);
+      radial-gradient(75vw 70vh at 30% -8%, #3d2458, transparent 72%),
+      linear-gradient(#1c122b, #100a19);
     color-scheme: dark;
   }
 }
@@ -152,7 +151,7 @@
   --glass-shadow: 0 2px 6px rgba(6, 2, 14, .3), 0 18px 36px -12px rgba(6, 2, 14, .7);
   --glass-fill: rgba(255, 255, 255, .07);
   --tile-tint: color-mix(in srgb, var(--sheet) 88%, transparent);
-    --backdrop:
+  --backdrop:
     radial-gradient(75vw 70vh at 30% -8%, #3d2458, transparent 72%),
     linear-gradient(#1c122b, #100a19);
   color-scheme: dark;
