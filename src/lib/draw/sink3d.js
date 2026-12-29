@@ -1,4 +1,5 @@
-// The heat sink in 3D, colored by temperature: an orbit camera and the painter's algorithm on flat patches, as the
+// The heat sink in 3D on a 2D canvas, colored by temperature: the CFD's streamlines, and the solid and the coolant where
+// the three.js view (lib/sink3d) cannot draw. An orbit camera and the painter's algorithm on flat patches, as the
 // suspension project's 3D car. The patches are built once per mesh (sinkPatches) and colored per frame from a field,
 // so playback and orbiting only project, sort and fill.
 //
@@ -144,8 +145,9 @@ export function slicePatches(patches, m, slice, toward) {
 // Draws the sink. cam { yaw, pitch } (radians); zoom { z, px, py }; field, scale [lo, hi]; pick: the fin or pin to
 // outline; flow (show 'cfd'): the duct check's visual (server/cfd/ductFields.js: geo, uMax, lines3d); marks: the
 // hottest and coolest points and the probes, at points in the sink (draw/marks.js, each with p [x, y, z] for its x, y),
-// drawn over everything wherever they are; slice { axis, at }: the sink cut there (slicePatches); pad { x, y }: room
-// (px) kept clear at the sides and at the top and bottom, for what overlays the drawing. Returns the drawn polygons
+// drawn over everything wherever they are; slice { axis, at }: the sink cut there (slicePatches); pad { x, y,
+// bottom }: room (px) kept clear at the sides, at the top and at the bottom (as the top unless given), for what
+// overlays the drawing. Returns the drawn polygons
 // front to back, for picking: [{ pts, k }] (k: index into .patches, the patches drawn), and with flow, .flow: the
 // streamlines' points in sight on screen [{ px, py, s, x, z }].
 export function drawSink(cv, { patches: all, mesh: m, field, scale, show, cam, zoom, C, pick, flow, marks, slice, pad: room }) {
@@ -160,10 +162,10 @@ export function drawSink(cv, { patches: all, mesh: m, field, scale, show, cam, z
   const duct = show === 'cfd' && flow ? ductBox(m, flow) : null;
   for (const x of [0, m.L]) for (const y of [0, m.W]) for (const z of [0, m.tb + m.H]) fit(x, y, z);
   if (duct) for (const x of [duct.x0, duct.x1]) for (const y of [duct.y0, duct.y1]) for (const z of [duct.z0, duct.z1]) fit(x, y, z);
-  else for (const y of [m.W * 0.2, m.W * 0.8]) fit(-m.L * ARROW, y, m.tb + m.H * 0.5);
-  const padX = room?.x ?? 22, padY = room?.y ?? 22;
-  let sc = Math.min((w - 2 * padX) / (maxX - minX), (h - 2 * padY) / (maxY - minY));
-  let ox = w / 2 - ((minX + maxX) / 2) * sc, oy = h / 2 + ((minY + maxY) / 2) * sc;
+  else for (const y of [m.W * 0.2, m.W * 0.8]) fit(-m.L * ARROW, y, m.tb + m.H);
+  const padX = room?.x ?? 22, padY = room?.y ?? 22, below = room?.bottom ?? padY;
+  let sc = Math.min((w - 2 * padX) / (maxX - minX), (h - padY - below) / (maxY - minY));
+  let ox = w / 2 - ((minX + maxX) / 2) * sc, oy = (h + padY - below) / 2 + ((minY + maxY) / 2) * sc;
   if (zoom) { sc *= zoom.z; ox = w / 2 + (ox - w / 2) * zoom.z + zoom.px; oy = h / 2 + (oy - h / 2) * zoom.z + zoom.py; }
   const P = (p) => { const r = rot(p[0] - xc, p[1] - yc, p[2] - zc); return [ox + r[0] * sc, oy - r[1] * sc, r[2]]; };
 
@@ -379,9 +381,10 @@ function bin(lines, seen, uMax) {
   return bins;
 }
 
-// Three arrows in front of the inlet, pointing along the flow, and the word "Flow".
+// Three arrows in front of the inlet, level with the fin tips so they don't cross the sink seen from above, pointing
+// along the flow, and the word "Flow".
 function flowArrows(ctx, P, m, C, sc) {
-  const z = m.tb + m.H * 0.5, x0 = -m.L * ARROW, x1 = -m.L * 0.05;
+  const z = m.tb + m.H, x0 = -m.L * ARROW, x1 = -m.L * 0.03;
   ctx.strokeStyle = C['ink-2']; ctx.fillStyle = C['ink-2']; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
   for (const y of [m.W * 0.2, m.W * 0.5, m.W * 0.8]) {
     const a = P([x0, y, z]), b = P([x1, y, z]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), hl = Math.max(5, Math.min(9, sc * 2));

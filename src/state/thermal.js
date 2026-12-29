@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { DEFAULT_DESIGN, FLUIDS, LIQUID_COOLANT, designErrors, finOfType } from '../lib/thermal/design.js';
 import { clone, loadJSON, saveJSON } from '../lib/format.js';
 
-const KEY = 'analysis-heatsink-v1';
+const KEY = 'analysis-heatsink-v1', FLOW_KEY = 'analysis-flow-lines';
 // the most probes at once (each has a color, --probe-1..4)
 export const MAX_PROBES = 4;
 
@@ -39,9 +39,9 @@ export const useThermal = create((set, get) => ({
   // transient playback: the time on screen (s), playing, speed (sim seconds per real second)
   pb: { t: null, playing: false, speed: 60 },
   // the temperature view: its slice ({ axis: null | 'x' | 'y' | 'z', at: mm, null: halfway }), placing probes (a click
-  // pins one), the CFD view's mode (an open sink's: 'lines', its streamlines in 3D, or 'planes', its flat views); what
+  // pins one), the flow lines (kept on this device), the CFD view's mode (an open sink's: 'lines', its streamlines in 3D, or 'planes', its flat views); what
   // it shows ('solid' | 'fluid' | 'cfd'), the selected fin or pin column, the shared crosshair
-  field: { slice: { axis: null, at: null }, placing: false, cfdView: 'lines' },
+  field: { slice: { axis: null, at: null }, placing: false, flowLines: loadJSON(FLOW_KEY, true) !== false, cfdView: 'lines' },
   show: 'solid',
   pick: null,
   hoverX: null,
@@ -98,6 +98,7 @@ export const useThermal = create((set, get) => ({
 
   setPb: (p) => set((s) => ({ pb: { ...s.pb, ...p } })),
   setField: (p) => set((s) => ({ field: { ...s.field, ...p } })),
+  setFlowLines: (flowLines) => { set((s) => ({ field: { ...s.field, flowLines } })); saveJSON(FLOW_KEY, flowLines); },
   setShow: (show) => set({ show }),
   setSensPick: (sensPick) => set({ sensPick }),
   setPick: (pick) => set({ pick }),

@@ -22,7 +22,7 @@ import { ThermalDock, TimeTile } from './Transient.jsx';
 export const SECTIONS = [['th-field', 'Results'], ['th-sensitivity', 'Sensitivity'], ['th-fin-types', 'Fin types'], !DEMO && ['th-optimization', 'Optimization']].filter(Boolean);
 
 const PAGE_HINT = 'Conduction in the base and fins, coupled to the coolant between them, with published correlations for heat transfer and pressure drop. Method and validation are in docs/thermal-solver.md.';
-const FIELD_HINT = 'The 3D view: drag to orbit, ctrl-scroll to zoom, shift-drag to pan; slice at x, y or z to see inside (the part between the cut and the camera is taken away); click a fin or pin to follow it in the axial profile.';
+const FIELD_HINT = 'The 3D view: drag to orbit, ctrl-scroll to zoom, shift-drag to pan; the flow lines illustrate the coolant\'s way through, from blue at the inlet to orange at its hottest; slice at x, y or z to see inside (the part between the cut and the camera is taken away); click a fin or pin to follow it in the axial profile.';
 
 // The results: the temperature field in 3D on two thirds, the key numbers over the operating point on the third
 // beside it, then the axial temperature profile on two thirds and the transient run (when the load runs one) on the

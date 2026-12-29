@@ -129,7 +129,7 @@ Frame:
 - `features/thermal/ThermalOptimize.jsx:107-111`, `components/calc/Ranking.jsx:57`: the outcome, its notes and the
   ranking table appear in flow after a run.
 - `features/thermal/CfdCheck.jsx:68`: a failure line appears above the run button.
-- `features/thermal/FieldView.jsx:165`: the temperature legend appears only once there is a scale.
+- `features/thermal/FieldView.jsx:187`: the temperature legend appears only once there is a scale.
 - `features/cfd/CfdPage.jsx:44`: the Runs section exists only while a saved calculation is open.
   Whether the open calculation counts as the design is not settled.
 - `features/projects/ProjectsPage.jsx:146`: the Deleted section exists only when something has been deleted.

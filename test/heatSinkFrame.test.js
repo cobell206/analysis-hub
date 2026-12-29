@@ -175,6 +175,15 @@ test('the CFD streamlines are drawn only over the mesh of the design they were s
   assert.match(label(fresh(wide, result, { run: { result, design: wide } })), /streamlines/);
 });
 
+test('Flow lines is a toggle among the view buttons, in place before a result, and not offered over the CFD\'s own lines', () => {
+  const toggle = /<button [^>]*aria-label="Flow lines"[^>]*>/, solve = { status: 'solving', result: null };
+  assert.match(page(step, solve).match(toggle)[0], /aria-pressed="true"/);
+  const field = useThermal.getInitialState().field;
+  assert.match(withState(useThermal, { field: { ...field, flowLines: false } }, () => page(step, solve)).match(toggle)[0], /aria-pressed="false"/);
+  const cfd = { job: { status: 'done', result: { kind: 'duct', visual: { lines3d: [[[0, 0, 0], [1, 0, 0]]] } } }, error: null, forDesign: JSON.stringify(step) };
+  assert.doesNotMatch(withState(useCfd, cfd, () => withState(useThermal, { show: 'cfd' }, () => page(step, fresh(step)))), toggle);
+});
+
 test('worker replies preserve the previous run and ignore replies for a replaced design', (t) => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
   const sent = [];

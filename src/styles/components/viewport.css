@@ -1,5 +1,9 @@
 /* ---- viewport: a drawing with its controls over it ---- */
 .viewport { position: relative; }
+/* a three.js drawing under the canvas that carries its marks and takes the pointer */
+.viewport__gl { position: absolute; inset: 0; }
+.viewport__gl[hidden] { display: none; }
+.viewport__gl canvas { display: block; width: 100%; height: 100%; border-radius: var(--radius-lg); }
 /* the drawing fills the viewport; drag to orbit */
 .viewport__canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; border-radius: var(--radius-lg); }
 .viewport__canvas:active { cursor: grabbing; }
@@ -19,5 +23,5 @@
 .viewport__over--legend .heat-legend { flex: none; width: 260px; min-width: 0; }
 .viewport__over .seg { background: color-mix(in srgb, var(--surface) 80%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 1px 6px rgba(0, 0, 0, .18); }
 .viewport__slider { width: 300px; padding: var(--space-3) var(--space-5); border-radius: var(--radius-lg); }
-/* narrow: the legend sits over the top of the controls' row rather than between them */
-@container (max-width: 760px) { .viewport__over--legend { bottom: 92px; } }
+/* narrow: the legend sits over the controls' row (8 px, a control's height, 8 px) rather than beside it */
+@container (max-width: 760px) { .viewport__over--legend { bottom: calc(var(--ctl-h) + 2 * var(--space-4)); } }

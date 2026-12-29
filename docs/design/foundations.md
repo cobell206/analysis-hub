@@ -88,6 +88,8 @@ without growing them. Every target is at least 24 × 24 px, or has the spacing W
 - The fasteners view: each part in its series colour over `--joint-body` (a section face in the series colour lifted
   by `--joint-cut`, hatched in `--joint-hatch`, the pressure cone lightened by `--joint-cone`), its edges `--joint-edge`,
   the fastener `--joint-steel`, loads `--t-peak` as the beam diagram draws them, a picked check's place `--ink`.
+- The heat sink view: its flow lines from `--flow-cool` (the inlet) to `--flow-warm` (the coolant's hottest), the shadow
+  under it `--sink-shadow`.
 - Surfaces: `--bg`, `--surface`. Glass (`.glass`) only on what floats over content; tiles use the tile tint.
 
 ## Contrast
@@ -115,7 +117,7 @@ Spacing:
 - Raw values: `components/button.css:3` (7 px), `components/chart.css:22` (5 px), a mark beside text;
   `components/heat-legend.css:4` (16 px); `components/table.css:30` (5 px rows); `pages/thermal.css:103`,
   `pages/joint.css:30` (2 px gaps); `components/display.css:31`, `pages/thermal.css:120`, `:133` (2 px nudges);
-  overlay insets `components/viewport.css:8`, `:13`, `:15`, `:18`; window offsets `components/dock.css:3`,
+  overlay insets `components/viewport.css:12`, `:17`, `:19`, `:22`; window offsets `components/dock.css:3`,
   `pages/settings-drawer.css:9`, `:116`.
 - Label above off `--space-2`: `components/fields.css:2` (5 px), `components/figure.css:2` (`--space-3`).
 - Rows off `--space-3`: `components/display.css:50`, `pages/joint.css:33`, `pages/agent.css:19` (`--space-2`);
@@ -125,12 +127,12 @@ Spacing:
   `:163`).
 - A card: an agent's cards padded `--tile-pad` (`pages/agent.css:10`).
 - Controls off `--space-4`: `layout.css:105`, `components/dock.css:4`, `:10`, `pages/thermal.css:165` (`--space-5`);
-  `components/viewport.css:12`, `pages/projects.css:37`, `pages/thermal.css:145` (`--space-3`);
+  `components/viewport.css:16`, `pages/projects.css:37`, `pages/thermal.css:145` (`--space-3`);
   `pages/thermal.css:130` (`--space-6`); `components/save-bar.css:6` (a clamp, uncommented).
 - Label beside a control off `--space-6`: `components/fields.css:96`, `pages/thermal.css:156`, `:164` (`--space-5`).
 - Mark beside text off `--space-3`: `components/fields.css:56` (`--space-4`) and `:65` (`--space-5`) for the same
   picture; `components/display.css:30` (`--space-4`); `pages/joint.css:41` (`--space-2`).
-- Padding: `pages/cfd.css:21`, `pages/joint.css:12`, `components/viewport.css:18` (boxes at `--space-6`);
+- Padding: `pages/cfd.css:21`, `pages/joint.css:12`, `components/viewport.css:22` (boxes at `--space-6`);
   `components/calc.css:5`, `components/view3d.css:18`, `pages/projects.css:35` (tags); `components/view3d.css:24`
   (inset `--space-6`).
 - A control's padding changed outside its stylesheet: `components/dock.css:12`, `:18`,
@@ -146,7 +148,7 @@ Type:
 Radii:
 - Raw: `layout.css:212`, `components/calc.css:5`, `components/ranking.css:14`, `pages/beam.css:37` (999 px);
   `components/heat-legend.css:6`, `pages/thermal.css:136` (2 px); `pages/thermal.css:107` (4 px, no token).
-- `components/viewport.css:18`, `:21`: overlay boxes at `--radius-lg`.
+- `components/viewport.css:22`, `:25`: overlay boxes at `--radius-lg`.
 
 Control heights and targets:
 - Off the two heights: `pages/cfd-result.css:36` (23 px), `:43` (`--ctl-h-sm` redefined as 17 px), `pages/cfd.css:45`

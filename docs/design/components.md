@@ -75,9 +75,12 @@ puts it behind an `InfoTip`.
 
 | View | Built from | Overlays |
 | --- | --- | --- |
-| The heat sink (`features/thermal/FieldView.jsx`) | a canvas drawn by `lib/draw/sink3d.js`, turned by `hooks/useCanvas.js`, framed by `.viewport` (`styles/components/viewport.css`) | `.viewport__over--tl` (what it shows, the slice), `--legend` (`HeatLegend`), `--br` (probes, camera views), `.viewport__read` (the pointer's readout) |
+| The heat sink (`features/thermal/FieldView.jsx`) | three.js through `createSinkView` (`lib/sink3d/view.js`), loaded by `features/thermal/useSinkView.js`, under a 2D canvas that carries the marks (`lib/draw/marks.js`) and the pointer, turned by `hooks/useCanvas.js`, framed by `.viewport` (`styles/components/viewport.css`). The CFD's streamlines, and everything where there is no WebGL, are drawn on the 2D canvas alone (`lib/draw/sink3d.js`) | `.viewport__over--tl` (what it shows, the slice), `--legend` (`HeatLegend`), `--br` (flow lines, probes, camera views), `.viewport__read` (the pointer's readout) |
 | CFD (`features/cfd/CfdViewport.jsx`, in `CfdStage`) | three.js through `createViewport` (`lib/view3d/index.js`), styled by `styles/components/view3d.css` | `.cfd-overlay--status`, `.cfd-overlay--bottom` with the layer panel (`.cfd-layers`), the axis gizmo |
 | The fasteners (`features/joint/JointView.jsx`; the bolt pattern's plan in `PatternDrawing.jsx`) | three.js through `createJointViewport` (`lib/joint3d/viewport.js`) drawing `lib/joint3d/model.js`, with CFD's gizmo (`lib/view3d/gizmo.js`) and orbit controls (`lib/view3d/controls.js`), styled by `view3d.css` and `joint3d.css` | the title over the top left (`.joint-view__head`), the axis gizmo, labels as the chart's pill (`.joint3d__label`) and dimensions (`.view3d__dimension`) placed from the model's anchors |
+
+A temperature on a surface is the legend's colour: the light may scale it or lift it slightly toward white, never shift
+its hue, and tone mapping is off. The flow lines are an illustration in two colours of their own (foundations.md).
 
 All three draw on demand, take their colours from the theme and put their controls over the drawing; the heat sink
 and CFD read out what the pointer is on. A new 3D view uses one of them; which one is not settled, so ask.

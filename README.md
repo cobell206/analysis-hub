@@ -138,7 +138,7 @@ The Thermal page shows:
   the air divides between the fins, over the tips and past the sides). In 3D: drag to orbit, pinch or ctrl-scroll to
   zoom, four set views; the solid or the coolant on a temperature scale fitted to it, sliced at an x, y or z to see
   inside; pointing at a part reads its temperature, the hottest and coolest points are marked, and probes can be
-  placed. Beside it on a wide screen, a 2 × 2 of:
+  placed. Flow lines (on or off) illustrate the coolant's way through; they are not a flow solution. Beside it on a wide screen, a 2 × 2 of:
   - the key numbers: the hottest source against its limit, thermal resistance (with how far to trust it: the [trust block](#the-trust-block)), pressure
     drop, flow through the fins, the coolant's rise and the fin efficiency, with the detail behind each info button;
   - the temperatures along the flow (clicking a fin follows it there);
