@@ -38,7 +38,7 @@ nav a:hover{text-decoration:underline}
 
 .model img{filter:drop-shadow(0 3px 3px rgb(var(--sh)/.28)) drop-shadow(-14px 34px 26px rgb(var(--sh)/.34))}
 .hero{position:relative;padding-block:4.4rem 2rem}
-h1{font-family:"Familjen Grotesk","Familjen Fallback",sans-serif;font-size:min(12.75vw,12.2rem);line-height:.8;letter-spacing:-.055em;margin-left:-.05em;padding:.12em 0 .24em .02em;margin-bottom:-.14em;white-space:nowrap;
+h1{font-family:"Familjen Grotesk","Familjen Fallback",sans-serif;font-size:min(17.7vw,17rem);line-height:.8;letter-spacing:-.055em;margin-left:-.05em;padding:.12em 0 .24em .02em;margin-bottom:-.14em;white-space:nowrap;
  color:transparent;background:linear-gradient(var(--h1),var(--h2) 85%);-webkit-background-clip:text;background-clip:text;
  filter:drop-shadow(0 1px 0 rgb(255 255 255/.6)) drop-shadow(-6px 12px 10px rgb(var(--sh)/.28));
  transform:translate3d(calc(var(--mx)*-7px),calc(var(--my)*-4px + var(--s,0)*1px),0)}
@@ -50,7 +50,7 @@ h1{font-family:"Familjen Grotesk","Familjen Fallback",sans-serif;font-size:min(1
 .left.right .model{grid-area:1/4/2/13}
 .left.right .card{grid-area:1/1/2/5}
 
-.hero .model{width:88%;margin:1.5% 0 0 auto}
+.hero .model{width:88%;margin:-1.5% 0 0 auto}
 @media(max-width:70rem){.hero .model{width:100%}}
 @media(max-width:48rem){.hero .model{width:calc(100% + 6vw);margin-inline:-3vw}}
 .card .first{margin:0;font-size:1.25rem;line-height:1.4;color:var(--ink)}
@@ -85,7 +85,6 @@ small{flex:none;font-size:.9375rem;font-weight:400;letter-spacing:0;color:var(--
 @media(max-width:48rem){
  body{font-size:1.0625rem}
  .hero{padding-top:4.6rem}
- h1{font-size:22.5vw;line-height:.86;white-space:normal}
   .left{display:block}
  .hero .card,.left .card,.tunnel .card{position:relative;width:auto;margin:-8% 0 0}
  .window{aspect-ratio:1.25;border-radius:1.6rem;margin-inline:.4rem}

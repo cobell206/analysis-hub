@@ -1,19 +1,20 @@
-# Heat sink designer
+# Analysis Hub
 
-**[Try it in your browser](https://cobell206.github.io/heat-sink-designer/)**, no install needed.
+**[Try it in your browser](https://cobell206.github.io/analysis-hub/)**, no install needed.
 
-This project tests how much thermal analysis a laptop can do with open tools, compared with commercial packages
-(ANSYS Icepak, FloTHERM, 6SigmaET, COMSOL). Its one tool is a heat sink designer: a browser page that solves a
-conjugate heat transfer model of the sink on every change, an HTTP server that exposes the same solver to agents over
-the Model Context Protocol (MCP), and an open-source CFD check that runs in Docker. Every result states how far it can
-be trusted, and the evidence behind that statement is in this repository.
+Mechanical design calculators that run in the browser: heat sinks, [beams](#beam-calculator) and
+[fasteners](#fastener-calculator), with a CFD page and saved projects when run with its server. Agents can use the same
+solvers over the Model Context Protocol (MCP).
 
-The comparison with commercial software, and what still needs it, is in
-[docs/thermal-solver.md §7](docs/thermal-solver.md#7-what-a-laptop-can-do-and-what-needs-paid-software).
+The heat sink tool, the first and largest, tests how much thermal analysis a laptop can do with open tools, compared
+with commercial packages (ANSYS Icepak, FloTHERM, 6SigmaET, COMSOL). It solves a conjugate heat transfer model of the
+sink on every change, and an open-source CFD check runs in Docker. Every result states how far it can be trusted, and
+the evidence behind that statement is in this repository. The comparison with commercial software, and what still needs
+it, is in [docs/thermal-solver.md §7](docs/thermal-solver.md#7-what-a-laptop-can-do-and-what-needs-paid-software).
 
-A second page, the [beam calculator](#beam-calculator) at `/beam`, is a closed-form tool of a different kind: exact
-bending theory, with nothing to calibrate. A third, the [fastener calculator](#fastener-calculator) at `/joints`, is
-closed form too: a preloaded bolted joint or a pinned joint, every way it can fail checked on its own.
+The beam calculator at `/beam` is a closed-form tool of a different kind: exact bending theory, with nothing to
+calibrate. The fastener calculator at `/joints` is closed form too: a preloaded bolted joint or a pinned joint, every
+way it can fail checked on its own.
 
 Version 0.1.0 runs locally for one user or in hosted mode with sign-in. Timings are from an Apple M5 laptop
 (10 cores, 16 GB, arm64).

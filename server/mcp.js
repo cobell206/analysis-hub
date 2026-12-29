@@ -94,7 +94,7 @@ export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = bea
 
 function toolServer(h, b, j, { cfd = null, hosted = false } = {}) {
   const instructions = hosted ? HOSTED_INSTRUCTIONS : INSTRUCTIONS;
-  const server = new McpServer({ name: 'heat-sink-designer', version: '0.1.0' }, { instructions });
+  const server = new McpServer({ name: 'analysis-hub', version: '0.1.0' }, { instructions });
   const localTool = (...args) => { if (!hosted) server.registerTool(...args); };
   server.registerTool('describe_model', {
     title: 'Describe the heat sink model',

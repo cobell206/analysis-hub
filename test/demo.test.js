@@ -36,7 +36,7 @@ const { useSettingsDrawer } = await import('../src/state/settingsDrawer.js');
 const { useBeam } = await import('../src/state/beam.js');
 
 test('the demo recognizes just its three page addresses, with or without a final slash', (t) => {
-  assert.equal(base, '/heat-sink-designer/app/');
+  assert.equal(base, '/analysis-hub/app/');
   t.after(() => { delete globalThis.window; });
   const at = (pathname) => { globalThis.window = { location: { pathname } }; return currentPage(); };
   assert.deepEqual(PAGES.map((p) => p.path), [base, base + 'beam', base + 'joints']);
@@ -76,12 +76,12 @@ test('the three calculators keep their local tools and link back to the same pro
     const html = render(value);
     const nav = html.match(/<header class="navbar glass">.*?<\/header>/)[0];
     const links = [...nav.matchAll(/href="([^"]+)"/g)].map((m) => new URL(m[1], 'https://example.org' + path + '/').pathname);
-    assert.deepEqual(links, [base, base + 'beam', base + 'joints', '/heat-sink-designer/']);
+    assert.deepEqual(links, [base, base + 'beam', base + 'joints', '/analysis-hub/']);
     assert.match(nav, />About<\/span>/);
     assert.doesNotMatch(html, /save-bar|Untitled|Sign in|Projects|agent-cards|aria-label="Design"/);
     if (value === 'thermal') {
       assert.match(html, /id="th-fin-types"/);
-      assert.match(html, /heat-sink-designer#quick-start/);
+      assert.match(html, /analysis-hub#quick-start/);
       assert.doesNotMatch(html, /th-optimization|>CFD<\/button>|Run CFD check/);
     } else assert.ok(html.includes(`id="${value}-optimization"`));
   }

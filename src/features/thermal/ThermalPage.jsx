@@ -34,7 +34,7 @@ function Results({ solve, design, transient, state, runState }) {
   return (
     <Section id="th-field" title="Heat sink" pageTitle hint={<>
       {PAGE_HINT} {FIELD_HINT}
-      {DEMO && <> <a href="https://github.com/cobell206/heat-sink-designer#quick-start">Run the app yourself</a> to optimize heat sinks and check them with CFD.</>}
+      {DEMO && <> <a href="https://github.com/cobell206/analysis-hub#quick-start">Run the app yourself</a> to optimize heat sinks and check them with CFD.</>}
     </>}>
       <Bento className="results">
         <FieldView result={field} design={design} fieldDesign={fieldRun?.design ?? resultDesign} transient={transient} state={fieldState} />

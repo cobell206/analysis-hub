@@ -89,7 +89,7 @@ test('no token: a 401 that says where the metadata is, and the metadata names th
   for (const path of ['/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-protected-resource']) {
     const doc = await (await fetch(base + path)).json();
     // resource is the MCP URL exactly as a user enters it; the first authorization server is the one used
-    assert.deepEqual(doc, { resource: MCP, authorization_servers: [ISSUER], bearer_methods_supported: ['header'], scopes_supported: [SCOPE], resource_name: 'Heat sink designer' });
+    assert.deepEqual(doc, { resource: MCP, authorization_servers: [ISSUER], bearer_methods_supported: ['header'], scopes_supported: [SCOPE], resource_name: 'Analysis Hub' });
   }
 });
 
@@ -131,6 +131,7 @@ test('a signed-in caller gets calculation and read tools, and no one else\'s sta
   ]);
   const init = (await (await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } }, t)).json()).result;
   assert.match(init.instructions, /^This is the hosted service/);
+  assert.equal(init.serverInfo.name, 'analysis-hub');
   const r = await call('evaluate_design', { design: 'default' }, t);
   assert.equal(r.error, null); assert.ok(r.value.metrics.Rth > 0);
   assert.match((await call('current_design', {}, t)).error, /No Thermal page has sent its design/);
