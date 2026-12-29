@@ -6,7 +6,7 @@ included in the repository and keep their own licenses.
 
 ## OpenFOAM: GPL-3.0-or-later
 
-- `cfd/openfoam/contrib/`, except `cfd/openfoam/contrib/apply.py`
+- `cfd/openfoam/contrib/`
 - `cfd/openfoam/patches/`
 
 Changes to OpenFOAM's `develop` branch (https://gitlab.com/openfoam/core/openfoam), containing or derived from its
@@ -14,10 +14,7 @@ source. Copyright the OpenFOAM Foundation, OpenCFD Ltd. and the contributors nam
 Colin Bell. Full text: [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt).
 
 `multiRegionResidualControl.H` is a new file written by Colin Bell. Its header and the first patch carry the placeholder
-`CONTRIBUTOR-NAME`, to be replaced by his name when it is submitted upstream.
-
-`cfd/openfoam/contrib/apply.py` is Colin Bell's own script that applies these changes to an OpenFOAM tree, and is under
-the MIT license.
+`CONTRIBUTOR-NAME`, to be replaced by the author's name when it is submitted upstream.
 
 OpenFOAM itself is not included: `cfd/openfoam/build.sh` downloads and builds it.
 
