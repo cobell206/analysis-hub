@@ -1,126 +1,91 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Heat sink designer: a thermal solver in the browser</title>
-  <meta name="description" content="Temperature, pressure drop and airflow for finned heat sinks, with calculators for beams and bolted joints.">
-  <meta property="og:title" content="Heat sink designer">
-  <meta property="og:description" content="Temperature, pressure drop and airflow for finned heat sinks, with calculators for beams and bolted joints.">
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="https://cobell206.github.io/heat-sink-designer/">
-  <meta property="og:image" content="https://cobell206.github.io/heat-sink-designer/images/share.jpg">
-  <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heat sink designer</title>
+<meta name="description" content="Temperature, pressure drop and airflow for finned heat sinks.">
+<link rel="icon" href="data:,">
+<link rel="canonical" href="https://cobell206.github.io/heat-sink-designer/">
+<meta property="og:title" content="Heat sink designer">
+<meta property="og:description" content="Temperature, pressure drop and airflow for finned heat sinks.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cobell206.github.io/heat-sink-designer/">
+<meta property="og:image" content="https://cobell206.github.io/heat-sink-designer/images/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#e9e2f4">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="page.js"></script>
 </head>
 <body>
-  <header class="hero">
-    <img src="images/hero-2560.webp" srcset="images/hero-1280.webp 1280w, images/hero-2560.webp 2560w" sizes="(max-width: 42rem) 150vw, 100vw"
-         width="2560" height="1440" fetchpriority="high" alt="A heat sink on a circuit board, colored by temperature, with cool air going in one side and warm air coming out the other">
-    <div class="wrap">
-      <a class="glass jump" href="#run">Run your own</a>
-      <div class="glass intro">
-        <h1>Heat sink designer</h1>
-        <p>Temperature, pressure drop and airflow for finned heat sinks, with calculators for beams and bolted joints. Runs in the browser.</p>
-        <div class="actions">
-          <a href="app/">Open the designer</a>
-          <a href="https://github.com/cobell206/heat-sink-designer">Get the code</a>
-        </div>
-      </div>
-    </div>
-  </header>
+<nav class="glass" aria-label="Elsewhere"><a href="https://cobell206.github.io/">Colin Bell</a><a href="https://github.com/cobell206/heat-sink-designer">GitHub</a></nav>
+<div class="page">
+ <main>
+  <section class="hero">
+   <h1>Heat sink designer</h1>
+   <a class="model" tabindex="-1" href="app/"><img src="images/sink-2000.webp" srcset="images/sink-1000.webp 1000w, images/sink-2000.webp 2000w" sizes="(max-width: 70rem) 98vw, 82vw" width="2000" height="1000" fetchpriority="high" alt="A heat sink on a circuit board, colored by temperature, with cool air entering and warm air leaving"></a>
+   <div class="card glass">
+    <p class="first">Temperature, pressure drop and airflow for finned heat sinks.</p>
+    <a class="go" href="app/">Open the designer</a>
+   </div>
+  </section>
 
-  <main class="wrap">
-    <section>
-      <figure>
-        <figcaption>
-          <h2>Try it</h2>
-          <p>A 60 W chip warming its heat sink from 25 °C to 47 °C, at 60 times speed.</p>
-          <p>Fins, material, coolant and fan are under Setup in the <a href="app/">designer</a>. A change solves in about a second.</p>
-        </figcaption>
-        <div class="clip">
-          <video muted loop playsinline preload="metadata" poster="media/tour-poster.webp" width="1200" height="750" aria-label="A heat sink in 3D changing color as it warms up">
-            <source src="media/tour.mp4" type="video/mp4">
-            <source src="media/tour.webm" type="video/webm">
-          </video>
-          <button type="button" aria-label="Play the recording"></button>
-        </div>
-      </figure>
-      <div class="tools">
-        <a href="app/beam">
-          <img src="images/beam.webp" width="1600" height="1000" loading="lazy" alt="A beam with its load, shear, moment, deflection and stress diagrams">
-          <h3>Beams</h3>
-          <p>Shear, moment, deflection and stress, with the hand calculation shown.</p>
-        </a>
-        <a href="app/joints">
-          <img src="images/fasteners.webp" width="1600" height="1000" loading="lazy" alt="A cutaway of a bolted joint with its loads">
-          <h3>Fasteners</h3>
-          <p>Preload and tightening torque for bolts, with failure checks for bolted and pinned joints.</p>
-        </a>
-      </div>
-    </section>
+  <section class="left">
+   <a class="model" tabindex="-1" href="app/#th-fin-types"><img src="images/fins-2000.webp" srcset="images/fins-1000.webp 1000w, images/fins-2000.webp 2000w" sizes="(max-width: 48rem) 92vw, 60vw" width="2000" height="1050" loading="lazy" alt="Three heat sinks colored by temperature: plate, strip and pin fins"></a>
+   <div class="card glass">
+    <h2>Fin types</h2>
+    <p>Plate, offset strip and pin fins, compared on the same base and chip.</p>
+    <a class="go" href="app/#th-fin-types">Compare fin types</a>
+   </div>
+  </section>
 
-    <section>
-      <h2>Accuracy</h2>
-      <p class="lead">Every heat sink result shows its expected error.</p>
-      <div class="checks">
-        <div>
-          <h3>Plate fins in a duct</h3>
-          <p>About 5% on temperature rise, for laminar flow in the calibrated range. Calibrated against OpenFOAM, and within 2% of a published model of a measured sink.</p>
-        </div>
-        <div>
-          <h3>Other heat sinks</h3>
-          <p>10 to 25% for pin fins, strip fins, open sinks, and plate fins outside the calibrated range or in transitional or turbulent flow.</p>
-        </div>
-        <div>
-          <h3>Beams and bolts</h3>
-          <p>Beams match fourteen textbook cases to rounding error. The bolt calculator is a first check, not a design code.</p>
-        </div>
-      </div>
-    </section>
+  <section class="tunnel">
+   <div class="window">
+    <video controls muted loop playsinline preload="metadata" poster="media/tour-poster.webp" width="1200" height="750" aria-label="A heat sink in 3D changing color as it warms up">
+     <source src="media/tour.mp4" type="video/mp4">
+     <source src="media/tour.webm" type="video/webm">
+    </video>
+   </div>
+   <div class="card glass">
+    <h2>Warm-up</h2>
+    <p>A 60 W chip heating its sink from cold, at 60 times speed.</p>
+    <div class="controls"><a class="go" href="app/">Open the solver</a><button class="quiet" id="play" type="button" hidden>Pause</button></div>
+   </div>
+  </section>
 
-    <section id="run">
-      <h2>Run your own</h2>
-      <ol>
-        <li>
-          <h3>Start the app</h3>
-          <p>Needs <a href="https://nodejs.org">Node.js</a> 22.13 or newer. Runs at 127.0.0.1:3100.</p>
-          <pre>git clone https://github.com/cobell206/heat-sink-designer.git
-cd heat-sink-designer
-npm install
-npm run dev</pre>
-        </li>
-        <li>
-          <h3>Optimization, projects and AI agents</h3>
-          <p>A local copy also searches for the coolest or lightest heat sink within set limits, saves work in projects and connects to AI agents. Details are in the <a href="https://github.com/cobell206/heat-sink-designer#mcp-interface">README</a>.</p>
-        </li>
-        <li>
-          <h3>CFD check</h3>
-          <p>Runs a design through OpenFOAM. Needs Docker and a one-time build of about 1 to 1.5 hours on an Apple M5. <a href="https://github.com/cobell206/heat-sink-designer#cfd-check-optional">Setup steps</a>.</p>
-        </li>
-      </ol>
-    </section>
-  </main>
-  <footer class="wrap">
-    <span>By <a href="https://cobell206.github.io/">Colin Bell</a>, under the <a href="https://github.com/cobell206/heat-sink-designer/blob/main/LICENSE">MIT license</a></span>
-    <nav aria-label="More"><a href="https://github.com/cobell206/heat-sink-designer">GitHub</a></nav>
-  </footer>
-  <script>
-    // the clip plays by itself while it is on screen, unless the visitor paused it or asks for less motion
-    const video = document.querySelector('.clip video'), button = document.querySelector('.clip button');
-    const calm = matchMedia('(prefers-reduced-motion: reduce)');
-    let stopped = calm.matches;
-    const update = () => {
-      button.classList.toggle('playing', !video.paused);
-      button.ariaLabel = video.paused ? 'Play the recording' : 'Pause the recording';
-    };
-    const play = () => video.play().catch(update);
-    video.addEventListener('play', update);
-    video.addEventListener('pause', update);
-    button.addEventListener('click', () => { stopped = !video.paused; if (stopped) video.pause(); else play(); });
-    calm.addEventListener('change', () => { stopped = calm.matches; if (stopped) video.pause(); });
-    new IntersectionObserver(([e]) => { if (!e.isIntersecting) video.pause(); else if (!stopped) play(); }, { threshold: .4 }).observe(video);
-  </script>
+  <section class="left right">
+   <a class="model" tabindex="-1" href="app/beam"><img src="images/beam-2000.webp" srcset="images/beam-1000.webp 1000w, images/beam-2000.webp 2000w" sizes="(max-width: 48rem) 92vw, 60vw" width="2000" height="1147" loading="lazy" alt="An I-beam bending under a load, colored by stress"></a>
+   <div class="card glass">
+    <h2>Beams</h2>
+    <p>Shear, moment, deflection and stress, with the hand calculation shown.</p>
+    <a class="go" href="app/beam">Open beams</a>
+   </div>
+  </section>
+
+  <section class="left">
+   <a class="model" tabindex="-1" href="app/joints"><img src="images/bolt-2000.webp" srcset="images/bolt-1000.webp 1000w, images/bolt-2000.webp 2000w" sizes="(max-width: 48rem) 92vw, 60vw" width="2000" height="1260" loading="lazy" alt="A bolted joint cut open to show the threads"></a>
+   <div class="card glass">
+    <h2>Fasteners</h2>
+    <p>Bolted and pinned joints: preload, tightening and failure checks.</p>
+    <a class="go" href="app/joints">Open fasteners</a>
+   </div>
+  </section>
+
+  <section class="early">
+   <div class="who"><h2>Details</h2><p>Every heat sink result shows its expected error in thermal resistance: about 5% for ducted plate fins in the calibrated range, 10 to 25% for other designs.</p></div>
+   <ul class="glass">
+    <li><a href="https://github.com/cobell206/heat-sink-designer#physics-model"><span>Physics model</span><small>README</small></a></li>
+    <li><a href="https://github.com/cobell206/heat-sink-designer#verification-and-validation"><span>Verification and validation</span><small>README</small></a></li>
+    <li id="run"><a href="https://github.com/cobell206/heat-sink-designer#quick-start"><span>Run it locally</span><small>README</small></a></li>
+    <li><a href="https://github.com/cobell206/heat-sink-designer#cfd-check-optional"><span>Check a design with OpenFOAM</span><small>README</small></a></li>
+    <li><a href="https://github.com/cobell206/heat-sink-designer#mcp-interface"><span>Use it with an AI agent</span><small>README</small></a></li>
+    <li><a href="https://github.com/cobell206/heat-sink-designer"><span>Source code</span><small>GitHub</small></a></li>
+   </ul>
+  </section>
+ </main>
+</div>
 </body>
 </html>
