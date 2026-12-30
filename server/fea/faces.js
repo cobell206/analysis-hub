@@ -1,7 +1,9 @@
 // Read a STEP part into a numbered face table and its matching drawing surface.
+// The caller puts the part in its working folder as source.step or source.stp,
+// in lower case, and the folder is mounted into the Gmsh container.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, unlink, writeFile } from 'node:fs/promises';
+import { readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { caseMount } from '../cfd/run.js';
@@ -100,6 +102,7 @@ async function runGmsh(dir, geo, signal) {
     }
     signal?.throwIfAborted();
     const cause = { cause: e };
+    if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw new Error('The part has too many faces to import', cause);
     if (e.killed || e.code === 124) throw new Error('STEP import took more than 5 minutes', cause);
     if (e.code === 137) throw new Error('STEP import ran out of time or memory', cause);
     if (/no such image|unable to find image/i.test(e.stderr)) throw new Error('STEP import needs the Gmsh image', cause);
@@ -110,6 +113,9 @@ async function runGmsh(dir, geo, signal) {
 
 async function importPart(dir, ext, signal) {
   signal?.throwIfAborted();
+  await stat(path.join(dir,'source.'+ext)).catch(() => {
+    throw new Error('Put the part in the working folder as source.'+ext);
+  });
   const name = 'faces-'+randomUUID(), geo = name+'.geo', mesh = name+'.msh';
   const file = path.join(dir,mesh), script = path.join(dir,geo);
   try {
@@ -142,7 +148,14 @@ export async function describePart(dir, ext, { signal } = {}) {
   signal?.throwIfAborted();
   const result = queue.then(() => importPart(dir,ext,signal));
   queue = result.catch(() => {});
-  return result;
+  if (!signal) return result;
+  // A request cancelled while it waits its turn answers at once. Its slot ends when it
+  // reaches the front, because importPart checks the signal before it starts.
+  return Promise.race([result, new Promise((_, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    result.then(() => signal.removeEventListener('abort', stop), () => signal.removeEventListener('abort', stop));
+  })]);
 }
 
 const sameRadius = (a,b) => Math.abs(a-b) <= Math.max(0.01, 0.001*Math.abs(b));
@@ -168,6 +181,8 @@ function resembles(a,b) {
   if (a.normal && !facing(b.normal,a.normal)) return false;
   if (a.axis && !parallel(b.axis,a.axis)) return false;
   if (a.radius != null && !sameRadius(b.radius,a.radius)) return false;
+  // A slope is signed along its own axis: a reversed axis reverses it.
+  if (a.slope != null && Math.abs(a.slope - Math.sign(dot(a.axis,b.axis))*b.slope) > Math.max(0.002, 0.02*Math.abs(a.slope))) return false;
   if (Math.abs(a.area-b.area) > Math.max(0.01, 0.02*a.area)) return false;
   const tolerance = Math.max(0.05, 0.005*length(sub(...a.bounds)));
   return length(sub(a.centre,b.centre)) <= tolerance &&

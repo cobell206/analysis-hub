@@ -1,5 +1,8 @@
 // Exercise face fitting, selection and revision matching with triangles made here.
 import assert from 'node:assert/strict';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { describeMesh, describePart, filterFaces, matchFaces, readSurface } from '../server/fea/faces.js';
 
@@ -100,6 +103,74 @@ test('a common rim does not join stacked cylinders', () => {
   assert.ok(faces.every(f => f.type === 'cylinder'));
 });
 
+test('an oblique rim keeps two pieces of a wall apart, a seam along the axis joins them', () => {
+  // Both pieces of a straight wall meet on a plane tilted 45 degrees from the axis.
+  const data = mesh();
+  const tilt = a => 1 + Math.cos(a);
+  rings(data,1,(a,t) => [2*Math.cos(a),2*Math.sin(a),t*tilt(a)],1);
+  rings(data,2,(a,t) => [2*Math.cos(a),2*Math.sin(a),tilt(a)+t*(2-tilt(a))],1);
+  const { faces } = describeMesh(data);
+  assert.deepEqual(faces.map(f => f.tags),[[1],[2]]);
+  const joined = mesh();
+  const wall = (a,t) => [2*Math.cos(a),2*Math.sin(a),3*t];
+  rings(joined,1,wall,3,{ end: Math.PI, inward: true });
+  rings(joined,2,wall,3,{ start: Math.PI, inward: true });
+  assert.deepEqual(describeMesh(joined).faces.map(f => f.tags),[[1,2]]);
+});
+
+test('seam nodes either side of a rounding boundary still join a split hole', () => {
+  // 3e-7 sits on a cell edge of a 1e-8 grid and 3.05e-7 on the edge of a rounded one: a 1e-12 shift crosses either.
+  for (const offset of [3e-7, 3.05e-7]) {
+    const data = mesh();
+    const wall = (shift,a,t) => [3.3*Math.cos(a),offset+shift+3.3*Math.sin(a),5*t];
+    rings(data,70,(a,t) => wall(-1e-12,a,t),3,{ end: Math.PI, inward: true });
+    rings(data,20,(a,t) => wall(1e-12,a,t),3,{ start: Math.PI, inward: true });
+    const { faces } = describeMesh(data);
+    assert.equal(faces.length,1);
+    assert.deepEqual(faces[0].tags,[20,70]);
+    assert.equal(faces[0].concave,true);
+  }
+});
+
+test('a socket and a ball of one size are different spheres', () => {
+  const data = mesh();
+  const dome = (x,a,t) => [x+Math.cos(a)*Math.sin(t*Math.PI/2),Math.sin(a)*Math.sin(t*Math.PI/2),-Math.cos(t*Math.PI/2)];
+  rings(data,1,(a,t) => dome(0,a,t),6);
+  rings(data,2,(a,t) => dome(10,a,t),6,{ inward: true });
+  const { faces } = describeMesh(data);
+  assert.deepEqual(faces.map(f => [f.type,f.concave]),[['sphere',false],['sphere',true]]);
+  assert.notEqual(faces[0].group,faces[1].group);
+  assert.deepEqual(filterFaces(faces,{ type: 'sphere', concave: true }),[faces[1]]);
+  assert.deepEqual(matchFaces([faces[0]],[faces[1]]),{ matched: [], missing: [faces[0]], ambiguous: [] });
+});
+
+test('a cone with its taper reversed is not the same face', () => {
+  const taper = (from,to) => {
+    const data = mesh();
+    rings(data,1,(a,t) => [(from+(to-from)*t)*Math.cos(a),(from+(to-from)*t)*Math.sin(a),t],4);
+    return describeMesh(data).faces[0];
+  };
+  const [wide,again,narrow] = [taper(4,5),taper(4,5),taper(5,4)];
+  assert.equal(wide.type,'cone');
+  assert.ok(wide.slope * narrow.slope < 0);
+  assert.equal(matchFaces([wide],[again]).matched.length,1);
+  const result = matchFaces([wide],[narrow]);
+  assert.deepEqual(result,{ matched: [], missing: [wide], ambiguous: [] });
+});
+
+test('a part far from the origin is reported, one near it is not', () => {
+  const far = at => {
+    const data = mesh();
+    cube(data,at,at+100,1,false);
+    return describeMesh(data).problems;
+  };
+  assert.deepEqual(far(100_000),[]);
+  assert.ok(far(1e7).some(p => p.includes('far from the origin')));
+  const thin = mesh();
+  cube(thin,1e8,1e8+1,1,false);
+  assert.ok(describeMesh(thin).problems.some(p => p.includes('far from the origin')));
+});
+
 test('fit a tilted cylinder, a cone and a sphere, and reject an oval', () => {
   const data = mesh();
   const q = Math.SQRT1_2;
@@ -135,7 +206,8 @@ test('filter by signed normal and match by geometry across changed ids', () => {
 
 test('read tagged midpoints, keep CAD measurements and report missing faces', () => {
   const data = readSurface(`$Nodes
-6
+7
+10 2 2 0
 1 0 0 0
 8 2 0 0
 9 0 2 0
@@ -144,22 +216,87 @@ test('read tagged midpoints, keep CAD measurements and report missing faces', ()
 4 0 1 0
 $EndNodes
 $Elements
-2
+3
 1 1 2 0 3 1 8
 2 9 2 0 25 1 8 9 2 3 4
+3 2 2 0 26 8 10 9
 $EndElements`);
   const metrics = new Map([[25,{ area: 2.01, centre: [0.7,0.7,0] }],[30,{ area: 1, centre: [0,0,0] }]]);
   const part = describeMesh(data,{ solids: 0, metrics });
   assert.deepEqual(part.faces[0].tags,[25]);
   assert.equal(part.faces[0].area,2.01);
   assert.deepEqual(part.faces[0].centre,[0.7,0.7,0]);
-  assert.deepEqual(Array.from(part.surface.faceIds),[1,1,1,1]);
+  assert.deepEqual(Array.from(part.surface.faceIds),[1,1,1,1,2]);
+  assert.deepEqual(part.faces.map(f => f.tags),[[25],[26]]);
   assert.ok(part.problems.some(p => p.includes('No solid')));
   assert.ok(part.problems.some(p => p.includes('Face 30')));
   assert.ok(describeMesh(mesh(),{ solids: 2 }).problems.some(p => p.includes('more than one solid')));
 });
 
+test('refuse a malformed mesh', () => {
+  const ok = `$Nodes
+3
+1 0 0 0
+2 1 0 0
+3 0 1 0
+$EndNodes
+$Elements
+1
+1 2 2 0 7 1 2 3
+$EndElements`;
+  assert.deepEqual(readSurface(ok).faceIds,[7]);
+  assert.throws(() => readSurface(ok.replace('$EndNodes\n','')),/STEP mesh/);
+  assert.throws(() => readSurface(ok.replace('1 2 3\n','1 2 9\n')),/STEP triangles/);
+  assert.throws(() => readSurface(ok.replace('0 7','0 0')),/STEP triangles/);
+});
+
 test('reject STL and a cancelled request before starting Docker', async () => {
   await assert.rejects(describePart('.', 'stl'),/STL.*STEP/);
   await assert.rejects(describePart('.', 'step', { signal: AbortSignal.abort() }),{ name: 'AbortError' });
+});
+
+// A stand-in docker that fills the output buffer or runs slowly, to reach the error paths.
+async function withFakeDocker(mode, run) {
+  const dir = await mkdtemp(path.join(tmpdir(),'fea-fake-'));
+  const old = { PATH: process.env.PATH, mode: process.env.FAKE_DOCKER };
+  try {
+    await writeFile(path.join(dir,'docker'),`#!/bin/sh
+[ "$1" = run ] || exit 0
+case "$FAKE_DOCKER" in
+  big) head -c 9000000 /dev/zero | tr '\\0' x ;;
+  slow) sleep 2; exit 1 ;;
+esac
+`);
+    await chmod(path.join(dir,'docker'),0o755);
+    await writeFile(path.join(dir,'source.step'),'');
+    process.env.PATH = dir+path.delimiter+old.PATH;
+    process.env.FAKE_DOCKER = mode;
+    await run(dir);
+  } finally {
+    process.env.PATH = old.PATH;
+    if (old.mode === undefined) delete process.env.FAKE_DOCKER; else process.env.FAKE_DOCKER = old.mode;
+    await rm(dir,{ recursive: true, force: true });
+  }
+}
+
+test('say what is wrong when the part is missing or has too many faces', async () => {
+  const empty = await mkdtemp(path.join(tmpdir(),'fea-empty-'));
+  try {
+    await assert.rejects(describePart(empty,'step'),/source\.step/);
+  } finally {
+    await rm(empty,{ recursive: true, force: true });
+  }
+  await withFakeDocker('big', dir => assert.rejects(describePart(dir,'STEP'),/too many faces/));
+});
+
+test('a request cancelled in the queue answers at once', async () => {
+  await withFakeDocker('slow', async dir => {
+    const first = describePart(dir,'step');
+    const stop = new AbortController(), began = Date.now();
+    const second = describePart(dir,'step',{ signal: stop.signal });
+    setTimeout(() => stop.abort(),50);
+    await assert.rejects(second,{ name: 'AbortError' });
+    assert.ok(Date.now()-began < 1000);
+    await assert.rejects(first,/Could not mesh/);
+  });
 });

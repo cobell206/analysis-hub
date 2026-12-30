@@ -125,7 +125,9 @@ export function fitFace(points, facets, centre, span) {
   if (sphere) {
     const origin = sphere.slice(0,3), radius = Math.sqrt(sphere[3] + dot(origin,origin));
     if (local.every(p => Math.abs(length(sub(p,origin)) - radius) <= tolerance)) {
-      return { type: 'sphere', radius: radius * span, origin: add(centre, scale(origin,span)) };
+      // Outward normals of a ball point away from its centre. A socket's point toward it.
+      const signed = facets.reduce((sum, t) => sum + dot(t.vector, sub(scale(sub(t.centre,centre), 1/span), origin)), 0);
+      return { type: 'sphere', radius: radius * span, origin: add(centre, scale(origin,span)), concave: signed < 0 };
     }
   }
   return { type: 'other' };

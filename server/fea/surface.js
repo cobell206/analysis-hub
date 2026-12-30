@@ -100,16 +100,27 @@ function sameWall(a, b) {
   if (f.concave !== g.concave || length(cross(f.axis,g.axis)) > 1e-4) return false;
   const tolerance = Math.max(0.001, f.radius * 1e-4);
   if (Math.abs(f.radius-g.radius) > tolerance || length(cross(sub(f.origin,g.origin),f.axis)) > tolerance) return false;
-  // A common rim is not a seam. Look for shared points at different heights.
-  let height;
-  for (const p of a.vertices) {
-    if (!b.vertices.has(p)) continue;
-    const z = dot(p,f.axis);
-    height ??= z;
-    if (Math.abs(z-height) > tolerance) return true;
+  // A rim, square or oblique, is not a seam: only a shared mesh edge that runs
+  // along the axis joins two pieces of one wall.
+  const edges = b.edges ??= edgeKeys(b.facets);
+  for (const [p,q,key] of edgeList(a.facets)) {
+    if (!edges.has(key)) continue;
+    const along = sub(q,p), size = length(along);
+    if (size > 0 && length(cross(along,f.axis)) <= 1e-3*size) return true;
   }
   return false;
 }
+
+function* edgeList(facets) {
+  for (const t of facets) {
+    for (let i = 0; i < 3; i++) {
+      const a = t.ids[i], b = t.ids[(i+1)%3];
+      yield [t.points[i], t.points[(i+1)%3], a < b ? a+','+b : b+','+a];
+    }
+  }
+}
+
+const edgeKeys = facets => new Set(Array.from(edgeList(facets), edge => edge[2]));
 
 function mergeWalls(parts, metrics) {
   const result = [], used = new Set();
@@ -144,7 +155,8 @@ function groupFaces(faces) {
     const index = direction?.findIndex(x => Math.abs(x) > 0.99985);
     const along = index >= 0 ? (normal && normal[index] < 0 ? '-' : '') + 'xyz'[index]
       : direction?.map(x => +x.toFixed(3)).join(', ');
-    const name = type === 'cylinder' ? (concave ? 'hole' : 'boss') : type === 'other' ? 'other face' : type;
+    const name = type === 'cylinder' ? (concave ? 'hole' : 'boss') : type === 'sphere' ? (concave ? 'socket' : 'ball')
+      : type === 'other' ? 'other face' : type;
     const detail = [radius && 'Ø'+ +(radius*2).toPrecision(5), along && (normal ? 'facing ' : 'along ')+along]
       .filter(Boolean).join(', ');
     const key = name + ':' + detail;
@@ -157,6 +169,16 @@ function groupFaces(faces) {
   }
 }
 
+const WELD = 1e-8;
+
+// The drawing surface holds single precision positions. Their spacing at the
+// part's largest coordinate must stay below the fit tolerance (0.01% of the size).
+function precisionProblem(box, size) {
+  const reach = Math.max(...box.flat().map(Math.abs));
+  const step = reach > 0 ? 2 ** (Math.floor(Math.log2(reach)) - 23) : 0;
+  return step > 1e-4 * length(size) ? 'The part is so far from the origin that the drawing loses detail. Move it nearer the origin' : null;
+}
+
 // Input faceIds are CAD tags. Output faceIds index the merged faces by their
 // one-based ids. Keep doubles until the fit is done, even for a part far from zero.
 export function describeMesh({ positions, triangles, faceIds }, { solids = 1, volume, metrics = new Map() } = {}) {
@@ -167,13 +189,25 @@ export function describeMesh({ positions, triangles, faceIds }, { solids = 1, vo
   const vertex = index => {
     if (vertexIds.has(index)) return vertexIds.get(index);
     const p = Array.from(positions.slice(3*index, 3*index+3));
-    // The two ends of a periodic curve can differ by a few rounding errors.
-    const key = p.map(x => Math.round(x * 1e8)).join(',');
-    if (!indices.has(key)) {
-      indices.set(key, points.length);
+    // The two ends of a periodic curve can differ by a few rounding errors, and
+    // those can fall either side of a cell edge: look in the neighbouring cells too.
+    const cell = p.map(x => Math.floor(x / WELD));
+    let id;
+    for (let i = -1; i <= 1 && id === undefined; i++) {
+      for (let j = -1; j <= 1 && id === undefined; j++) {
+        for (let k = -1; k <= 1 && id === undefined; k++) {
+          id = (indices.get((cell[0]+i)+','+(cell[1]+j)+','+(cell[2]+k)) ?? [])
+            .find(other => points[other].every((x,n) => Math.abs(x-p[n]) <= WELD));
+        }
+      }
+    }
+    if (id === undefined) {
+      id = points.length;
+      const key = cell.join(',');
+      if (!indices.has(key)) indices.set(key, []);
+      indices.get(key).push(id);
       points.push(p);
     }
-    const id = indices.get(key);
     vertexIds.set(index,id);
     return id;
   };
@@ -202,6 +236,8 @@ export function describeMesh({ positions, triangles, faceIds }, { solids = 1, vo
   });
   groupFaces(faces);
   const box = points.length ? bounds(points) : [[0,0,0],[0,0,0]];
+  const far = precisionProblem(box, sub(box[1],box[0]));
+  if (far) problems.push(far);
   const surface = {
     positions: Float32Array.from(points.flat()), triangles: Uint32Array.from(facets.flatMap(t => t.ids)),
     faceIds: Uint32Array.from(facets, t => t.id), stress: new Float32Array(points.length),
