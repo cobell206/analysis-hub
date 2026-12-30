@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { cornerVolume, meshScript, meshVolume, readMesh } from '../server/fea/mesh.js';
 import { compareMeshes, runContainer, solvePart } from '../server/fea/solve.js';
 
 const image = process.env.FEA_IMAGE || 'analysis/fea';
@@ -16,7 +17,7 @@ const end = (x,y,z) => [x,0,0,x,y,z];
 const disk = (z,r) => [-r,-r,z,r,r,z];
 
 // Reimport the STEP before selecting faces because the export can renumber them.
-async function part(t, shape, base, loaded, mesh, loads, onStress) {
+async function part(t, shape, base, loaded, mesh, loads, onStress, extra = {}) {
   const dir = await mkdtemp('fea-test-');
   t.after(() => rm(dir, { recursive: true, force: true }));
   const geo = async (name, script) => {
@@ -44,8 +45,9 @@ ${select('loaded', loaded)}`);
     source: 'source.step', material, mesh, solver: 'auto',
     supports: [{ name: 'base', type: 'fixed', tags: fixed }],
     cases: loads.map((load,i) => ({ name: 'case ' + i, loads: [{ ...load, tags: selected }] })),
+    ...extra.request,
   };
-  return solvePart(dir, request, { image, onStress });
+  return solvePart(dir, request, { image, onStress, ...extra.options });
 }
 
 function samples(result, index, measure) {
@@ -150,6 +152,45 @@ BooleanUnion{ Volume{1}; Delete; }{ Volume{2,5}; Delete; }`;
   t.diagnostic('rounded corner MPa ' + inCorner(c).stress + ' then ' + inCorner(d).stress);
   assert.equal(inCorner(d).sharpCorner, false);
   assert.ok(Math.abs(inCorner(d).stress/inCorner(c).stress - 1) < 0.05);
+});
+
+// A coarse disk is a 14-sided polygon to the corner nodes, 3% short, but the curved elements fill it.
+test('a coarse round part passes the volume check by its curved volume only', { skip }, async t => {
+  const dir = await mkdtemp('fea-test-');
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'build.geo'), 'SetFactory("OpenCASCADE");\nCylinder(1) = {0,0,0,0,0,10,10};\nSave "source.step";\n');
+  await runContainer(dir, ['gmsh','-nopopup','-parse_and_exit','build.geo'], { image });
+  await writeFile(join(dir, 'part.geo'), meshScript({ size: 12, minSize: 6 }));
+  const { log } = await runContainer(dir, ['gmsh','-nt','1','-nopopup','-v','4','-parse_and_exit','part.geo'], { image });
+  const mesh = readMesh(await readFile(join(dir, 'part.msh'), 'utf8'));
+  const cad = Number(log.match(/CAD volume ([\d.eE+-]+)/)[1]);
+  t.diagnostic('corner volume ' + cornerVolume(mesh)/cad + ' curved volume ' + meshVolume(mesh)/cad + ' of CAD');
+  assert.ok(Math.abs(cornerVolume(mesh)/cad - 1) > 0.01);
+  assert.ok(Math.abs(meshVolume(mesh)/cad - 1) <= 0.01);
+});
+
+// RF at a fixed node includes the load applied there, so a load face that shares edge nodes with the support must still balance.
+test('a loaded face that touches the support still balances', { skip }, async t => {
+  const F = 1000;
+  // The top face and the fixed end share an edge, a large share of a 10 mm cube's nodes.
+  const result = await part(t, box(10,10,10), [0,0,0,0,10,10], [0,0,10,10,10,10], { size: 2, minSize: 2 },
+    [{ type: 'force', vector: [0,0,-F] }]);
+  const [{ imbalance, reactions, applied }] = result.cases;
+  t.diagnostic('imbalance ' + imbalance + ' reactions ' + reactions);
+  assert.ok(imbalance < 1e-4);
+  assert.ok(Math.abs(reactions[2]/F - 1) < 1e-4 && Math.abs(applied[2]/F + 1) < 1e-6);
+});
+
+test('the iterative solver reports its iterations, and a short limit stops the job', { skip }, async t => {
+  const lines = [];
+  const result = await part(t, box(100,10,10), end(0,10,10), end(100,10,10), { size: 2, minSize: 2 },
+    [{ type: 'force', vector: [1000,0,0] }], undefined,
+    { request: { solver: 'iterative' }, options: { onProgress: line => lines.push(line) } });
+  assert.equal(result.solver, 'iterative');
+  assert.ok(lines.filter(l => /^iteration= \d+/.test(l)).length > 3, lines.slice(0, 5).join('|'));
+  await assert.rejects(part(t, box(100,10,10), end(0,10,10), end(100,10,10), { size: 0.7, minSize: 0.7 },
+    [{ type: 'force', vector: [1000,0,0] }], undefined, { request: { limitSeconds: 2 } }),
+  /passed its time limit: use a coarser mesh/);
 });
 
 // Abort a running container the way a cancelled job does and check it is gone, not left running.

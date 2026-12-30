@@ -1,6 +1,7 @@
 // Consistent surface loads, linear static steps and CalculiX results.
 import { cross, dot, sub, surfaceMesh } from './mesh.js';
 
+export const balanceMessage = 'reactions do not balance the loads';
 const zero = () => [0,0,0];
 const scale = (a, k) => a.map(v => v*k);
 const add = (a, b, k = 1) => {
@@ -203,9 +204,18 @@ function balance(points, appliedLoads, external) {
   // Roundoff in a self-balanced load is not a meaningful reference force.
   const net = Math.hypot(...applied);
   const forceReference = net > 1e-10*forceScale ? net : forceScale;
-  const torqueReference = appliedTorque > 1e-10*torqueScale ? appliedTorque : torqueScale;
+  // Reactions are printed to seven digits. A load whose line of action nearly
+  // passes through the reference node has almost no moment to compare with, so
+  // the moment also gets a floor of the force scale times the part size.
+  let low = points[1], high = points[1];
+  for (const p of points.slice(1)) {
+    low = low.map((v,i) => Math.min(v, p[i]));
+    high = high.map((v,i) => Math.max(v, p[i]));
+  }
+  const floor = 1e-3*forceScale*Math.hypot(...sub(high, low));
+  const torqueReference = Math.max(appliedTorque > 1e-10*torqueScale ? appliedTorque : torqueScale, floor);
   const imbalance = Math.max(residual/(forceReference || 1), Math.hypot(...torque)/(torqueReference || forceScale || 1));
-  if (!(imbalance <= 0.01)) throw Error('reactions do not balance the loads');
+  if (!(imbalance <= 0.01)) throw Object.assign(Error(balanceMessage), { imbalance });
   return { applied, reactions, imbalance };
 }
 
@@ -252,54 +262,65 @@ function peaks(mesh, stress, fixed, size, corners) {
   return peaks;
 }
 
-export function readResults(mesh, job, frd, dat, size, onStress) {
+// Reads the .frd one line at a time: feed each line to `line`, then call `finish`.
+export function resultsReader(mesh, job, dat, size, onStress) {
   const { ids, positions, triangles, faceIds } = surfaceMesh(mesh);
   const forces = readForces(dat, job.fixed), corners = insideCorners(mesh);
   const cases = [], fields = [];
   const count = mesh.points.length;
   let mode, displacement, stress, seen, maximum;
-  for (const line of frd.split(/\r?\n/)) {
-    if (line.startsWith(' -4')) {
-      mode = line.slice(5,13).trim();
-      if (mode === 'DISP') {
-        displacement = new Float32Array(positions.length);
-        maximum = 0;
+  return {
+    line(line) {
+      if (line.startsWith(' -4')) {
+        mode = line.slice(5,13).trim();
+        if (mode === 'DISP') {
+          displacement = new Float32Array(positions.length);
+          maximum = 0;
+        }
+        if (mode === 'STRESS') stress = new Float64Array(count);
+        seen = new Set();
+      } else if (line.startsWith(' -1') && ['DISP','STRESS'].includes(mode)) {
+        const n = Number(line.slice(3,13));
+        const values = [];
+        for (let i = 0; i < (mode === 'DISP' ? 3 : 6); i++) {
+          const field = line.slice(13+12*i, 25+12*i).trim();
+          values.push(field ? Number(field) : NaN);
+        }
+        if (!mesh.points[n] || seen.has(n) || !values.every(Number.isFinite)) throw Error('invalid solver results');
+        seen.add(n);
+        if (mode === 'DISP') {
+          maximum = Math.max(maximum, Math.hypot(...values));
+          if (ids.has(n)) displacement.set(values, 3*ids.get(n));
+        } else {
+          stress[n] = vonMises(values);
+          // Allow component checks without keeping six more arrays per case.
+          onStress?.(mesh.points[n], values, cases.length);
+        }
+      } else if (line.startsWith(' -3') && ['DISP','STRESS'].includes(mode)) {
+        if (seen.size !== count-1) throw Error('missing solver results');
+        if (mode === 'STRESS') {
+          const step = job.cases[cases.length];
+          if (!step || !displacement || !forces[cases.length]) throw Error('missing solver results');
+          const top = peaks(mesh, stress, job.fixed, size, corners);
+          cases.push({ name: step.name, maxStress: top[0].stress, maxDisplacement: maximum, peaks: top,
+            ...balance(mesh.points, step.forces, forces[cases.length]) });
+          const surfaceStress = new Float32Array(ids.size);
+          for (const [n,i] of ids) surfaceStress[i] = stress[n];
+          fields.push({ stress: surfaceStress, displacement });
+          displacement = null;
+        }
+        mode = null;
       }
-      if (mode === 'STRESS') stress = new Float64Array(count);
-      seen = new Set();
-    } else if (line.startsWith(' -1') && ['DISP','STRESS'].includes(mode)) {
-      const n = Number(line.slice(3,13));
-      const values = [];
-      for (let i = 0; i < (mode === 'DISP' ? 3 : 6); i++) {
-        const field = line.slice(13+12*i, 25+12*i).trim();
-        values.push(field ? Number(field) : NaN);
-      }
-      if (!mesh.points[n] || seen.has(n) || !values.every(Number.isFinite)) throw Error('invalid solver results');
-      seen.add(n);
-      if (mode === 'DISP') {
-        maximum = Math.max(maximum, Math.hypot(...values));
-        if (ids.has(n)) displacement.set(values, 3*ids.get(n));
-      } else {
-        stress[n] = vonMises(values);
-        // Allow component checks without keeping six more arrays per case.
-        onStress?.(mesh.points[n], values, cases.length);
-      }
-    } else if (line.startsWith(' -3') && ['DISP','STRESS'].includes(mode)) {
-      if (seen.size !== count-1) throw Error('missing solver results');
-      if (mode === 'STRESS') {
-        const step = job.cases[cases.length];
-        if (!step || !displacement || !forces[cases.length]) throw Error('missing solver results');
-        const top = peaks(mesh, stress, job.fixed, size, corners);
-        cases.push({ name: step.name, maxStress: top[0].stress, maxDisplacement: maximum, peaks: top,
-          ...balance(mesh.points, step.forces, forces[cases.length]) });
-        const surfaceStress = new Float32Array(ids.size);
-        for (const [n,i] of ids) surfaceStress[i] = stress[n];
-        fields.push({ stress: surfaceStress, displacement });
-        displacement = null;
-      }
-      mode = null;
-    }
-  }
-  if (cases.length !== job.cases.length || cases.length !== forces.length) throw Error('missing solver results');
-  return { cases, surface: { positions, triangles, faceIds, cases: fields } };
+    },
+    finish() {
+      if (cases.length !== job.cases.length || cases.length !== forces.length) throw Error('missing solver results');
+      return { cases, surface: { positions, triangles, faceIds, cases: fields } };
+    },
+  };
+}
+
+export function readResults(mesh, job, frd, dat, size, onStress) {
+  const reader = resultsReader(mesh, job, dat, size, onStress);
+  for (const line of frd.split(/\r?\n/)) reader.line(line);
+  return reader.finish();
 }

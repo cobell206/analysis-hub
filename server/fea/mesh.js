@@ -39,21 +39,47 @@ Save "part.msh";
 // Gmsh orders the last two edges as 34, 24. Keep that order until writing the deck.
 const edges = [[0,1], [1,2], [2,0], [0,3], [2,3], [1,3]];
 const vertices = [0,1,2,3];
-const samples = [
-  [0.25,0.25,0.25,0.25],
-  ...vertices.map(i => vertices.map(j => Number(i === j))),
-  ...edges.map(edge => vertices.map(i => edge.includes(i) ? 0.5 : 0)),
-];
-// The Jacobian is linear in the barycentric coordinates. Check the corners,
-// edge midpoints and centre as well as the points used for integration.
-for (const i of vertices) samples.push(vertices.map(j => i === j ? 0.5854101966 : 0.1381966011));
-const gradients = samples.map(l => [1,2,3].map(k => {
-  const d = vertices.map(i => i === k ? 1 : i === 0 ? -1 : 0);
+// Each Jacobian column of a quadratic tetrahedron is linear in the barycentric
+// coordinates, so its determinant is a cubic. Write that cubic in the Bernstein
+// basis: its 20 coefficients bound it from below everywhere in the element, and
+// their mean is its integral, the element's exact volume times six.
+// gradients[i][k] holds the derivatives of the ten shape functions along edge
+// 0 to k at corner i.
+const gradients = vertices.map(i => [1,2,3].map(k => {
+  const d = vertices.map(m => m === k ? 1 : m === 0 ? -1 : 0);
+  const l = vertices.map(m => Number(m === i));
   return [
-    ...vertices.map(i => (4*l[i] - 1)*d[i]),
+    ...vertices.map(m => (4*l[m] - 1)*d[m]),
     ...edges.map(([a,b]) => 4*(d[a]*l[b] + l[a]*d[b])),
   ];
 }));
+const triple = (a, b, c) => dot(cross(a, b), c);
+const multisets = [];
+for (const i of vertices) for (let j = i; j < 4; j++) for (let k = j; k < 4; k++) multisets.push([i,j,k]);
+const orders = ([i,j,k]) => [...new Set([[i,j,k], [i,k,j], [j,i,k], [j,k,i], [k,i,j], [k,j,i]].map(o => o.join()))]
+  .map(o => o.split(',').map(Number));
+const arrangements = multisets.map(orders);
+
+// Jacobian columns at the four corners.
+function cornerColumns(p) {
+  return [0,1,2].map(k => vertices.map(i => [0,1,2].map(c => {
+    let value = 0;
+    for (let j = 0; j < 10; j++) value += gradients[i][k][j]*p[j][c];
+    return value;
+  })));
+}
+
+export function jacobianCoefficients(p) {
+  const columns = cornerColumns(p);
+  return arrangements.map(list => {
+    let sum = 0;
+    for (const [i,j,k] of list) sum += triple(columns[0][i], columns[1][j], columns[2][k]);
+    return sum/list.length;
+  });
+}
+
+const isStraight = (p, volume) => edges.every(([a,b], k) =>
+  Math.hypot(...p[4+k].map((v,i) => v - (p[a][i] + p[b][i])/2)) < 1e-10*Math.cbrt(volume));
 
 function straighten(points, tets) {
   const changed = new Set();
@@ -61,19 +87,11 @@ function straighten(points, tets) {
     let repaired = false;
     for (const tet of tets) {
       const p = tet.map(n => points[n]);
-      const volume = dot(cross(sub(p[1], p[0]), sub(p[2], p[0])), sub(p[3], p[0]));
+      const volume = triple(sub(p[1], p[0]), sub(p[2], p[0]), sub(p[3], p[0]));
       if (!(volume > 0)) throw Error('meshing failed');
-      const offsets = edges.map(([a,b], k) => p[4+k].map((v,i) => v - (p[a][i] + p[b][i])/2));
-      if (offsets.every(o => Math.hypot(...o) < 1e-10*Math.cbrt(volume))) continue;
-      const folded = gradients.some(g => {
-        const columns = g.map(d => [0,1,2].map(i => {
-          let value = 0;
-          for (let j = 1; j < 10; j++) value += d[j]*(p[j][i] - p[0][i]);
-          return value;
-        }));
-        return dot(cross(columns[0], columns[1]), columns[2]) < 0.05*volume;
-      });
-      if (!folded) continue;
+      if (isStraight(p, volume)) continue;
+      // Every coefficient above a fraction of the straight element's proves the Jacobian positive throughout.
+      if (Math.min(...jacobianCoefficients(p)) >= 0.05*volume) continue;
       // A shared midpoint must move for every incident element.
       edges.forEach(([a,b], k) => {
         points[tet[4+k]] = p[a].map((v,i) => (v + p[b][i])/2);
@@ -158,11 +176,21 @@ export function surfaceMesh({ points, faces }) {
   return { ids, positions, triangles, faceIds };
 }
 
-// Straight-edged volume. Curved faces differ from it by far less than a missing piece would.
+// Volume of the curved elements as solved: the integral of each Jacobian determinant.
 export function meshVolume({ points, tets }) {
   let volume = 0;
-  for (const [a,b,c,d] of tets) {
-    volume += dot(cross(sub(points[b], points[a]), sub(points[c], points[a])), sub(points[d], points[a]))/6;
+  for (const tet of tets) {
+    const p = tet.map(n => points[n]);
+    const six = triple(sub(p[1], p[0]), sub(p[2], p[0]), sub(p[3], p[0]));
+    const coefficients = isStraight(p, six) ? null : jacobianCoefficients(p);
+    volume += (coefficients ? coefficients.reduce((sum, c) => sum + c, 0)/coefficients.length : six)/6;
   }
+  return volume;
+}
+
+// Volume with straight edges, which misses the sliver of every curved face.
+export function cornerVolume({ points, tets }) {
+  let volume = 0;
+  for (const [a,b,c,d] of tets) volume += triple(sub(points[b], points[a]), sub(points[c], points[a]), sub(points[d], points[a]))/6;
   return volume;
 }
