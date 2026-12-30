@@ -29,13 +29,27 @@ function visibleCentres({ owner, stride, faceIds }, labels) {
   return centres;
 }
 
-function visiblePoint({ stride, owner, depth, normals, faceIds }, [x, y, z], faceId) {
+function visiblePoint({ stride, owner, depth, normals, faceIds }, [x, y, z], faceId, reach) {
+  const matches = (i) => owner[i] && (faceId === undefined || faceIds[owner[i] - 1] === faceId);
   const col = Math.floor(x), row = Math.floor(y), i = row * stride + col;
-  if (col < 0 || col >= stride || !owner[i] || (faceId !== undefined && faceIds[owner[i] - 1] !== faceId)) return;
-  const j = 3 * (owner[i] - 1);
-  // Compare with the triangle's plane at the exact point, even on a steep slope.
-  const offset = normals[j] * (x - col - 0.5) + normals[j + 1] * (y - row - 0.5) + normals[j + 2] * (z - depth[i]);
-  if (Math.abs(offset) < 0.01) return [col >> 1, row >> 1];
+  if (col >= 0 && col < stride && matches(i)) {
+    const j = 3 * (owner[i] - 1);
+    // Compare with the triangle's plane at the exact point, even on a steep slope.
+    const offset = normals[j] * (x - col - 0.5) + normals[j + 1] * (y - row - 0.5) + normals[j + 2] * (z - depth[i]);
+    if (Math.abs(offset) < 0.01) return [col >> 1, row >> 1];
+  }
+  // Otherwise take the nearest visible sample of the face within reach.
+  const rows = owner.length / stride;
+  let best = reach * reach, found;
+  for (let r = Math.max(0, Math.floor(y - reach)); r <= Math.min(rows - 1, Math.ceil(y + reach)); r++) {
+    for (let c = Math.max(0, Math.floor(x - reach)); c <= Math.min(stride - 1, Math.ceil(x + reach)); c++) {
+      const k = r * stride + c;
+      if (!matches(k)) continue;
+      const distance = (c + 0.5 - x) ** 2 + (r + 0.5 - y) ** 2 + (depth[k] - z) ** 2;
+      if (distance <= best) { best = distance; found = [c >> 1, r >> 1]; }
+    }
+  }
+  return found;
 }
 
 function place(image, anchor, value, occupied) {
@@ -67,11 +81,11 @@ function leader(image, { anchor: [x, y], left, top, right, bottom }, border) {
   else rect(image, x - 1, y - 1, 3, 3, image.ink);
 }
 
-export function drawLabels(image, samples, project, labels) {
+export function drawLabels(image, samples, { at: project, reach }, labels) {
   const centres = visibleCentres(samples, labels), visible = [];
   for (const { faceId, at, text: value } of labels) {
     if (!value) continue;
-    const anchor = at ? visiblePoint(samples, project(at), faceId) : centres.get(faceId)?.point;
+    const anchor = at ? visiblePoint(samples, project(at), faceId, reach) : centres.get(faceId)?.point;
     if (anchor) visible.push({ anchor, value });
   }
   const occupied = visible.map(({ anchor: [x, y] }) => ({ left: x - 2, right: x + 2, top: y - 2, bottom: y + 2 }));

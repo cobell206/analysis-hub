@@ -37,6 +37,7 @@ function shade(rgb, light) {
     Math.min(255, (rgb & 255) * light));
 }
 
+const maxPixels = 2e6;
 const views = {
   front: [0, 0], back: [180, 0], left: [-90, 0], right: [90, 0], top: [0, 90], bottom: [0, -90],
   iso: [-35, 27.4],
@@ -91,7 +92,9 @@ function project(surface, image, { view, up, deform, field, range, yield: limit 
   const threshold = field === 'stress' ? limit : undefined;
   const fraction = (value) => lo === hi ? 0.5 : Math.max(0, Math.min(1, (value - lo) / (hi - lo)));
   const colour = (value) => value > threshold ? over : ramp[Math.round(255 * fraction(value))];
-  return { points, values, colour, fraction, lo, hi, max, threshold, at: (point) => screen(...rotate(...point)) };
+  // A label point may be off the faceted surface, such as on a true curve: it snaps to a visible sample within 2% of the part's size.
+  const reach = 0.02 * scale * Math.max(right - left, bottom - top);
+  return { points, values, colour, fraction, lo, hi, max, threshold, reach, at: (point) => screen(...rotate(...point)) };
 }
 
 function raster(image, surface, data, field, highlight) {
@@ -99,6 +102,7 @@ function raster(image, surface, data, field, highlight) {
   const stride = image.width * 2, count = stride * image.height * 2;
   const depth = new Float64Array(count).fill(-Infinity), owner = new Uint32Array(count);
   const rgb = new Uint32Array(count).fill(image.paper), normals = new Float64Array(triangles.length);
+  const corners = new Float64Array(3), rows = new Float64Array(3);
   const selected = new Set(highlight);
   for (let j = 0; j < triangles.length; j += 3) {
     const a = triangles[j], b = triangles[j + 1], c = triangles[j + 2];
@@ -108,21 +112,31 @@ function raster(image, surface, data, field, highlight) {
     const cx = points[3 * c] - x, cy = points[3 * c + 1] - y, cz = points[3 * c + 2] - z;
     const det = bx * cy - by * cx;
     if (Math.abs(det) < 1e-10) continue;
-    const nx = by * cz - bz * cy, ny = bz * cx - bx * cz, length = Math.hypot(nx, ny, det);
-    normals[j] = nx / length; normals[j + 1] = ny / length; normals[j + 2] = det / length;
+    // Face the camera, so that two triangles of one flat face agree whichever way each is wound.
+    const side = Math.sign(det), nx = side * (by * cz - bz * cy), ny = side * (bz * cx - bx * cz);
+    const length = Math.hypot(nx, ny, det);
+    normals[j] = nx / length; normals[j + 1] = ny / length; normals[j + 2] = Math.abs(det) / length;
     const id = faceIds[j / 3], marked = selected.has(id);
     const flat = field === 'faces' ? faceColour(id) : undefined;
-    const light = 1 + 0.08 * (ny - nx) * Math.sign(det) / length + (marked ? 0.24 : 0);
+    const light = 1 + 0.08 * (normals[j + 1] - normals[j]) + (marked ? 0.24 : 0);
     const value = values[a], dv = values[b] - value, dw = values[c] - value;
-    const first = Math.ceil(y + Math.min(0, by, cy) - 0.5), last = Math.floor(y + Math.max(0, by, cy) - 0.5);
+    corners[0] = x; corners[1] = x + bx; corners[2] = x + cx;
+    rows[0] = y; rows[1] = y + by; rows[2] = y + cy;
+    const first = Math.max(0, Math.ceil(Math.min(rows[0], rows[1], rows[2]) - 0.5));
+    const last = Math.min(image.height * 2 - 1, Math.floor(Math.max(rows[0], rows[1], rows[2]) - 0.5));
     for (let row = first; row <= last; row++) {
       const py = row + 0.5 - y;
-      // Limit each row to the two intersected edges, especially for long, thin elements.
-      const ab = py / by, ac = py / cy, bc = (py - by) / (cy - by);
-      const start = ab >= 0 && ab <= 1 ? ab * bx : ac * cx;
-      const end = bc > 0 && bc <= 1 ? bx + bc * (cx - bx) : ac * cx;
-      const left = Math.ceil(x + Math.min(start, end) - 0.500000001);
-      const right = Math.floor(x + Math.max(start, end) - 0.499999999);
+      // The span is where the row crosses the edges. An edge on the row itself contributes both its ends.
+      let near = Infinity, far = -Infinity;
+      for (let k = 0; k < 3; k++) {
+        const p = k, q = (k + 1) % 3, above = rows[p] - row - 0.5, below = rows[q] - row - 0.5;
+        if (above * below > 0) continue;
+        const end = above === below ? corners[q] : corners[p] + above / (above - below) * (corners[q] - corners[p]);
+        const start = above === below ? corners[p] : end;
+        near = Math.min(near, start, end); far = Math.max(far, start, end);
+      }
+      const left = Math.max(0, Math.ceil(near - 0.5 - 1e-7));
+      const right = Math.min(stride - 1, Math.floor(far - 0.5 + 1e-7));
       for (let col = left; col <= right; col++) {
         const px = col + 0.5 - x;
         const u = (px * cy - py * cx) / det, v = (py * bx - px * by) / det;
@@ -167,17 +181,28 @@ function resolve(image, samples) {
   }
 }
 
-const number = (value) => String(Number(value.toPrecision(5)));
+const number = (value, digits = 5) => String(Number(value.toPrecision(digits)));
+
+// The peak and the yield limit are shown to the same precision, raised until rounding keeps a peak above the limit
+// reading as above it.
+export function legendText(max, threshold, unit) {
+  let digits = 5;
+  if (threshold !== undefined && max > threshold)
+    while (digits < 17 && !(Number(max.toPrecision(digits)) > Number(threshold.toPrecision(digits)))) digits++;
+  return [`Max ${number(max, digits)} ${unit}`, threshold === undefined ? '' : `> ${number(threshold, digits)} ${unit}`];
+}
 
 function legend(image, data, unit) {
   const { width, size, end, ink } = image, { lo, hi, max, colour, fraction, threshold } = data;
-  const peak = `Max ${number(max)} ${unit}`, limit = threshold === undefined ? '' : `> ${number(threshold)} ${unit}`;
-  const margin = 9 * size, y = end + 5 * size;
-  const right = width - margin - (Math.max(peak.length, limit.length + 2) + 2) * 6 * size;
-  text(image, Math.max(0, right + 12 * size), y, peak);
-  if (limit) {
-    rect(image, right + 12 * size, y + 12 * size, 8 * size, 7 * size, over);
-    text(image, right + 24 * size, y + 12 * size, limit);
+  const [peak, limit] = legendText(max, threshold, unit);
+  const margin = 9 * size, y = end + 5 * size, peakWidth = peak.length * 6 * size;
+  const limitWidth = limit ? (limit.length + 2) * 6 * size : 0;
+  // On a narrow image the lettering starts at the margin and a line that would not fit whole is left out.
+  const block = Math.max(margin, width - margin - Math.max(peakWidth, limitWidth)), right = block - 12 * size;
+  if (block + peakWidth <= width) text(image, block, y, peak);
+  if (limit && block + limitWidth <= width) {
+    rect(image, block, y + 12 * size, 8 * size, 7 * size, over);
+    text(image, block + 12 * size, y + 12 * size, limit);
   }
   const span = right - margin;
   if (span < 10 * size) return;
@@ -208,6 +233,8 @@ export function drawSurface(surface, options = {}) {
     highlight = [], labels = [], title = '', theme = 'dark' } = options;
   if (![width, height].every((v) => Number.isInteger(v) && v > 0 && v <= 2400))
     throw new Error('Image dimensions must be integers from 1 to 2400');
+  // About 72 bytes a pixel are held while drawing, so this keeps one picture under about 200 MB.
+  if (width * height > maxPixels) throw new Error(`Image area must be at most ${maxPixels} pixels, such as 1600 x 1200`);
   if (!['stress', 'displacement', 'faces'].includes(field) || !['dark', 'light'].includes(theme))
     throw new Error('Invalid field or theme');
   const light = theme === 'light', paper = light ? 0xe2d8ef : 0x140d1f, ink = light ? 0x2a1840 : 0xf2ebfb;
@@ -220,6 +247,6 @@ export function drawSurface(surface, options = {}) {
   resolve(image, samples);
   if (start) text(image, 9 * size, 5 * size, title);
   if (end < height) legend(image, data, field === 'stress' ? 'MPa' : 'mm');
-  if (labels.length) drawLabels(image, samples, data.at, labels);
+  if (labels.length) drawLabels(image, samples, data, labels);
   return png(image);
 }

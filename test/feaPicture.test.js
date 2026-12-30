@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync, crc32 } from 'node:zlib';
-import { drawSurface } from '../server/fea/picture.js';
+import { drawSurface, legendText } from '../server/fea/picture.js';
 
 function decode(bytes) {
   assert.ok(Buffer.isBuffer(bytes));
@@ -120,6 +120,105 @@ test('reject empty, non-finite, invalid and oversized input', () => {
   assert.throws(() => drawSurface(cube, { width: 2401 }), /dimensions/);
   assert.throws(() => drawSurface(cube, { height: 2401 }), /dimensions/);
   assert.throws(() => drawSurface({ ...cube, triangles: Uint32Array.of(0, 1, 8), faceIds: Uint32Array.of(1) }), /index/);
+});
+
+const orders = [[0,1,2], [0,2,1], [1,0,2], [1,2,0], [2,0,1], [2,1,0]];
+const permuted = (order) => ({ ...ramp, triangles: Uint32Array.from(order), faceIds: Uint32Array.of(1) });
+
+test('a horizontal edge on a sample row draws the same pixels for every vertex order, without hanging', { timeout: 20000 }, () => {
+  // At 510 x 300 the ramp's bottom edge falls exactly on a sample row; at 500 x 300 it falls between two.
+  for (const width of [500, 510, 333, 777]) {
+    const options = { ...front, width, yield: 60 }, [first, ...rest] = orders.map((order) => drawSurface(permuted(order), options));
+    for (const bytes of rest) assert.deepEqual(bytes, first);
+    const image = decode(first);
+    assert.notEqual(image.pixel(Math.round(0.8 * width), (300 - 26 * (width >= 600 ? 2 : 1)) * 0.55 | 0), 0x140d1f, `width ${width}`);
+  }
+  // Both triangles of the quad share the edge from the first to the last vertex.
+  const quad = (order) => ({ ...ramp, triangles: Uint32Array.from([...order, 0, 2, 3]) });
+  const a = drawSurface(quad([0,1,2]), { ...front, width: 510 }), b = drawSurface(quad([2,0,1]), { ...front, width: 510 });
+  assert.deepEqual(a, b);
+  const edge = decode(a);
+  for (let x = 26; x < 485; x++) assert.notEqual(edge.pixel(x, 170), 0x140d1f, `x=${x}`);
+});
+
+test('a sliver across the whole picture and a vertex-on-row triangle stay inside the canvas', { timeout: 20000 }, () => {
+  const sliver = surface([0,0,0, 1000,0,0, 1000,0,0.001, 0,0,0.001], [0,1,2, 0,2,3], [1,1], [0,1,1,0]);
+  assert.equal(decode(drawSurface(sliver, { width: 400, height: 200, view: 'front' })).width, 400);
+  const corner = surface([0,0,0, 1,0,0, 0,0,1], [0,1,2], [1], [0,1,2]);
+  for (const width of [64, 200, 301]) assert.equal(decode(drawSurface(corner, { width, height: 120, view: 'front' })).width, width);
+});
+
+test('two triangles of one flat face leave no crease whichever way each is wound', () => {
+  const same = drawSurface({ ...ramp, stress: Float32Array.of(50, 50, 50, 50) }, front);
+  const opposite = drawSurface({ ...ramp, triangles: Uint32Array.from([0,1,2, 0,3,2]), stress: Float32Array.of(50, 50, 50, 50) }, front);
+  assert.deepEqual(opposite, same);
+  const { pixel } = decode(opposite);
+  for (let x = 40; x < 460; x += 7) for (let y = 105; y < 170; y += 7) assert.equal(pixel(x, y), pixel(250, 137), `${x},${y}`);
+});
+
+test('side and top views, a y-up model, the legend bar and a crease', () => {
+  const green = (rgb) => rgb >> 8 & 255;
+  // The right side of the cube is the +X face: its -Y edge (stress 0) is on the left and its +Y edge (100) on the right.
+  const right = decode(drawSurface(cube, { ...front, view: 'right' }));
+  assert.ok(green(right.pixel(160, 150)) < green(right.pixel(340, 150)));
+  const left = decode(drawSurface(cube, { ...front, view: 'left' }));
+  assert.ok(green(left.pixel(160, 150)) > green(left.pixel(340, 150)));
+  // Seen from above with Z up, +Y is at the top of the picture.
+  const top = decode(drawSurface(cube, { ...front, view: 'top' }));
+  assert.ok(green(top.pixel(250, 60)) > green(top.pixel(250, 215)));
+  // With Y up the front is +Z: the +Y edge (100) is at the top.
+  const yUp = decode(drawSurface(cube, { ...front, up: 'y' }));
+  assert.ok(green(yUp.pixel(250, 60)) > green(yUp.pixel(250, 215)));
+  // The legend bar runs from the lowest colour to the highest, and the yield swatch appears only with a limit.
+  const bar = decode(drawSurface(cube, { ...front, yield: 50 })), plain = decode(drawSurface(cube, front));
+  assert.equal(plain.pixel(9, 281), 0x440154);
+  let last = 499; while (plain.pixel(last, 281) === 0x140d1f || plain.pixel(last, 281) === 0xf2ebfb) last--;
+  assert.equal(plain.pixel(last, 281), 0xfde725);
+  const swatch = (image) => { let n = 0; for (let y = 274; y < 300; y++) for (let x = 0; x < 500; x++) if (image.pixel(x, y) === 0xff408c) n++; return n; };
+  assert.ok(swatch(bar) > 20);
+  assert.equal(swatch(plain), 0);
+  // A crease between faces at right angles is darker than either face, and a flat face has none.
+  const iso = decode(drawSurface(cube, { ...front, view: 'iso', field: 'faces' }));
+  const row = []; for (let x = 0; x < 500; x++) row.push(iso.pixel(x, 150));
+  const inside = row.filter((rgb) => rgb !== 0x140d1f), darkest = Math.min(...inside.map((rgb) => rgb >> 16));
+  assert.ok(darkest < 0x60, darkest.toString(16));
+});
+
+test('the legend keeps a peak just over the yield limit readable as over it', () => {
+  assert.deepEqual(legendText(100.001, 100, 'MPa'), ['Max 100.001 MPa', '> 100 MPa']);
+  assert.deepEqual(legendText(250.4, 250, 'MPa'), ['Max 250.4 MPa', '> 250 MPa']);
+  assert.deepEqual(legendText(120, 250, 'MPa'), ['Max 120 MPa', '> 250 MPa']);
+  assert.deepEqual(legendText(120, undefined, 'MPa'), ['Max 120 MPa', '']);
+  const [peak, limit] = legendText(100 + 1e-9, 100, 'MPa');
+  assert.ok(Number(peak.split(' ')[1]) > Number(limit.split(' ')[1]));
+});
+
+test('legend lettering fits whole or is left out, at any width', () => {
+  const legendRows = (image, from) => { const found = new Set(); for (let y = from; y < image.height; y++) for (let x = 0; x < image.width; x++) found.add(image.pixel(x, y)); return found; };
+  for (const width of [1, 2, 20, 48, 60, 100, 160, 300]) {
+    const image = decode(drawSurface(ramp, { width, height: 300, view: 'front', yield: 60 }));
+    const found = legendRows(image, 274);
+    if (width <= 60) assert.deepEqual([...found], [0x140d1f], `width ${width}`);
+  }
+  const wide = decode(drawSurface(ramp, { ...front, yield: 60 }));
+  assert.ok(legendRows(wide, 274).size > 3);
+  // Whole text or none: at 100 wide the limit line is left out entirely, never clipped.
+  const narrow = decode(drawSurface(ramp, { width: 100, height: 300, view: 'front', yield: 60 }));
+  const ink = []; for (let y = 274; y < 300; y++) for (let x = 0; x < 100; x++) if (narrow.pixel(x, y) === 0xf2ebfb) ink.push(x);
+  assert.ok(ink.every((x) => x >= 9 && x < 100 - 9) || ink.length === 0);
+});
+
+test('a limit on the picture size keeps memory bounded', () => {
+  assert.throws(() => drawSurface(cube, { width: 2400, height: 2400 }), /area must be at most 2000000/);
+  assert.equal(decode(drawSurface(cube, { width: 1600, height: 1200, view: 'front' })).height, 1200);
+});
+
+test('a label point off the facets snaps to the visible surface when near, and is left out when far', () => {
+  const options = { ...front, field: 'faces' }, plain = drawSurface(cube, options);
+  // 0.02 in front of the cube's -Y face is within 2% of its size of 2, and 0.5 is not.
+  assert.notDeepEqual(drawSurface(cube, { ...options, labels: [{ at: [0, -1.03, 0], text: 'Near' }] }), plain);
+  assert.deepEqual(drawSurface(cube, { ...options, labels: [{ at: [0, -1.5, 0], text: 'Far' }] }), plain);
+  assert.deepEqual(drawSurface(cube, { ...options, labels: [{ at: [0, -1.03, 0], faceId: 4, text: 'Wrong face' }] }), plain);
 });
 
 test('300,000 triangles at 1200 by 800', (t) => {
