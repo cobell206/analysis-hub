@@ -289,6 +289,12 @@ test('a mesh missing its volume reaches the caller as an incomplete mesh', { ski
     await assert.rejects(job(), /incomplete mesh/);
   }));
 
+test('a part the quick surface mesher fails on is meshed by the slower one', { skip: process.platform === 'win32' }, () => withStub(
+  solverStub.replace('*gmsh*) echo', '*gmsh*) grep -q "Mesh.Algorithm = 1;" "$dir/part.geo" || exit 1; echo')
+    .replace('if grep -q SPOOLES "$dir/part.inp"; then exit 137; fi', ''), async job => {
+    assert.equal((await job()).mesh.adapted, true);
+  }));
+
 test('a job past its time limit is stopped and says to use a coarser mesh', { skip: process.platform === 'win32' }, () => withStub('exec sleep 30', async job => {
   const start = Date.now();
   await assert.rejects(job({}, { limitSeconds: 0.3 }), /passed its time limit: use a coarser mesh/);

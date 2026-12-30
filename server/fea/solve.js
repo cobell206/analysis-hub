@@ -88,9 +88,9 @@ export function runContainer(dir, command, { image = imageName, signal, onProgre
   });
 }
 
-async function meshPart(dir, size, options) {
-  const start = performance.now();
-  await writeFile(join(dir, 'part.geo'), meshScript(size));
+async function meshOnce(dir, size, adapt, options) {
+  await writeFile(join(dir, 'part.geo'), meshScript(size, adapt));
+  await rm(join(dir, 'part.msh'), { force: true });
   const { code, log } = await runContainer(dir, ['gmsh','-nt','1','-nopopup','-v','4','-parse_and_exit','part.geo'],
     { ...options, onProgress: undefined });
   if (/Solids 0\b|no volumes|no solid/i.test(log)) throw Error('no solid');
@@ -104,8 +104,23 @@ async function meshPart(dir, size, options) {
   // Gmsh can report errors and still save part of a mesh, so trust the volume.
   const cad = Number(log.match(/CAD volume ([\d.eE+-]+)/)?.[1]);
   if (!(Math.abs(meshVolume(mesh)/cad - 1) <= 0.01)) throw Error('incomplete mesh');
+  return mesh;
+}
+
+// The quick surface method can cross itself where faces nearly touch, at one size and not the next.
+// The slower one meshed every such case it was tried on, so it gets a turn before the part is refused.
+async function meshPart(dir, size, options) {
+  const start = performance.now();
+  let mesh, adapted = false;
+  try {
+    mesh = await meshOnce(dir, size, false, options);
+  } catch (error) {
+    if (!['meshing failed', 'incomplete mesh'].includes(error.message)) throw error;
+    adapted = true;
+    mesh = await meshOnce(dir, size, true, { ...options, timeoutMs: options.timeoutMs - 1000*seconds(start) });
+  }
   const nodes = mesh.points.length-1;
-  return { mesh, stats: { elements: mesh.tets.length, nodes, unknowns: 3*nodes,
+  return { mesh, stats: { adapted, elements: mesh.tets.length, nodes, unknowns: 3*nodes,
     straightened: mesh.straightened, seconds: seconds(start), size: size.size } };
 }
 
