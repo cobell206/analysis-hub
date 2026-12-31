@@ -189,6 +189,12 @@ test('a peak that was flagged as a corner on the coarse mesh never settles, and 
   assert.equal(near.highestSettledStress, 60);
 });
 
+test('a stress beside a support on the coarser mesh does not confirm one in the open on the finer', () => {
+  const result = peaks => ({ mesh: { size: 1 }, cases: [{ name: 'pull', peaks }] });
+  const [peak] = compareMeshes(result([{ at: [0,0,0], stress: 100, nearSupport: true }]), result([{ at: [0,0,0], stress: 101, nearSupport: false }])).cases[0].peaks;
+  assert.equal(peak.settled, false);
+});
+
 test('a load whose line of action nearly meets the reference node is not refused for rounded reactions', () => {
   // Face 14 is loaded along its own centroid direction, so the moment about node 1 is almost zero
   // while the force is not. Reactions come from solving equilibrium, then rounded to seven digits like the solver prints them.

@@ -30,6 +30,7 @@ export function solveError(e) {
   const text = e?.message ?? '';
   if (text === 'solver unavailable') return 'Docker is not running. Start Docker Desktop and try again.';
   if (text === 'missing solver image') return 'The FEA solver is missing. Build it with: sh fea/calculix/build.sh';
+  if (text === 'container left behind') return 'An earlier solver container could not be removed, so this study did not start. Try again, or stop it in Docker Desktop.';
   if (text === 'out of memory') return 'The solve ran out of memory. Use a larger mesh size.';
   if (/time limit/.test(text)) return `The solve passed its limit of ${defaultLimitSeconds / 60} minutes. Use a larger mesh size.`;
   if (/free to move/.test(text)) return 'The part is free to move: the held faces do not stop it sliding or turning. Hold another face.';
@@ -62,13 +63,20 @@ function viewOf({ positions, triangles }, at) {
   return view;
 }
 
-export function createFeaJobs(root, store, { parts, runs, solve = solvePart, image = process.env.FEA_IMAGE || undefined } = {}) {
+export function createFeaJobs(root, store, { parts, runs, solve = solvePart, image = process.env.FEA_IMAGE || undefined, remove } = {}) {
   const home = path.join(feaDir(root), 'jobs'), dirOf = (id) => path.join(home, id);
   const jobs = new Map();
   let last = null, closing = false;
   const label = feaDir(root), containers = { image, label };
   // Anything the last server left solving goes before this one starts. (No Docker, nothing left.)
-  const cleared = solve === solvePart ? removeContainers(label).catch(() => {}) : Promise.resolve();
+  const sweep = remove ?? (solve === solvePart ? removeContainers : async () => 0);
+  const cleared = sweep(label).catch(() => {});
+  // Before each job too: a container a failed removal left behind (at the last server's end, or after a cancel) would
+  // still be solving. A job starts only once none is left, or fails saying so.
+  const clearOrphans = () => sweep(label).catch((e) => {
+    const down = e?.code === 'ENOENT' || /cannot connect|docker\.sock|daemon/i.test(`${e?.stderr ?? ''}${e?.message ?? ''}`);
+    throw Object.assign(Error(down ? 'solver unavailable' : 'container left behind'), { expose: true });
+  });
 
   const surfaceFile = (id, index) => path.join(dirOf(id), `case-${index}.bin`);
   const waiting = () => [...jobs.values()].filter((j) => j.status === 'queued');
@@ -89,9 +97,13 @@ export function createFeaJobs(root, store, { parts, runs, solve = solvePart, ima
 
   const record = (calculation, { id, status, setup, result, error, submitted, finished }) =>
     runs.put(calculation, { id, kind: 'fea', status, request: setup, result, error, files: null, bytes: 0, submitted, finished });
-  const save = async (j) => {
+  const persist = (j) => {
     const { id, status, setup, calculation, part, result, error, submitted, finished } = j;
-    await store?.putJob({ id, kind: 'fea', status, request: { setup, calculation }, result: { part, seconds: elapsed(j), result }, error, submitted, finished });
+    return store?.putJob({ id, kind: 'fea', status, request: { setup, calculation }, result: { part, seconds: elapsed(j), result }, error, submitted, finished });
+  };
+  const save = async (j) => {
+    const { status, calculation } = j;
+    await persist(j);
     if (!calculation || !runs || status === 'running') return;
     try { await record(calculation, j); } catch (e) { console.error('recording the FEA run', e?.message ?? e); }
   };
@@ -147,6 +159,7 @@ export function createFeaJobs(root, store, { parts, runs, solve = solvePart, ima
     let end;
     try {
       j.control.signal.throwIfAborted();
+      await clearOrphans();
       end = { status: 'done', result: await study(j) };
     } catch (e) {
       const cancelled = j.control.signal.aborted;
@@ -234,7 +247,11 @@ export function createFeaJobs(root, store, { parts, runs, solve = solvePart, ima
     if (j?.ending) await j.work;
     else if (j) j.calculation = calculation;
     const job = await get(id);
-    try { await record(calculation, job); } catch (e) {
+    try {
+      // The stored job learns its calculation too, or a restart would leave the run under it unfinished.
+      if (j && !j.ending) await (j.saved = j.saved.then(() => persist(j)));
+      await record(calculation, job);
+    } catch (e) {
       if (j && !j.ending) j.calculation = null;
       throw e;
     }
@@ -245,14 +262,17 @@ export function createFeaJobs(root, store, { parts, runs, solve = solvePart, ima
   async function recover() {
     let cut = 0;
     for (const status of ['queued', 'running']) {
-      for (const r of await store?.recentJobs('fea', undefined, status) ?? []) {
-        const { setup, calculation } = r.request, end = { status: 'failed', error: INTERRUPTED, finished: now() };
-        await store.putJob({ ...r, ...end });
-        if (calculation && runs) {
-          await record(calculation, { ...stored(r), ...end, setup }).catch((e) => console.error('recording the FEA run', e.message));
+      // A batch at a time (the store gives the newest 200): each one leaves its status, so the next batch is the rest.
+      for (let rows = await store?.recentJobs('fea', undefined, status) ?? []; rows.length; rows = await store.recentJobs('fea', undefined, status)) {
+        for (const r of rows) {
+          const { setup, calculation } = r.request, end = { status: 'failed', error: INTERRUPTED, finished: now() };
+          await store.putJob({ ...r, ...end });
+          if (calculation && runs) {
+            await record(calculation, { ...stored(r), ...end, setup }).catch((e) => console.error('recording the FEA run', e.message));
+          }
+          await fsp.rm(dirOf(r.id), { recursive: true, force: true });
+          cut++;
         }
-        await fsp.rm(dirOf(r.id), { recursive: true, force: true });
-        cut++;
       }
     }
     return cut;

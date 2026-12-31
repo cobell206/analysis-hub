@@ -257,8 +257,9 @@ export function compareMeshes(coarse, fine) {
         }
       }
       unused.delete(match);
-      // Two meshes can agree by chance at a sharp corner, so it never counts as settled.
-      const settled = !!match && !peak.sharpCorner && !match.sharpCorner && Math.abs(peak.stress - match.stress) <= 0.05*match.stress;
+      // Two meshes can agree by chance at a sharp corner, so it never counts as settled. Nor does a stress that was
+      // beside a support on the coarser mesh: which nodes are beside one changes with the mesh.
+      const settled = !!match && !peak.sharpCorner && !match.sharpCorner && !match.nearSupport && Math.abs(peak.stress - match.stress) <= 0.05*match.stress;
       const climbing = !!match && !settled && peak.stress > match.stress;
       return { ...peak, settled, climbing, coarseStress: match?.stress ?? null };
     });
