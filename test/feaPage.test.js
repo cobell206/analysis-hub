@@ -201,6 +201,9 @@ test('the numbers show a factor only when the server gave one, and why there is 
   const without = numbers(solved([peak(100, { settled: false })], { governing: null, factor: null }));
   assert.match(without, /Factor of safety A note\. – Peak not settled/);
   assert.match(without, /Settled stress –/);
+  // the cross marks a factor under 1, not a missing one
+  const cross = (factor) => render(FeaNumbers, { part, setup, job: done([solved([peak(100)], { factor })]) }).includes('status--crit');
+  assert.deepEqual([0.9, 1.2, null].map(cross), [true, false, false]);
   // an edited set-up holds the old numbers, dimmed
   assert.match(render(FeaNumbers, { part, setup: study({ vector: [5, 0, 0] }), job: done([solved([peak(100)])]) }), /class="tile span-12 is-held key-numbers cfd-numbers"/);
   assert.equal(fea.resultOf({ job: done([solved([peak(100)])]), setup: study({ vector: [5, 0, 0] }), part, caseIndex: 0 }).state, 'held');

@@ -29,7 +29,7 @@ export function FeaNumbers() {
         <div className="key-numbers__item"><Stat label="Peak stress" state={peak?.state === 'warn' ? 'warn' : undefined} value={step && <span>{stressText(step.peak.stress)}</span>} sub={peak ? peak.label : <Ph n={8} />} /></div>
         <div className="key-numbers__item"><Stat label="Settled stress" value={step && (used ? <span>{stressText(used.stress)}</span> : <Ph />)} sub={limit != null && step ? `Yield ${stressText(limit)}` : <Ph n={8} />} /></div>
         <div className="key-numbers__item key-numbers__item--tip">
-          <Stat label={<>Factor of safety<Notes label="the factor of safety" notes={notes} /></>} state={step?.factor < 1 ? 'crit' : undefined}
+          <Stat label={<>Factor of safety<Notes label="the factor of safety" notes={notes} /></>} state={step?.factor != null && step.factor < 1 ? 'crit' : undefined}
             value={step && (step.factor != null ? fmt(step.factor, 2) : <Ph />)} sub={step ? factorNote(step, result.checked, limit) : <Ph n={8} />} />
         </div>
         <div className="key-numbers__item"><Stat label="Movement" value={step && <span>{lengthText(step.movement)}</span>} /></div>
