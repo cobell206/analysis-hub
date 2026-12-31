@@ -44,7 +44,7 @@ export function FacePanel() {
       </div>
       <div className="cfd-layers__row">
         {target
-          ? <Button size="sm" variant="primary" className="cfd-layers__toggle" icon="check" onClick={() => setTarget(null)}>{targetTitle(target, setup, s.caseIndex)}</Button>
+          ? <Button size="sm" className="cfd-layers__toggle" icon="check" aria-pressed onClick={() => setTarget(null)}>{targetTitle(target, setup, s.caseIndex)}</Button>
           : <>
               <Button size="sm" className="cfd-layers__toggle" icon="support" disabled={!selection.length} onClick={() => toCard('support', use('support'))}>Hold</Button>
               <Button size="sm" className="cfd-layers__toggle" icon="load" disabled={!selection.length} onClick={() => toCard('load', use('load'))}>Load</Button>

@@ -11,7 +11,7 @@ import { cx } from '../../lib/format.js';
 import { areaOf, axisOf, facesOf, facesText, normalOf } from '../../lib/fea/faces.js';
 import { MATERIALS } from '../../lib/fea/materials.js';
 import { caseTitle, forceVector, materialKey, MAX_CASES, MAX_ITEMS, meshEstimate, meshSize, OFFERED } from '../../lib/fea/setup.js';
-import { addCase, addLoad, addSupport, openFile, pickCase, removeCase, removeLoad, removeSupport, setCase, setLoad, setMaterial, setMesh, setSupport, setTarget, useFea } from '../../state/fea.js';
+import { addCase, addLoad, addSupport, loadSample, openFile, pickCase, removeCase, removeLoad, removeSupport, setCase, setLoad, setMaterial, setMesh, setSupport, setTarget, useFea } from '../../state/fea.js';
 import { useSettingsDrawer } from '../../state/settingsDrawer.js';
 import { SettingGroup } from '../settings/SettingGroup.jsx';
 import { areaText, countText, durationText, numberText, plainText, vectorText } from './format.js';
@@ -24,7 +24,8 @@ function Geometry() {
   const { problems = [] } = part ?? {};
   return <SettingGroup title="Geometry" tag={problems.length > 0 && <InfoTip tone="warn" icon="alert" label={`${problems.length} geometry ${problems.length === 1 ? 'warning' : 'warnings'}`}>
     <span className="cfd-settings-warnings">{problems.map((text) => <span key={text}>{text}</span>)}</span>
-  </InfoTip>}>
+  </InfoTip>}
+    actions={<IconButton variant="ghost" icon="viewIso" label="Open the sample part" disabled={uploading} onClick={loadSample} />}>
     <div className={cx('field field--row', loading)} aria-busy={uploading || undefined}>
       <div className="cfd-file" title={part?.name}>{part?.name ?? <Ph n={15} />}</div>
       <Button className="cfd-open" icon="upload" disabled={uploading} onClick={() => file.current.click()}>Open STEP</Button>
