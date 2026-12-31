@@ -146,3 +146,9 @@ test('the local server, as server.js mounts it: its one user renames the Local o
   }
   await send('PATCH', `/orgs/${org.id}`, { name: 'Local' });
 });
+
+test('a stress study cannot be saved as a calculation until its page exists', async () => {
+  const p = (await call('POST', '/projects', { name: 'Brackets' })).body;
+  const refused = await call('POST', `/projects/${p.id}/calculations`, { kind: 'fea', name: 'Study', inputs: {} });
+  assert.deepEqual([refused.status, refused.body.error], [400, 'Stress studies cannot be saved yet.']);
+});
