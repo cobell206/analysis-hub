@@ -91,6 +91,8 @@ without growing them. Every target is at least 24 × 24 px, or has the spacing W
 - The fasteners view: each part in its series colour over `--joint-body` (a section face in the series colour lifted
   by `--joint-cut`, hatched in `--joint-hatch`, the pressure cone lightened by `--joint-cone`), its edges `--joint-edge`,
   the fastener `--joint-steel`, loads `--t-peak` as the beam diagram draws them, a picked check's place `--ink`.
+- The stress view: a face picked is `--accent`, a held one `--t-fluid`, a loaded one and its arrow `--t-peak`; stress past
+  the yield strength is `OVER` (`lib/view3d/colormap.js`), off the ramp.
 - The heat sink view: its flow lines from `--flow-cool` (the inlet) to `--flow-warm` (the coolant's hottest), the shadow
   under it `--sink-shadow`.
 - Surfaces: `--bg`, `--surface`. Glass (`.glass`) only on what floats over content; tiles use the tile tint.

@@ -58,6 +58,9 @@ export function fieldRanges(viewJson, volume) {
     ...(fields.T && Number.isFinite(Tin) && { air: [Tin, Tin + warmAirRise(volume)] }), speed, p: [-a || 0, a] };
 }
 
+// A stress past the yield strength, on the part and on its scale, as server/fea/picture.js draws it.
+export const OVER = '#ff408c';
+
 // Samples every 16 entries from Matplotlib's viridis, including its final entry.
 const VIRIDIS = ['#440154', '#48186a', '#472d7b', '#424086', '#3b528b', '#33638d', '#2c728e', '#26828e',
   '#21918c', '#1fa088', '#28ae80', '#3fbc73', '#5ec962', '#84d44b', '#addc30', '#d8e219', '#fde725'];

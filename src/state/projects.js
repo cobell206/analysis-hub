@@ -37,7 +37,7 @@ const pageDesign = (k) => k.design(k.store.getState());
 let runsRead = 0;
 const link = (kind, c) => {
   if (kind === 'cfd') runsRead++;
-  const saved = JSON.stringify(kind === 'cfd' ? c.inputs : pageDesign(KINDS[kind]));
+  const saved = JSON.stringify(KINDS[kind].remote ? c.inputs : pageDesign(KINDS[kind]));
   set((s) => ({ open: { ...s.open, [kind]: { id: c.id, name: c.name, version: c.version, project: c.project, saved } },
     ...(kind === 'cfd' ? { cfdRuns: c.runs ?? [] } : {}) }));
   keep();
@@ -157,7 +157,8 @@ export const saveNew = (kind, project, name) => guard(async () => {
   const c = await call(`/api/projects/${project}/calculations`, 'POST', { kind, name, inputs: pageDesign(k), results: k.results() });
   link(kind, c);
   set({ selected: project }); keep();
-  if (kind === 'cfd') { await k.saved(c); await refreshCfdRuns(c.id); }
+  if (k.remote) await k.saved(c);
+  if (kind === 'cfd') await refreshCfdRuns(c.id);
 });
 export const saveOpen = (kind) => guard(async () => {
   const k = KINDS[kind], o = get().open[kind];
@@ -170,19 +171,22 @@ export const saveOpen = (kind) => guard(async () => {
 });
 export const openCalculation = (id) => guard(async () => {
   const c = await call(`/api/calculations/${id}`), k = KINDS[c.kind];
-  if (c.kind === 'cfd') {
+  if (k.remote) {
     // (its part is fetched: linked first, so the page is this calculation's while it loads)
     link(c.kind, c);
     await k.load(c.inputs, c);
-    if (get().open.cfd?.id !== id) return;
+    if (get().open[c.kind]?.id !== id) return;
   } else {
     k.load(c.inputs);
     link(c.kind, c);
   }
   navigate(k.path);
 });
-// a kind's page back to a new design, no one's yet
-export const startNew = (kind) => { KINDS[kind].reset(); unlink((o) => o === get().open[kind]); };
+// a kind's page let go of its calculation, which stays as saved; and back to a new design, no one's yet
+export const detach = (kind) => unlink((o) => o === get().open[kind]);
+// a calculation's link put back, as it was: its saved text, so the page is as edited as it was
+export const adopt = (kind, open) => { set((s) => ({ open: { ...s.open, [kind]: open } })); keep(); };
+export const startNew = (kind) => { KINDS[kind].reset(); detach(kind); };
 
 // whether a kind's page holds work a save hasn't kept: edits to its calculation, or a design of no calculation that
 // isn't the one a new page starts from

@@ -45,7 +45,7 @@ test('the demo recognizes just its three page addresses, with or without a final
     assert.equal(at(bare), value);
     assert.equal(at(bare + '/'), value);
   }
-  for (const path of ['/beam', '/joints', base + 'projects', base + 'profile', base + 'cfd']) assert.equal(at(path), 'thermal');
+  for (const path of ['/beam', '/joints', base + 'projects', base + 'profile', base + 'cfd', base + 'fea']) assert.equal(at(path), 'thermal');
 });
 
 test('startup runs the heat sink worker once and never contacts a server', async (t) => {

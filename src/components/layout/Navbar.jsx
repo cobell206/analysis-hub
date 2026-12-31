@@ -4,7 +4,7 @@
 import { useThemePreference } from '../../hooks/useTheme.js';
 import { Icon } from '../ui/Icon.jsx';
 import { signIn } from '../../lib/auth.js';
-import { PAGES, PROFILE, go } from '../../lib/route.js';
+import { pagesFor, PROFILE, go } from '../../lib/route.js';
 import { BASE, DEMO } from '../../lib/demo.js';
 import { useAuth } from '../../state/auth.js';
 
@@ -68,11 +68,12 @@ function AccountButton({ page }) {
 
 // page: the one on screen (lib/route).
 export function Navbar({ page }) {
+  const mode = useAuth((s) => s.mode);
   return (
     <header className="navbar glass">
       <BrandMark />
       <nav className="navbar__pages" aria-label="Pages">
-        {PAGES.map((p) => (
+        {pagesFor(mode).map((p) => (
           <a key={p.value} className="navbar__item" href={p.path} aria-current={p.value === page ? 'page' : undefined} onClick={(e) => go(e, p.path)}>
             <Icon name={p.icon} />
             <span>{p.label}</span>

@@ -29,8 +29,8 @@ beside the page. A calculator's inputs are in the Setup drawer (settings.md), ex
 ## Navbar
 
 `Navbar` is the one way to move between pages. It is a glass rail fixed to the window's left edge, `--rail-w` wide and
-as tall as the Setup drawer across from it: the mark, a link for each page in `PAGES` (its icon over its name at
-`--fs-caption`, the page on screen marked with `aria-current`), and at its foot the account (on the hosted server only:
+as tall as the Setup drawer across from it: the mark, a link for each page in `PAGES` (one marked `local` only on this
+machine's server; its icon over its name at `--fs-caption`, the page on screen marked with `aria-current`), and at its foot the account (on the hosted server only:
 Account, which leads to `/profile`, or Sign in) and the theme, one button that steps through match system, light and
 dark. A new page is a new entry in `PAGES` with an icon from `Icon.jsx` and a name that fits the rail on one line. The
 navbar links pages only: a page's sections are not listed in it, and Setup opens from the bar at the window's top
@@ -46,7 +46,7 @@ On the heat sink page, the first `Section` supplies the page title and `TitleRow
 On the other calculators, `TitleRow` supplies a visually hidden `h1` and the navbar marks the page on screen.
 The design on the page is a card, `TitleRow`: its name (`SaveName`: the project and the calculation, or a muted
 Untitled), a mark while it solves (`busy`, which takes no line of its own), what acts on it (`actions`: the reset slot
-from `Solved`, then Run where there is one, then `SaveBar`, which is Sign in on the hosted page signed out), all on one
+from `Solved`; on the Stress page it holds an undo, "Back to your unsaved study", while an agent's link has replaced a study no save kept, then Run where there is one, then `SaveBar`, which is Sign in on the hosted page signed out), all on one
 line; and under them, only while there is one, a lasting status (`status`, `TitleStatus`, read out politely: a reason
 the design cannot be solved, a run's progress, a failed sign-in). The status is at most `--ctl-h` high, scrolling
 inside past that, and in the bar it wraps at the width of the line above it, so it never widens the bar toward the

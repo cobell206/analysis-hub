@@ -29,6 +29,7 @@
 @import "./pages/thermal.css";
 @import "./pages/cfd.css";
 @import "./pages/cfd-result.css";
+@import "./pages/fea.css";
 @import "./pages/beam.css";
 @import "./pages/joint.css";
 @import "./pages/projects.css";

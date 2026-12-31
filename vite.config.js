@@ -6,6 +6,8 @@ const demoPages = {
   name: 'demo-pages',
   enforce: 'post',
   generateBundle(_, bundle) {
+    // (the Stress page's sample part, which the demo has no page for)
+    for (const name of Object.keys(bundle)) if (name.endsWith('.step')) delete bundle[name];
     for (const page of ['beam', 'joints']) {
       this.emitFile({ type: 'asset', fileName: `${page}/index.html`, source: bundle['index.html'].source });
     }

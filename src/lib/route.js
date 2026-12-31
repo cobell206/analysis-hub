@@ -1,6 +1,7 @@
-// Which page the address names: /projects is what the user keeps, /cfd the duct solver, /beam the beam calculator, /joints the fasteners,
-// /profile the signed-in user's account (on the hosted server only), anything else the heat sink.
-// Each page in PAGES has an icon (components/ui/Icon) for its link in the navbar.
+// Which page the address names: /projects is what the user keeps, /cfd the duct solver, /fea stress in a
+// STEP part (on this machine's server only), /beam the beam calculator, /joints the fasteners, /profile the signed-in user's account (on the hosted server only), anything else the heat sink.
+// Each page in PAGES has an icon (components/ui/Icon) for its link in the navbar; a local one is there only on the
+// server on this machine, which has the solver it needs.
 // Page links are real links (they open in a new tab, the back button works); a plain click swaps the page without a
 // reload. The page store is notified for both kinds of navigation.
 import { useAuth } from '../state/auth.js';
@@ -10,9 +11,12 @@ export const PAGES = [
   !DEMO && { value: 'projects', path: BASE + 'projects', label: 'Projects', icon: 'folder' },
   { value: 'thermal', path: BASE, label: 'Heat sink', icon: 'heatsink' },
   !DEMO && { value: 'cfd', path: BASE + 'cfd', label: 'CFD', icon: 'flow' },
+  !DEMO && { value: 'fea', path: BASE + 'fea', label: 'Stress', icon: 'stress', local: true },
   { value: 'beam', path: BASE + 'beam', label: 'Beam', icon: 'beam' },
   { value: 'joint', path: BASE + 'joints', label: 'Fasteners', icon: 'bolt' },
 ].filter(Boolean);
+
+export const pagesFor = (mode) => PAGES.filter((p) => !p.local || mode === 'local');
 
 // The account: a page of the hosted server's, not one of the rail's page links (the account button at its foot leads
 // here). Elsewhere its address is any other.
@@ -21,7 +25,7 @@ export const PROFILE = { value: 'profile', path: BASE + 'profile' };
 const pageOf = (path) => {
   const at = path.replace(/\/+$/, '');
   if (!DEMO && at === PROFILE.path && useAuth.getState().mode === 'hosted') return PROFILE.value;
-  return PAGES.find((p) => at === p.path)?.value || 'thermal';
+  return pagesFor(useAuth.getState().mode).find((p) => at === p.path)?.value || 'thermal';
 };
 export const currentPage = () => pageOf(globalThis.window?.location.pathname ?? '/');
 

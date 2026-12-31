@@ -26,7 +26,8 @@ function sameOrientation(a, b) {
   return a?.mount === b.mount && a.centre.equals(b.centre) && Math.abs(a.rotation.dot(b.rotation)) > 1 - 1e-12;
 }
 
-export function createViewport(container, { theme = 'dark' } = {}) {
+// foot: () → the height in CSS px of what covers the view's foot, which a fitted part keeps above.
+export function createViewport(container, { theme = 'dark', foot = () => 0 } = {}) {
   const doc = container.ownerDocument, win = doc.defaultView, motion = win.matchMedia('(prefers-reduced-motion: reduce)');
   const root = doc.createElement('div');
   root.className = 'view3d__root';
@@ -178,7 +179,8 @@ export function createViewport(container, { theme = 'dark' } = {}) {
     duct.setMode(mode, Boolean(customBox));
     const to = new Spherical().setFromVector3(direction).makeSafe();
     direction = new Vector3().setFromSpherical(to);
-    const { distance, shiftX, shiftY } = ductFrame(corners, target, direction, camera, width || 1, height || 1);
+    const { distance, shiftX, shiftY } = ductFrame(corners, target, direction, camera, width || 1, height || 1,
+      height ? Math.min(0.5, foot() / height) : 0);
     to.radius = distance;
     stopDamping();
     const from = new Spherical().setFromVector3(camera.position.clone().sub(controls.target));

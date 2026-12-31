@@ -1,16 +1,19 @@
 // The kinds of calculation a project holds (server/workspace.js KINDS), each with its page: where it is, the store
 // its design is in, the design a new one starts from (blank, as text), the headline results kept with a save, and
-// those results as a line of text.
+// those results as a line of text. remote: opening one fetches its part and runs from the server. local: only the
+// server on this machine has the page (lib/route.js).
 import { useThermal } from './thermal.js';
 import { useBeam } from './beam.js';
 import { useJoint } from './joint.js';
 import { attachRun, DEFAULT_SETUP, loadSetup, openRun, resetSetup, sameSetup, usePart } from './part.js';
+import { attachRun as attachStudy, DEFAULT_SETUP as STUDY, loadSetup as loadStudy, resetSetup as resetStudy, resultOf, useFea } from './fea.js';
 import { DEFAULT_DESIGN as SINK } from '../lib/thermal/design.js';
 import { DEFAULT_DESIGN as BEAM } from '../lib/beam/design.js';
 import { DEFAULT_DESIGN as JOINT } from '../lib/joint/design.js';
 import { verdict } from '../lib/beam/optimize.js';
 import { solveJoint } from '../engine/joint/index.js';
 import { fmt } from '../lib/format.js';
+import { factorText } from '../features/fea/format.js';
 import { cdText, numberText, resultRun } from '../features/cfd/result/format.js';
 
 // (JSON has no infinity: an unloaded beam's factor is kept as nothing)
@@ -42,7 +45,7 @@ export const KINDS = {
     headline: (r) => (r.n != null ? `${r.governs} ${fmt(r.n, 2)}` : ''),
   },
   cfd: {
-    label: 'CFD', path: '/cfd',
+    label: 'CFD', path: '/cfd', remote: true,
     // The part store also reads the open calculation when starting a run.
     get store() { return usePart; },
     get blank() { return JSON.stringify(DEFAULT_SETUP); },
@@ -63,5 +66,25 @@ export const KINDS = {
     },
     headline: (r) => r.physics === 'drag' ? `Cd ${cdText(r.cd)} · ${numberText(r.drag, 1)} N`
       : `${numberText(r.R, 2)} K/W · ${numberText(r.Tmax, 1)} K`,
+  },
+  fea: {
+    label: 'Stress', path: '/fea', remote: true, local: true,
+    // (the store reads the open calculation when it starts a run)
+    get store() { return useFea; },
+    get blank() { return JSON.stringify(STUDY); },
+    design: (s) => s.setup,
+    load: loadStudy,
+    reset: resetStudy,
+    saved: (calculation) => attachStudy(calculation.id),
+    // the highest stress and movement of any load case, and the lowest factor when every case has one
+    results() {
+      const { result, same } = resultOf(useFea.getState());
+      if (!result || !same) return null;
+      // (a case with no factor leaves the headline without one: it is not to read as the part's)
+      const least = (values) => (values.every(Number.isFinite) ? Math.min(...values) : null);
+      return { stress: Math.max(...result.cases.map((c) => c.peak.stress)),
+        factor: least(result.cases.map((c) => c.factor)), movement: Math.max(...result.cases.map((c) => c.movement)) };
+    },
+    headline: (r) => [`Peak ${numberText(r.stress, 1)} MPa`, r.factor != null && `Factor of safety ${factorText(r.factor)}`].filter(Boolean).join(' · '),
   },
 };

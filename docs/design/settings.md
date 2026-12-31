@@ -57,6 +57,9 @@ The drawer uses only these steps.
 - Add is one `Button className="setting-add" icon="plus"` directly after the last item, at full width: "Add load",
   "Add source", "Add plate". It is disabled at the maximum count, where there is one.
 
+- A group inside a group (a load case and its loads): the outer card picks which one is on show, with its name; the
+  inner cards are that one's; the inner Add comes first, then the outer (`features/fea/FeaSettings.jsx`).
+
 ## Tab bar
 
 - `Tabs` (`src/components/ui/Tabs.jsx`): a real tab list, equal widths, in the line style (an accent underline on

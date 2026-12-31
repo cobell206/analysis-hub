@@ -122,11 +122,11 @@ test('Projects keeps both empty tiles and an enabled field for an organization w
   assert.doesNotMatch(html, /aria-busy|<input[^>]+disabled|No calculations/);
 });
 
-test('Projects marks a project without calculations empty and keeps its four page links', () => {
+test('Projects marks a project without calculations empty and keeps its page links', () => {
   const html = renderProjects({ projects: [second], selected: second.id, project: withoutCalcs });
   assert.match(html, /class="tile span-8 md-span-12 is-empty project"/);
   assert.match(html, />No calculations<\/span>/);
-  assert.deepEqual([...html.matchAll(/<a class="btn btn--sm" href="([^"]+)"/g)].map((m) => m[1]), ['/', '/beam', '/joints', '/cfd']);
+  assert.deepEqual([...html.matchAll(/<a class="btn btn--sm" href="([^"]+)"/g)].map((m) => m[1]), ['/', '/beam', '/joints', '/cfd', '/fea']);
   assert.doesNotMatch(html, /aria-busy|<button[^>]+aria-label="Rename the project"[^>]*disabled/);
 });
 

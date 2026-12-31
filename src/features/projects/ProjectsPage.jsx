@@ -53,10 +53,10 @@ function Calculation({ c, isOpen, inactive }) {
   if (inactive && editing) setMode(null);
   const open = () => {
     if (unsaved(c.kind)) setMode('replace');
-    else if (isOpen && c.kind !== 'cfd') navigate(k.path);
+    else if (isOpen && !k.remote) navigate(k.path);
     else openCalculation(c.id);
   };
-  const meta = c && [c.results && k.headline(c.results), when(c.updatedAt), c.runs > 0 && plural(c.runs, c.kind === 'cfd' ? 'run' : 'CFD check')].filter(Boolean).join(' · ');
+  const meta = c && [c.results && k.headline(c.results), when(c.updatedAt), c.runs > 0 && plural(c.runs, k.remote ? 'run' : 'CFD check')].filter(Boolean).join(' · ');
   return (
     <li className="calc-row" aria-hidden={c ? undefined : true}>
       <span className="calc-row__kind">{k?.label ?? <Ph />}</span>
@@ -88,6 +88,7 @@ function Calculation({ c, isOpen, inactive }) {
 
 // The picked project: its name (renamed and deleted here) over its calculations.
 function Project({ project, open, loading, stale, inactive }) {
+  const local = useAuth((s) => s.mode === 'local');
   const [editing, setMode] = useState(null), mode = inactive ? null : editing;
   if (inactive && editing) setMode(null);
   const ids = new Set(Object.values(open).map((o) => o.id)), n = project?.calculations.length ?? 0;
@@ -114,7 +115,7 @@ function Project({ project, open, loading, stale, inactive }) {
             </ul>
           : project && <div className="project__empty">
               <span>No calculations</span>
-              {Object.values(KINDS).map((k) => <a key={k.path} className="btn btn--sm" href={k.path} onClick={(e) => go(e, k.path)}>{k.label}</a>)}
+              {Object.values(KINDS).filter((k) => local || !k.local).map((k) => <a key={k.path} className="btn btn--sm" href={k.path} onClick={(e) => go(e, k.path)}>{k.label}</a>)}
             </div>}
       </div>
     </Tile>
