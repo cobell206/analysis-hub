@@ -164,6 +164,8 @@ test('the deflection is exaggerated by a round number, and never shrunk', () => 
 
 test('a factor of safety is shown to two figures from 10 up and to a tenth below, and never rounds up to 1', () => {
   assert.deepEqual([35.68, 276, 12.4, 9.96, 9.94, 3.07, 1.04, 1, 0.96, 0.5, 0].map(factorText), ['36', '280', '12', '10', '9.9', '3.1', '1.0', '1.0', '0.9', '0.5', '0.0']);
+  // from 10 up it is the factor that is rounded, not its tenths: never more than the server's number to the figure
+  assert.deepEqual([12.46, 104.96, 10.04, 99.5].map(factorText), ['12', '100', '10', '100']);
   assert.deepEqual([null, NaN, Infinity].map(factorText), [null, null, null]);
   const setup = study(), step = solved([peak(100)], { factor: 35.68 }), job = done([step, { ...step, name: 'Push' }]);
   assert.match(text(render(FeaNumbers, { part, setup, job })), /Factor of safety A note\. 36 /);
@@ -296,6 +298,12 @@ test('the store: a part, faces picked and used, a run watched to its result, an 
   assert.equal(fea.resultOf(state()).state, undefined);
   assert.deepEqual(KINDS.fea.results(), { stress: 100, factor: 2.76, movement: 0.02 });
   assert.equal(KINDS.fea.headline(KINDS.fea.results()), 'Peak 100.0 MPa · Factor of safety 2.8');
+  // a case with no factor leaves the headline without one
+  const whole = state().job, lacking = solved([peak(100, { settled: false })], { governing: null, factor: null });
+  useFea.setState({ job: { ...whole, result: { ...whole.result, cases: [...whole.result.cases, lacking] } } });
+  assert.equal(KINDS.fea.results().factor, null);
+  assert.equal(KINDS.fea.headline(KINDS.fea.results()), 'Peak 100.0 MPa');
+  useFea.setState({ job: whole });
 
   fea.setLoad(0, { size: 120 });
   assert.deepEqual([state().view, fea.resultOf(state()).state, KINDS.fea.results()], ['setup', 'held', null]);
@@ -362,4 +370,90 @@ test('a link to a run puts the page\'s unsaved study aside, one click from back,
   assert.equal(state().previous.setup.supports[0].faces[0], 4);
   await KINDS.fea.load(linked);
   assert.equal(state().previous, null);
+});
+
+// A server stood in with answers held back until a test lets them go.
+function slowServer(t, { jobsById }) {
+  const held = new Map(), surface = { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], triangles: [0, 1, 2], faceIds: [1], stress: [1, 2, 3], displacement: new Float32Array(9) };
+  const hold = (key) => { let release; held.set(key, new Promise((resolve) => { release = resolve; })); return release; };
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    const path = String(url).replace('/api/fea', '');
+    for (const [key, gate] of held) if (path.includes(key)) await gate;
+    if (path.startsWith('file:')) return new Response('ISO-10303-21;');
+    if (path.startsWith('/parts') && path.endsWith('/surface')) return new Response(packSurface(surface));
+    if (path.startsWith('/parts')) return Response.json(part);
+    if (path === '/jobs' && options.method === 'POST') return Response.json({ ...done([solved([peak(100)])]), id: 'jN', status: 'queued', result: null });
+    const [, id, action] = path.match(/^\/jobs\/(\w+)\/?(\w*)/) ?? [];
+    if (action === 'surface') return new Response(packSurface(surface, true));
+    if (jobsById[id]) return Response.json(jobsById[id]);
+    return Response.json({ error: 'No such thing.' }, { status: 404 });
+  });
+  return hold;
+}
+const settle = () => sleep(30);
+
+test('the field on show is always the load case on show, whatever order the answers come in', async (t) => {
+  const two = { ...done([solved([peak(100)]), { ...solved([peak(80)]), name: 'Push' }]), id: 'jT' };
+  const hold = slowServer(t, { jobsById: { jT: two } });
+  const state = useFea.getState;
+  await fea.loadSetup(two.setup, { runs: [two] });
+  await settle();
+  assert.deepEqual([state().view, state().field?.key], ['result', 'jT/0']);
+  const release = hold('jT/surface?case=1');
+  fea.pickCase(1);
+  fea.pickCase(0);
+  await settle();
+  assert.deepEqual([state().caseIndex, state().field?.key], [0, 'jT/0']);
+  release();
+  await settle();
+  assert.deepEqual([state().caseIndex, state().field?.key, state().fieldLoading], [0, 'jT/0', false]);
+  // and no case is under another's colours while its own is on the way
+  const second = hold('jT/surface?case=1');
+  fea.pickCase(1);
+  assert.equal(state().field, null);
+  second();
+  await settle();
+  assert.equal(state().field.key, 'jT/1');
+});
+
+test('a link whose run is gone leaves the page as it was, with the reason; one that answers late does not take a study opened since', async (t) => {
+  const linked = { ...done([solved([peak(100)])]), id: 'jL', setup: toRequest(study({ vector: [7, 0, 0] }), part) };
+  const hold = slowServer(t, { jobsById: { jL: linked } });
+  globalThis.window = { location: { pathname: '/fea', search: '?job=jGone' }, history: { replaceState() {} } };
+  globalThis.location = globalThis.window.location;
+  t.after(() => { delete globalThis.window; delete globalThis.location; });
+  const state = useFea.getState;
+  await fea.resetSetup();
+  await fea.loadSample();
+  fea.pickFace(4);
+  fea.use('support');
+  const mine = structuredClone(state().setup);
+  await fea.initFea();
+  assert.deepEqual([state().error, state().part?.id, state().setup, state().uploading, state().previous], ['Run no longer stored.', 'p1', mine, false, null]);
+
+  globalThis.window.location.search = '?job=jL';
+  const release = hold('/jobs/jL');
+  const pending = fea.initFea();
+  await fea.loadSetup(mine);
+  assert.equal(state().part.id, 'p1');
+  release();
+  await pending;
+  await settle();
+  assert.deepEqual([state().setup, state().previous, state().job], [mine, null, null]);
+});
+
+test('a run that was starting when another study took the page is not shown on it', async (t) => {
+  const hold = slowServer(t, { jobsById: {} });
+  const state = useFea.getState;
+  await fea.loadSetup(study(), undefined);
+  await settle();
+  const release = hold('/jobs');
+  const starting = fea.run();
+  await fea.loadSetup(study({ vector: [9, 0, 0] }));
+  await settle();
+  release();
+  await starting;
+  await settle();
+  assert.equal(state().job, null);
+  assert.equal(state().error, null);
 });

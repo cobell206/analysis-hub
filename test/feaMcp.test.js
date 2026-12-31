@@ -218,3 +218,8 @@ test('the whole loop over HTTP on a real part, with a cancelled job and a restar
   assert.equal((await server.call('check_fea', { id: second.id })).value.status, 'cancelled');
   assert.equal((await server.call('run_fea', { ...study, mesh: { size: 6, check: false }, wait: 50 })).value.status, 'done');
 });
+
+test('server.js gives the tools the Stress page\'s address, so a result links to the page that now exists', () => {
+  const source = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(source, /mcpRouter\([^\n]*page: `http:\/\/localhost:\$\{PORT\}\/fea`/);
+});

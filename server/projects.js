@@ -64,9 +64,9 @@ export function projectsRouter(workspace, userOf = localUser,
   route('patch', '/projects/:id', body, async (req, res) => res.json(await workspace.updateProject(userOf(req), req.params.id, req.body || {})));
   route('delete', '/projects/:id', async (req, res) => { await workspace.removeProject(userOf(req), req.params.id); res.json({ ok: true }); });
   route('post', '/projects/:id/restore', async (req, res) => res.json(await workspace.restoreProject(userOf(req), req.params.id)));
-  // (a stress study has no page to open it yet, and one that is saved would break the project's list)
+  // (the hosted server has no stress page to open a study, and one that is saved would break the project's list)
   route('post', '/projects/:id/calculations', body, async (req, res) => {
-    if (req.body?.kind === 'fea') throw Object.assign(Error('Stress studies cannot be saved yet.'), { expose: true, status: 400 });
+    if (req.body?.kind === 'fea' && userOf !== localUser) throw Object.assign(Error('Stress studies cannot be saved on this server.'), { expose: true, status: 400 });
     res.json(await workspace.createCalculation(userOf(req), req.params.id, req.body || {}));
   });
   route('get', '/calculations/:id', async (req, res) => res.json(await workspace.calculation(userOf(req), req.params.id)));

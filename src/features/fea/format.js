@@ -16,7 +16,8 @@ export const stressText = (v) => Number.isFinite(v) ? `${numberText(v, Math.abs(
 export const factorText = (v) => {
   if (!Number.isFinite(v)) return null;
   const tenths = v < 1 ? Math.floor(v * 10) / 10 : Number(v.toFixed(1));
-  return tenths >= 10 ? String(Number(tenths.toPrecision(2))) : tenths.toFixed(1);
+  // (from 10 up it rounds the factor itself, not its tenths: 12.46 is 12, never 13)
+  return tenths >= 10 ? String(Number(Math.max(v, 10).toPrecision(2))) : tenths.toFixed(1);
 };
 export const lengthText = (v) => !Number.isFinite(v) ? null : v !== 0 && Math.abs(v) < 0.01 ? `${numberText(v * 1000, 2)} µm` : `${numberText(v, 2)} mm`;
 export const areaText = (v) => `${numberText(v, 0)} mm²`;

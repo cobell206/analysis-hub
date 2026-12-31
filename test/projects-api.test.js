@@ -138,6 +138,12 @@ test('the local server, as server.js mounts it: its one user renames the Local o
   assert.deepEqual(JSON.parse(renamed.body), { id: org.id, name: 'Bench', role: 'owner' });
   assert.equal(JSON.parse((await send('GET', '/orgs')).body)[0].name, 'Bench');
   assert.equal((await send('PATCH', `/orgs/${org.id}`, { name: '' })).status, 400);
+  // the local server has the stress page: a study is saved, kept with its run's headline and read back
+  const project = JSON.parse((await send('POST', '/projects', { name: 'Brackets' })).body);
+  const made = await send('POST', `/projects/${project.id}/calculations`, { kind: 'fea', name: 'Study', inputs: { part: 'p1' }, results: { stress: 90, factor: 3.1, movement: 0.2 } });
+  assert.equal(made.status, 200);
+  const study = JSON.parse(made.body), read = JSON.parse((await send('GET', `/calculations/${study.id}`)).body);
+  assert.deepEqual([read.kind, read.inputs.part, read.results.factor], ['fea', 'p1', 3.1]);
   // the person's routes are the hosted server's: here no route answers them
   for (const [method, body] of [['GET'], ['PATCH', { name: 'Ada' }]]) {
     const r = await send(method, '/me', body);
@@ -147,8 +153,8 @@ test('the local server, as server.js mounts it: its one user renames the Local o
   await send('PATCH', `/orgs/${org.id}`, { name: 'Local' });
 });
 
-test('a stress study cannot be saved as a calculation until its page exists', async () => {
+test('a stress study cannot be saved as a calculation where the server has no page for it', async () => {
   const p = (await call('POST', '/projects', { name: 'Brackets' })).body;
   const refused = await call('POST', `/projects/${p.id}/calculations`, { kind: 'fea', name: 'Study', inputs: {} });
-  assert.deepEqual([refused.status, refused.body.error], [400, 'Stress studies cannot be saved yet.']);
+  assert.deepEqual([refused.status, refused.body.error], [400, 'Stress studies cannot be saved on this server.']);
 });

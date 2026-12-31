@@ -76,11 +76,12 @@ export const KINDS = {
     load: loadStudy,
     reset: resetStudy,
     saved: (calculation) => attachStudy(calculation.id),
-    // the highest stress and movement of any load case, and the lowest factor
+    // the highest stress and movement of any load case, and the lowest factor when every case has one
     results() {
       const { result, same } = resultOf(useFea.getState());
       if (!result || !same) return null;
-      const least = (values) => { const known = values.filter(Number.isFinite); return known.length ? Math.min(...known) : null; };
+      // (a case with no factor leaves the headline without one: it is not to read as the part's)
+      const least = (values) => (values.every(Number.isFinite) ? Math.min(...values) : null);
       return { stress: Math.max(...result.cases.map((c) => c.peak.stress)),
         factor: least(result.cases.map((c) => c.factor)), movement: Math.max(...result.cases.map((c) => c.movement)) };
     },

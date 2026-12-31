@@ -45,11 +45,13 @@ function showField() {
   const { job, view, caseIndex } = read();
   if (view !== 'result' || job?.status !== 'done') { wanted = null; write({ field: null, fieldLoading: false, probe: null }); return; }
   const index = Math.min(caseIndex, job.result.cases.length - 1), key = `${job.id}/${index}`;
-  if (read().field?.key === key) return;
+  // (the case asked for is noted first, so an answer for another case that is still on its way is not shown)
   wanted = key;
+  if (read().field?.key === key) { write({ fieldLoading: false }); return; }
   for (const old of fields.keys()) if (!old.startsWith(`${job.id}/`)) fields.delete(old);
   if (!fields.has(key)) fields.set(key, getJobSurface(job.id, index).catch((e) => { fields.delete(key); throw e; }));
-  write({ fieldLoading: true });
+  // (the field on show is another case's: it goes, so no case is under another's colours)
+  write({ fieldLoading: true, field: null, probe: null });
   fields.get(key).then((surface) => {
     if (wanted === key) write({ field: { key, index, surface }, fieldLoading: false, probe: null });
   }, (e) => { if (wanted === key) write({ fieldLoading: false, error: message(e, 'Result files unavailable.') }); });
@@ -94,12 +96,16 @@ export async function run() {
   const { setup, part, uploading, job } = read();
   if (uploading || submitting || isActive(job) || missing(setup, part)) return;
   submitting = true;
-  selection++;
+  const mine = ++selection;
   kept = job?.status === 'done' ? job : null;
   write({ error: null, view: 'setup', target: null, selection: [], picked: null, field: null,
     job: { id: null, setup: toRequest(setup, part), part, status: 'queued', stage: null, position: null, seconds: 0, error: null, result: null } });
-  try { accept(await startJob(toRequest(setup, part), useProjects.getState().open.fea?.id)); } catch (e) {
-    write({ job, error: message(e, 'Run could not start.') });
+  try {
+    const started = await startJob(toRequest(setup, part), useProjects.getState().open.fea?.id);
+    // (a study opened while it was starting has the page: this run goes on in the queue, and is not shown)
+    if (mine === selection) accept(started);
+  } catch (e) {
+    if (mine === selection) write({ job, error: message(e, 'Run could not start.') });
   } finally { submitting = false; }
 }
 // The job on the page was run before its set-up was saved: it becomes the new calculation's first run.
@@ -184,15 +190,24 @@ async function openJob(id, mine) {
 }
 
 // An agent's link names a run (/fea?job=…): its study takes the page, as a new one of no calculation's. Work no save
-// had kept is held for one click to put it back.
+// had kept is held for one click to put it back. A run that is gone leaves the page as it was, start-up and all, with
+// the reason on it.
 async function openLinked(id) {
   replace('/fea');
-  try {
-    const job = await getJob(id), { setup, job: held } = read(), calculation = useProjects.getState().open.fea ?? null;
-    const previous = unsaved('fea') ? { setup, job: held?.id ? held : null, calculation } : null;
-    detach('fea');
-    await loadSetup(job.setup, { runs: [job] }, { previous });
-  } catch (e) { write({ uploading: false, error: e.status === 404 ? 'Run no longer stored.' : message(e, 'Run status unavailable.') }); }
+  const mine = ++selection;
+  let job;
+  try { job = await getJob(id); } catch (e) {
+    // (a study opened while the run was asked for has the page)
+    if (mine !== selection) return;
+    await resume();
+    write({ error: e.status === 404 ? 'Run no longer stored.' : message(e, 'Run status unavailable.') });
+    return;
+  }
+  if (mine !== selection) return;
+  const { setup, job: held } = read(), calculation = useProjects.getState().open.fea ?? null;
+  const previous = unsaved('fea') ? { setup, job: held?.id ? held : null, calculation } : null;
+  detach('fea');
+  await loadSetup(job.setup, { runs: [job] }, { previous });
 }
 
 // The first time the page opens: the study it last held, with the run that solved it, else the newest run there is.
@@ -201,6 +216,9 @@ export async function initFea() {
   if (linked) { started = true; await openLinked(linked); return; }
   if (started) return;
   started = true;
+  await resume();
+}
+async function resume() {
   const mine = ++selection, { setup } = read(), calculation = useProjects.getState().open.fea?.id;
   write({ uploading: true });
   const [latest, saved] = await Promise.all([latestJob().catch(() => null),
