@@ -42,12 +42,13 @@ export function ductSizeChanged(previous, size) {
   return ['x', 'y', 'z'].some((axis) => Math.abs(size[axis] - previous[axis]) > 0.15 * previous[axis]);
 }
 
-// Fit the projected rectangle in the view, 8% clear of each edge.
+// Fit the projected rectangle in the view, 8% clear of each edge. foot: the share of the view's height at its foot that
+// something covers, which the rectangle keeps above.
 const FILL = 0.84;
-export function ductFrame(corners, target, direction, camera, width, height) {
+export function ductFrame(corners, target, direction, camera, width, height, foot = 0) {
   const right = new Vector3(), vertical = new Vector3(), back = new Vector3(), offset = new Vector3();
   new Matrix4().lookAt(direction, offset, camera.up).extractBasis(right, vertical, back);
-  const tanY = Math.tan(camera.fov * Math.PI / 360) / camera.zoom, tanX = tanY * width / height;
+  const open = 1 - foot, fullY = Math.tan(camera.fov * Math.PI / 360) / camera.zoom, tanX = fullY * width / height, tanY = fullY * open;
   const points = corners.map((corner) => {
     offset.subVectors(corner, target);
     return { x: offset.dot(right) / tanX, y: offset.dot(vertical) / tanY, z: offset.dot(back) };
@@ -71,5 +72,5 @@ export function ductFrame(corners, target, direction, camera, width, height) {
     else hi = mid;
   }
   const { minX, maxX, minY, maxY } = project(hi);
-  return { distance: hi, shiftX: -(minX + maxX) / 2, shiftY: -(minY + maxY) / 2 };
+  return { distance: hi, shiftX: -(minX + maxX) / 2, shiftY: foot - open * (minY + maxY) / 2 };
 }

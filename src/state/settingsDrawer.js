@@ -8,7 +8,7 @@ import { create } from 'zustand';
 import { currentPage, onPageChange } from '../lib/route.js';
 
 // The pages with a Setup drawer; Projects and the account have none.
-export const CALCULATORS = new Set(['thermal', 'cfd', 'beam', 'joint']);
+export const CALCULATORS = new Set(['thermal', 'cfd', 'fea', 'beam', 'joint']);
 
 // A wide window. The stylesheets lay out the open drawer at the same width, in window media queries that must match
 // it: the bar beside the drawer (styles/layout.css, .page-bar--beside), the page's room for the drawer and the dock

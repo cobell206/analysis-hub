@@ -8,6 +8,7 @@ import { Tabs } from '../../components/ui/Tabs.jsx';
 import { setCardSlot, useSettingsDrawer } from '../../state/settingsDrawer.js';
 import { CoolantSettings, LoadSettings, SinkSettings, SolverSettings } from '../thermal/ThermalSettings.jsx';
 import { CfdSettings } from '../cfd/CfdSettings.jsx';
+import { FeaLoads, FeaPart, FeaSupports } from '../fea/FeaSettings.jsx';
 import { BeamSettings, LoadSettings as BeamLoads } from '../beam/BeamSettings.jsx';
 import { JointLoads, JointSettings, TightenSettings } from '../joint/JointSettings.jsx';
 import { useJoint } from '../../state/joint.js';
@@ -21,7 +22,14 @@ export function SettingsButton({ open = false }) {
 
 // Each page's tabs: the label, its icon (Icon.jsx) and what the tab's panel holds. A page with one tab has no tab bar.
 export const TABS = {
-  ...(!DEMO && { cfd: [{ value: 'cfd', label: 'CFD', icon: 'grid', Content: CfdSettings }] }),
+  ...(!DEMO && {
+    cfd: [{ value: 'cfd', label: 'CFD', icon: 'grid', Content: CfdSettings }],
+    fea: [
+      { value: 'fea-part', label: 'Part', icon: 'viewIso', Content: FeaPart },
+      { value: 'fea-supports', label: 'Supports', icon: 'support', Content: FeaSupports },
+      { value: 'fea-loads', label: 'Loads', icon: 'load', Content: FeaLoads },
+    ],
+  }),
   thermal: [
     { value: 'sink', label: 'Heat sink', icon: 'heatsink', Content: SinkSettings },
     { value: 'load', label: 'Heat load', icon: 'heatSource', Content: LoadSettings },
@@ -40,6 +48,8 @@ export const TABS = {
   ],
 };
 const HELP = 'Every change is solved at once and saved on this device.';
+// (these pages solve when they are run)
+const RUN = new Set(['cfd', 'fea']);
 
 export function SettingsDrawer({ page = 'thermal' }) {
   const { open, shown: onScreen, setShown, section: picked, setSection } = useSettingsDrawer();
@@ -53,7 +63,7 @@ export function SettingsDrawer({ page = 'thermal' }) {
   return (
     <aside id="settings-drawer" className={`settings-drawer glass${open ? ' is-open' : ''}${closing ? ' is-closing' : ''}`} role="dialog" aria-label="Setup" hidden={!shown} inert={closing || undefined}>
       <header className="settings-drawer__head">
-        <div className="settings-drawer__title"><h2>Setup</h2>{page !== 'cfd' && <InfoTip label="Setup">{HELP}</InfoTip>}</div>
+        <div className="settings-drawer__title"><h2>Setup</h2>{!RUN.has(page) && <InfoTip label="Setup">{HELP}</InfoTip>}</div>
         <IconButton ref={closeRef} icon="close" label="Close setup" onClick={close} />
       </header>
       {/* the design card (TitleRow) is put here by the page */}

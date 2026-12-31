@@ -86,6 +86,15 @@ const PATHS = {
   heatSource: <path d="M1.8 9.8h9.8l2.6 3.8H4.4zM4.5 7.4c-1.4-1.7 1.6-2.4 .3-4.4M8 7.4c-1.4-1.7 1.6-2.4 .3-4.4M11.5 7.4c-1.4-1.7 1.6-2.4 .3-4.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />,
   // CFD, and the coolant: two wavy arrows
   flow: <path d="M1.6 5.6C3.2 5.6 3.4 3.4 5 3.4S6.8 5.6 8.4 5.6 10.2 3.4 11.8 3.4H14M12.3 1.7l1.7 1.7-1.7 1.7M1.6 12.6c1.6 0 1.8-2.2 3.4-2.2s1.8 2.2 3.4 2.2 1.8-2.2 3.4-2.2H14M12.3 8.7l1.7 1.7-1.7 1.7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />,
+  // stress: a pulled plate, its lines crowding past a hole
+  stress: (
+    <>
+      <path d="M1.4 3.2h13.2M1.4 12.8h13.2M1.4 5.6c3 0 3.6-.8 6.6-.8s3.6.8 6.6.8M1.4 10.4c3 0 3.6.8 6.6.8s3.6-.8 6.6-.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <circle cx="8" cy="8" r="1.7" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    </>
+  ),
+  // a held face: a bar on the ground's hatching
+  support: <path d="M1.8 6.2h12.4M4.4 6.4 1.9 10.6M8 6.4l-2.5 4.2M11.6 6.4 9.1 10.6M14.2 7.9l-1.6 2.7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />,
   // the solver: a 3 x 3 mesh
   grid: <path d="M2 2h12v12H2zM6 2v12m4-12v12M2 6h12M2 10h12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />,
   // a beam: a bar on a pin and a roller, over the ground

@@ -1,0 +1,36 @@
+/* The Stress page. It is laid out as the CFD page is (cfd.css, cfd-result.css: the stage, its overlays, its panel, the
+   side tiles); here is what it adds: opening a part from the empty view, the face readout and the notes. */
+.fea-open {
+  position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-content: center; justify-content: center;
+  gap: var(--space-4); pointer-events: none;
+}
+.fea-open > .btn { pointer-events: auto; }
+.fea-view { justify-self: start; pointer-events: auto; padding: var(--space-1); }
+/* the last tile takes the height the view leaves, as beside CFD's */
+.fea-side > .cfd-checks { flex-grow: 1; }
+
+/* the face under the pointer, or the last one picked: its name, then its area or the stress there */
+.fea-panel__face { display: flex; justify-content: space-between; gap: var(--space-6); min-block-size: 1lh; color: var(--ink); font-size: var(--fs-small); font-weight: 600; }
+.fea-panel__face > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fea-panel__face > :last-child { flex: none; }
+.fea-panel .heat-legend { flex: none; max-width: none; }
+/* in a wide view the panel is a bar along its foot, two rows high, so it covers less of the part */
+@container (min-width: 700px) {
+  .fea-panel { inline-size: 100%; grid-template-columns: minmax(0, 1fr) minmax(220px, auto) auto; align-items: center; gap: var(--space-4) var(--space-8); }
+  .fea-panel > .fea-panel__face { grid-area: 1 / 2 / 2 / 4; }
+  .fea-panel > .legend { grid-area: 2 / 3; }
+  .fea-panel > .heat-legend { grid-area: 1 / 1 / 3 / 2; }
+  .fea-panel > .heat-legend ~ .cfd-layers__row { grid-area: 2 / 2; }
+}
+
+/* a card's faces, on the button that picks them */
+.fea-faces { width: 100%; min-width: 0; }
+.fea-faces > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.fea-notes { display: grid; gap: var(--space-3); }
+.fea-cases tbody tr { cursor: pointer; }
+.fea-cases td { white-space: nowrap; }
+/* in a narrow view the panel is a block four rows high: the view is taller by as much */
+@container workspace (max-width: 699px) {
+  .fea-stage { min-height: 500px; }
+}
