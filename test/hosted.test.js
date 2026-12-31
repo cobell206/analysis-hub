@@ -219,14 +219,14 @@ test('the screen inputs for all three pages are private to their caller', async 
 });
 
 test('hosted routes and MCP tools exclude page interaction, background work and agent writes', async () => {
-  for (const [path, method] of [['/events', 'GET'], ['/proposals/p', 'POST'], ['/cfd/latest', 'GET'],
+  for (const [path, method] of [['/events', 'GET'], ['/proposals/p', 'POST'], ['/cfd/latest', 'GET'], ['/fea/parts', 'GET'], ['/fea/jobs', 'POST'],
     ['/optimize', 'POST'], ['/screen', 'GET'], ['/elsewhere', 'GET']]) {
     assert.deepEqual(await api(path, alice, method), { status: 404, body: { error: 'Not part of the hosted service yet.' } });
   }
   const { result: { tools } } = await (await rpc('tools/list', {}, alice)).json();
   const hidden = [
     'propose_design', 'check_proposal', 'show_user', 'optimize_design', 'pareto_front', 'check_optimization',
-    'cancel_optimization', 'run_cfd_check', 'check_cfd', 'save_design', 'delete_design',
+    'cancel_optimization', 'run_cfd_check', 'check_cfd', 'describe_fea', 'describe_part', 'run_fea', 'check_fea', 'cancel_fea', 'save_design', 'delete_design',
   ];
   for (const name of hidden) {
     assert.ok(!tools.some((t) => t.name === name));
