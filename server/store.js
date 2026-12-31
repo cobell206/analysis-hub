@@ -60,8 +60,8 @@ export function createStore(db) {
         ORDER BY finished_at DESC NULLS LAST, id DESC LIMIT $4`, [user, kind, status, n < 0 ? KEEP : n])).map(jobRow),
       putJob: async (j) => {
         const q = await db;
-        await q.run(`${JOB} ON CONFLICT (user_id, id) DO UPDATE SET status = excluded.status, result = excluded.result,
-          error = excluded.error, finished_at = excluded.finished_at`, [user, j.id, j.kind, j.status, JSON.stringify(j.request),
+        await q.run(`${JOB} ON CONFLICT (user_id, id) DO UPDATE SET status = excluded.status, request = excluded.request,
+          result = excluded.result, error = excluded.error, finished_at = excluded.finished_at`, [user, j.id, j.kind, j.status, JSON.stringify(j.request),
           text(j.result), j.error ?? null, iso(Date.parse(j.submitted) || Date.now()), iso(j.finished), j.org ?? org]);
         await prune(q, 'jobs', user);
       },

@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cornerVolume, cross, dot, jacobianCoefficients, meshScript, meshVolume, readMesh, sub, surfaceMesh } from '../server/fea/mesh.js';
-import { nodalLoads, readResults, writeDeck } from '../server/fea/calculix.js';
+import { nodalLoads, readResults, writeDeck, peaks } from '../server/fea/calculix.js';
 import { chooseSolver, compareMeshes, runContainer, solvePart } from '../server/fea/solve.js';
 
 const fixture = ext => readFileSync(new URL('./fixtures/fea/part.' + ext, import.meta.url), 'utf8');
@@ -189,6 +189,12 @@ test('a peak that was flagged as a corner on the coarse mesh never settles, and 
   assert.equal(near.highestSettledStress, 60);
 });
 
+test('a stress beside a support on the coarser mesh does not confirm one in the open on the finer', () => {
+  const result = peaks => ({ mesh: { size: 1 }, cases: [{ name: 'pull', peaks }] });
+  const [peak] = compareMeshes(result([{ at: [0,0,0], stress: 100, nearSupport: true }]), result([{ at: [0,0,0], stress: 101, nearSupport: false }])).cases[0].peaks;
+  assert.equal(peak.settled, false);
+});
+
 test('a load whose line of action nearly meets the reference node is not refused for rounded reactions', () => {
   // Face 14 is loaded along its own centroid direction, so the moment about node 1 is almost zero
   // while the force is not. Reactions come from solving equilibrium, then rounded to seven digits like the solver prints them.
@@ -294,6 +300,16 @@ test('a part the quick surface mesher fails on is meshed by the slower one', { s
     .replace('if grep -q SPOOLES "$dir/part.inp"; then exit 137; fi', ''), async job => {
     assert.equal((await job()).mesh.adapted, true);
   }));
+
+test('supports take three places among the peaks at most, and hide their own neighbours', () => {
+  // points 10 mm apart: eight supported ones on top, then a neighbour of the last, then six in the open
+  const line = Array.from({ length: 15 }, (_, i) => [10*i, 0, 0]);
+  line[8] = [71, 0, 0];
+  const found = peaks({ points: [null, ...line], tets: [] }, [0, ...line.map((_,i) => 100 - i)], new Set([1,2,3,4,5,6,7,8]), 1, new Set());
+  assert.deepEqual(found.map(p => p.stress), [100,99,98,91,90,89,88,87]);
+  assert.deepEqual(found.map(p => p.nearSupport), [true,true,true,false,false,false,false,false]);
+  assert.ok(!('listed' in found[0]));
+});
 
 test('a job past its time limit is stopped and says to use a coarser mesh', { skip: process.platform === 'win32' }, () => withStub('exec sleep 30', async job => {
   const start = Date.now();

@@ -245,21 +245,26 @@ function insideCorners({ points, faces }) {
   return sharp;
 }
 
-function peaks(mesh, stress, fixed, size, corners) {
+export function peaks(mesh, stress, fixed, size, corners) {
   const near = new Set(fixed), sharp = new Set(corners);
   for (const tet of mesh.tets) {
     if (tet.some(n => fixed.has(n))) for (const n of tet) near.add(n);
     if (tet.some(n => corners.has(n))) for (const n of tet) sharp.add(n);
   }
   const ranked = mesh.points.slice(1).map((_,i) => i+1).sort((a,b) => stress[b] - stress[a]);
-  const peaks = [];
+  // Supports and corners take three places at most: a part held by many bolt holes would otherwise show nothing else.
+  // Those left out still keep their neighbours from passing as peaks of their own.
+  const found = [], open = 5, flagged = 3;
+  let opens = 0, flags = 0;
   for (const n of ranked) {
     const at = mesh.points[n];
-    if (peaks.some(p => Math.hypot(...sub(p.at, at)) < 3*size)) continue;
-    peaks.push({ stress: stress[n], at, nearSupport: near.has(n), sharpCorner: sharp.has(n) });
-    if (peaks.length === 6) break;
+    if (found.some(p => Math.hypot(...sub(p.at, at)) < 3*size)) continue;
+    const peak = { stress: stress[n], at, nearSupport: near.has(n), sharpCorner: sharp.has(n) };
+    const spoiled = peak.nearSupport || peak.sharpCorner;
+    found.push({ ...peak, listed: spoiled ? ++flags <= flagged : ++opens <= open });
+    if (opens === open) break;
   }
-  return peaks;
+  return found.filter(p => p.listed).map(({ listed, ...peak }) => peak);
 }
 
 // Reads the .frd one line at a time: feed each line to `line`, then call `finish`.
