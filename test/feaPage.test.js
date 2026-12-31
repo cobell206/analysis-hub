@@ -31,15 +31,15 @@ const { DEFAULT_SETUP, forceVector, materialKey, meshEstimate, missing, newLoad,
 const { MATERIALS } = await import('../src/lib/fea/materials.js');
 const { packSurface } = await import('../src/lib/fea/surface.js');
 const { splitFaces } = await import('../src/lib/view3d/layers/part.js');
-const { checkRows, deflectionFactor, factorNote, jobText, peakState } = await import('../src/features/fea/format.js');
-const { FeaPage, FeaStatus } = await import('../src/features/fea/FeaPage.jsx');
+const { checkRows, deflectionFactor, factorNote, factorText, jobText, peakState } = await import('../src/features/fea/format.js');
+const { FeaPage, FeaStatus, RestoreStudy } = await import('../src/features/fea/FeaPage.jsx');
 const { FeaCases, FeaNumbers } = await import('../src/features/fea/FeaResults.jsx');
 const { FacePanel, ResultPanel } = await import('../src/features/fea/FeaPanel.jsx');
 const { Navbar } = await import('../src/components/layout/Navbar.jsx');
 const { currentPage, pagesFor } = await import('../src/lib/route.js');
 const { useAuth } = await import('../src/state/auth.js');
 const { KINDS } = await import('../src/state/kinds.js');
-const { useProjects } = await import('../src/state/projects.js');
+const { adopt, useProjects } = await import('../src/state/projects.js');
 const fea = await import('../src/state/fea.js');
 const { useFea } = fea;
 
@@ -162,6 +162,14 @@ test('the deflection is exaggerated by a round number, and never shrunk', () => 
   assert.equal(deflectionFactor(0, 45), 1);
 });
 
+test('a factor of safety is shown to two figures from 10 up and to a tenth below, and never rounds up to 1', () => {
+  assert.deepEqual([35.68, 276, 12.4, 9.96, 9.94, 3.07, 1.04, 1, 0.96, 0.5, 0].map(factorText), ['36', '280', '12', '10', '9.9', '3.1', '1.0', '1.0', '0.9', '0.5', '0.0']);
+  assert.deepEqual([null, NaN, Infinity].map(factorText), [null, null, null]);
+  const setup = study(), step = solved([peak(100)], { factor: 35.68 }), job = done([step, { ...step, name: 'Push' }]);
+  assert.match(text(render(FeaNumbers, { part, setup, job })), /Factor of safety A note\. 36 /);
+  assert.match(text(render(FeaCases, { part, setup, job })), / 36 .* 36 /);
+});
+
 test('a job\'s line: the server\'s words while it waits, its stage and time while it runs, its reason if it failed', () => {
   assert.equal(jobText({ status: 'queued', stage: 'Waiting for the job ahead' }).text, 'Waiting for the job ahead');
   const running = jobText({ status: 'running', stage: 'Solving load case 1 of 2, mesh 2 of 2', seconds: 75.4 });
@@ -197,7 +205,7 @@ test('the status is the job\'s while it runs, then the missing thing, then a fai
 
 test('the numbers show a factor only when the server gave one, and why there is none', () => {
   const setup = study(), numbers = (step) => text(render(FeaNumbers, { part, setup, job: done([step]) }));
-  assert.match(numbers(solved([peak(100)])), /Factor of safety A note\. 2\.76 On the peak/);
+  assert.match(numbers(solved([peak(100)])), /Factor of safety A note\. 2\.8 On the peak/);
   const without = numbers(solved([peak(100, { settled: false })], { governing: null, factor: null }));
   assert.match(without, /Factor of safety A note\. – Peak not settled/);
   assert.match(without, /Settled stress –/);
@@ -287,7 +295,7 @@ test('the store: a part, faces picked and used, a run watched to its result, an 
   await until((s) => s.view === 'result' && s.field);
   assert.equal(fea.resultOf(state()).state, undefined);
   assert.deepEqual(KINDS.fea.results(), { stress: 100, factor: 2.76, movement: 0.02 });
-  assert.equal(KINDS.fea.headline(KINDS.fea.results()), 'Peak 100.0 MPa · Factor of safety 2.76');
+  assert.equal(KINDS.fea.headline(KINDS.fea.results()), 'Peak 100.0 MPa · Factor of safety 2.8');
 
   fea.setLoad(0, { size: 120 });
   assert.deepEqual([state().view, fea.resultOf(state()).state, KINDS.fea.results()], ['setup', 'held', null]);
@@ -306,4 +314,52 @@ test('the store: a part, faces picked and used, a run watched to its result, an 
   await fea.resetSetup();
   assert.equal(JSON.stringify(state().setup), KINDS.fea.blank);
   assert.equal(useProjects.getState().open.fea, undefined);
+});
+
+test('a link to a run puts the page\'s unsaved study aside, one click from back, and asks nothing when there is none', async (t) => {
+  const linked = toRequest(study({ vector: [7, 0, 0] }), part), calls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const path = String(url).replace('/api/fea', '');
+    calls.push(path);
+    if (path.startsWith('/parts') && path.endsWith('/surface')) return new Response(packSurface({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], triangles: [0, 1, 2], faceIds: [1], stress: [1, 2, 3], displacement: new Float32Array(9) }));
+    if (path.startsWith('/parts')) return Response.json(part);
+    if (/\/surface\?case=0$/.test(path)) return new Response(packSurface({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], triangles: [0, 1, 2], faceIds: [1], stress: [1, 2, 3], displacement: new Float32Array(9) }, true));
+    if (path === '/jobs/jL') return Response.json({ ...done([solved([peak(100)])]), id: 'jL', setup: linked });
+    return Response.json({ error: 'No such thing.' }, { status: 404 });
+  });
+  globalThis.window = { location: { pathname: '/fea', search: '?job=jL' }, history: { replaceState() {} } };
+  globalThis.location = globalThis.window.location;
+  t.after(() => { delete globalThis.window; delete globalThis.location; });
+  const state = useFea.getState, until = async (ready) => { for (let i = 0; i < 300 && !ready(state()); i++) await sleep(10); assert.ok(ready(state())); };
+
+  // a saved calculation, edited since: the link takes the page, the calculation and the edits wait
+  await fea.resetSetup();
+  await fea.loadSample();
+  fea.pickFace(4);
+  fea.use('support');
+  const mine = structuredClone(state().setup);
+  adopt('fea', { id: 'c1', name: 'Mine', version: 2, project: { id: 'pr', name: 'Brackets' }, saved: JSON.stringify(DEFAULT_SETUP) });
+  assert.equal(render(RestoreStudy, {}).includes('Back to'), false);
+  await fea.initFea();
+  assert.deepEqual([state().setup.cases[0].loads[0].vector, useProjects.getState().open.fea], [[7, 0, 0], undefined]);
+  assert.deepEqual([state().previous.setup, state().previous.calculation.id], [mine, 'c1']);
+  assert.match(render(RestoreStudy, { previous: state().previous }), /<button[^>]*aria-label="Back to your unsaved study"/);
+  await until((s) => s.view === 'result');
+
+  await fea.restorePrevious();
+  assert.deepEqual([state().setup, state().previous, state().job], [mine, null, null]);
+  assert.equal(useProjects.getState().open.fea.id, 'c1');
+  assert.equal(render(RestoreStudy, {}).includes('Back to'), false);
+
+  // nothing to lose, nothing kept
+  await fea.resetSetup();
+  await fea.initFea();
+  assert.equal(state().previous, null);
+  assert.equal(state().setup.cases[0].loads[0].vector[0], 7);
+  // and a study opened from Projects or started anew clears what was kept
+  fea.setSupport(0, { faces: [4] });
+  await fea.initFea();
+  assert.equal(state().previous.setup.supports[0].faces[0], 4);
+  await KINDS.fea.load(linked);
+  assert.equal(state().previous, null);
 });

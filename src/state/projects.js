@@ -184,6 +184,8 @@ export const openCalculation = (id) => guard(async () => {
 });
 // a kind's page let go of its calculation, which stays as saved; and back to a new design, no one's yet
 export const detach = (kind) => unlink((o) => o === get().open[kind]);
+// a calculation's link put back, as it was: its saved text, so the page is as edited as it was
+export const adopt = (kind, open) => { set((s) => ({ open: { ...s.open, [kind]: open } })); keep(); };
 export const startNew = (kind) => { KINDS[kind].reset(); detach(kind); };
 
 // whether a kind's page holds work a save hasn't kept: edits to its calculation, or a design of no calculation that

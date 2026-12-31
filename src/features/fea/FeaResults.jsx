@@ -7,10 +7,9 @@ import { InfoTip } from '../../components/ui/InfoTip.jsx';
 import { Picker } from '../../components/ui/Picker.jsx';
 import { Table } from '../../components/ui/Table.jsx';
 import { KeyValues, Ph, Stat, Status } from '../../components/ui/display.jsx';
-import { fmt } from '../../lib/format.js';
 import { caseTitle } from '../../lib/fea/setup.js';
 import { pickCase, resultOf, useFea } from '../../state/fea.js';
-import { checkRows, factorNote, governing, lengthText, peakState, stressText } from './format.js';
+import { checkRows, factorNote, factorText, governing, lengthText, peakState, stressText } from './format.js';
 
 function useResult() {
   const [job, setup, part, caseIndex] = useFea(useShallow((s) => [s.job, s.setup, s.part, s.caseIndex]));
@@ -30,7 +29,7 @@ export function FeaNumbers() {
         <div className="key-numbers__item"><Stat label="Settled stress" value={step && (used ? <span>{stressText(used.stress)}</span> : <Ph />)} sub={limit != null && step ? `Yield ${stressText(limit)}` : <Ph n={8} />} /></div>
         <div className="key-numbers__item key-numbers__item--tip">
           <Stat label={<>Factor of safety<Notes label="the factor of safety" notes={notes} /></>} state={step?.factor != null && step.factor < 1 ? 'crit' : undefined}
-            value={step && (step.factor != null ? fmt(step.factor, 2) : <Ph />)} sub={step ? factorNote(step, result.checked, limit) : <Ph n={8} />} />
+            value={step && (step.factor != null ? factorText(step.factor) : <Ph />)} sub={step ? factorNote(step, result.checked, limit) : <Ph n={8} />} />
         </div>
         <div className="key-numbers__item"><Stat label="Movement" value={step && <span>{lengthText(step.movement)}</span>} /></div>
       </Tile>
@@ -58,7 +57,7 @@ export function FeaCases() {
             <td className="num">{step ? stressText(step.peak.stress) : <Ph />}</td>
             <td>{peak ? <><Status state={peak.state} size="sm" />{peak.label}</> : <Ph />}</td>
             <td className="num">{used ? stressText(used.stress) : <Ph />}</td>
-            <td className="num" title={step ? factorNote(step, result.checked, limit) : undefined}>{step?.factor != null ? fmt(step.factor, 2) : <Ph />}</td>
+            <td className="num" title={step ? factorNote(step, result.checked, limit) : undefined}>{step?.factor != null ? factorText(step.factor) : <Ph />}</td>
             <td className="num">{step ? lengthText(step.movement) : <Ph />}</td>
             <td>{step ? <Notes label={c.name} notes={step.notes} /> : <Ph n={2} />}</td>
           </tr>;

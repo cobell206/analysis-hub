@@ -11,6 +11,13 @@ export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 export const durationText = (s) => !Number.isFinite(s) ? null : s < 60 ? '< 1 min' : s < 3600 ? `~${Math.round(s / 60)} min` : `~${Number((s / 3600).toPrecision(2))} h`;
 export const plainText = (v) => String(Number(v.toPrecision(4))).replaceAll('-', '−');
 export const stressText = (v) => Number.isFinite(v) ? `${numberText(v, Math.abs(v) >= 100 ? 0 : 1)} MPa` : null;
+// A factor of safety to what it can be known to: two figures from 10 up, one decimal below. Under 1 it rounds down,
+// so a part past yield is never shown as 1.0.
+export const factorText = (v) => {
+  if (!Number.isFinite(v)) return null;
+  const tenths = v < 1 ? Math.floor(v * 10) / 10 : Number(v.toFixed(1));
+  return tenths >= 10 ? String(Number(tenths.toPrecision(2))) : tenths.toFixed(1);
+};
 export const lengthText = (v) => !Number.isFinite(v) ? null : v !== 0 && Math.abs(v) < 0.01 ? `${numberText(v * 1000, 2)} µm` : `${numberText(v, 2)} mm`;
 export const areaText = (v) => `${numberText(v, 0)} mm²`;
 export const vectorText = (v) => v ? `${v.map((x) => numberText(x, 0)).join(', ')} N` : null;

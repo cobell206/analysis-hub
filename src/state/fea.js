@@ -7,7 +7,7 @@ import { DEFAULT_SETUP, MAX_CASES, MAX_ITEMS, missing, newCase, newLoad, newSupp
 import { apiJSON } from '../lib/api.js';
 import { loadJSON, saveJSON } from '../lib/format.js';
 import { replace } from '../lib/route.js';
-import { detach, useProjects } from './projects.js';
+import { adopt, detach, unsaved, useProjects } from './projects.js';
 
 export { DEFAULT_SETUP };
 const STORED = 'analysis-fea-setup';
@@ -19,6 +19,8 @@ export const useFea = create(() => ({
   // ({ kind: 'support' | 'load', index }), if one is being edited
   selection: [], picked: null, hover: null, target: null,
   job: null, error: null,
+  // the study an agent's link took the page from, while it had work no save had kept: { setup, job, calculation }
+  previous: null,
   // what the view shows: the part being set up, or the job's result; the load case on show, in both
   view: 'setup', caseIndex: 0, field: null, fieldLoading: false, probe: null,
   layers: { deflection: true, peak: true, loads: true },
@@ -153,12 +155,12 @@ export function loadSample() {
 // the newest run that has a result, else the newest
 const finished = (runs) => (runs?.find((r) => r.status === 'done') ?? runs?.[0])?.id;
 let started = false;
-export async function loadSetup(inputs, calculation) {
+export async function loadSetup(inputs, calculation, { previous = null } = {}) {
   started = true;
   clearTimeout(timer);
   const setup = withDefaults(inputs), mine = ++selection;
   partRequest++;
-  write({ ...cleared, part: null, surface: null, partError: null, error: null, job: null, uploading: false, setup });
+  write({ ...cleared, part: null, surface: null, partError: null, error: null, job: null, uploading: false, setup, previous });
   keep(setup);
   if (!setup.part) return;
   if (!await openPart(() => getPart(setup.part), () => read().setup, 'Part unavailable.')) return;
@@ -166,6 +168,13 @@ export async function loadSetup(inputs, calculation) {
   if (last && mine === selection) await openJob(last, mine);
 }
 export const resetSetup = () => loadSetup(DEFAULT_SETUP);
+// The study the link replaced, with its calculation and its run.
+export async function restorePrevious() {
+  const { previous } = read();
+  if (!previous) return;
+  if (previous.calculation) adopt('fea', previous.calculation);
+  await loadSetup(previous.setup, previous.job && { runs: [previous.job] });
+}
 
 async function openJob(id, mine) {
   try {
@@ -174,13 +183,15 @@ async function openJob(id, mine) {
   } catch { /* its files have been cleared: the set-up is here to run again */ }
 }
 
-// An agent's link names a run (/fea?job=…): its study takes the page, as a new one of no calculation's.
+// An agent's link names a run (/fea?job=…): its study takes the page, as a new one of no calculation's. Work no save
+// had kept is held for one click to put it back.
 async function openLinked(id) {
   replace('/fea');
   try {
-    const job = await getJob(id);
+    const job = await getJob(id), { setup, job: held } = read(), calculation = useProjects.getState().open.fea ?? null;
+    const previous = unsaved('fea') ? { setup, job: held?.id ? held : null, calculation } : null;
     detach('fea');
-    await loadSetup(job.setup, { runs: [job] });
+    await loadSetup(job.setup, { runs: [job] }, { previous });
   } catch (e) { write({ uploading: false, error: e.status === 404 ? 'Run no longer stored.' : message(e, 'Run status unavailable.') }); }
 }
 

@@ -13,6 +13,7 @@ import { DEFAULT_DESIGN as JOINT } from '../lib/joint/design.js';
 import { verdict } from '../lib/beam/optimize.js';
 import { solveJoint } from '../engine/joint/index.js';
 import { fmt } from '../lib/format.js';
+import { factorText } from '../features/fea/format.js';
 import { cdText, numberText, resultRun } from '../features/cfd/result/format.js';
 
 // (JSON has no infinity: an unloaded beam's factor is kept as nothing)
@@ -83,6 +84,6 @@ export const KINDS = {
       return { stress: Math.max(...result.cases.map((c) => c.peak.stress)),
         factor: least(result.cases.map((c) => c.factor)), movement: Math.max(...result.cases.map((c) => c.movement)) };
     },
-    headline: (r) => [`Peak ${numberText(r.stress, 1)} MPa`, r.factor != null && `Factor of safety ${fmt(r.factor, 2)}`].filter(Boolean).join(' · '),
+    headline: (r) => [`Peak ${numberText(r.stress, 1)} MPa`, r.factor != null && `Factor of safety ${factorText(r.factor)}`].filter(Boolean).join(' · '),
   },
 };

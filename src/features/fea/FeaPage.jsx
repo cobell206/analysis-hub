@@ -5,12 +5,12 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { SaveBar, SaveName } from '../../components/calc/SaveBar.jsx';
 import { Bento, Section, Tile, TitleRow, TitleStatus } from '../../components/layout/Bento.jsx';
-import { Button } from '../../components/ui/Button.jsx';
+import { Button, IconButton } from '../../components/ui/Button.jsx';
 import { Icon } from '../../components/ui/Icon.jsx';
 import { Segmented } from '../../components/ui/Segmented.jsx';
 import { Status, StatusNote } from '../../components/ui/display.jsx';
 import { missing } from '../../lib/fea/setup.js';
-import { cancel, canShowResult, initFea, isActive, loadSample, openFile, run, setView, useFea } from '../../state/fea.js';
+import { cancel, canShowResult, initFea, isActive, loadSample, openFile, restorePrevious, run, setView, useFea } from '../../state/fea.js';
 import { DropZone } from '../cfd/DropZone.jsx';
 import { FeaCases, FeaNumbers } from './FeaResults.jsx';
 import { FacePanel, ResultPanel } from './FeaPanel.jsx';
@@ -28,6 +28,12 @@ export function FeaStatus() {
   </TitleStatus>;
   if (lack) return <TitleStatus icon={<Status state="warn" size="sm" label="Before it can run" />} text={lack} />;
   return text?.failed ? <TitleStatus icon={<Status state="crit" size="sm" label="Run failed" />} text={text.text} /> : null;
+}
+
+// In the design card's reset slot: the study an agent's link replaced, when it had work no save had kept.
+export function RestoreStudy() {
+  const held = useFea((s) => !!s.previous);
+  return <span className="title-row__reset">{held && <IconButton size="sm" icon="undo" label="Back to your unsaved study" onClick={restorePrevious} />}</span>;
 }
 
 function RunButton() {
@@ -75,7 +81,7 @@ export function FeaPage() {
   useEffect(() => { initFea(); }, []);
   return <div className="page cfd-page fea-page">
     <main className="page__body">
-      <TitleRow title="Stress" name={<SaveName kind="fea" />} status={<FeaStatus />} actions={<><RunButton /><SaveBar kind="fea" /></>} />
+      <TitleRow title="Stress" name={<SaveName kind="fea" />} status={<FeaStatus />} actions={<><RestoreStudy /><RunButton /><SaveBar kind="fea" /></>} />
       <Section id="fea-results" title="Results">
         <Bento>
           <FeaStage />
