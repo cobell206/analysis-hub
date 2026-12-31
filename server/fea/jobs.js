@@ -272,7 +272,7 @@ export function createFeaJobs(root, store, { parts, runs, solve = solvePart, ima
     return { job: j, step: j.result.cases[i], file: surfaceFile(j.id, i) };
   }
 
-  // A case drawn as a PNG, its three highest stresses marked. deform: how many times the movement is drawn, or 'auto'.
+  // A case drawn as a PNG, its highest stresses marked. deform: how many times the movement is drawn, or 'auto'.
   // view: 'peak' (the default) turns the part to show the stress the factor uses, or else the highest. Colours run to the highest settled stress where there is one, so that a corner's false peak doesn't wash out the rest.
   async function picture(id, { index = 0, view = 'peak', field = 'stress', deform = 0, theme = 'dark', width = 1200, height = 800 } = {}) {
     if (!['stress', 'displacement'].includes(field)) throw bad('field: stress or displacement.');
@@ -288,8 +288,11 @@ export function createFeaJobs(root, store, { parts, runs, solve = solvePart, ima
     if (!(times >= 0 && times <= 1e9)) throw bad('deform: auto, or a number from 0.');
     if (view === 'peak') view = viewOf(drawing, step.peaks[step.governing ?? 0].at);
     const best = field === 'stress' && step.governing !== null ? step.peaks[step.governing].stress : null;
-    const labels = field !== 'stress' || times ? [] : step.peaks.slice(0, 3).map((p) =>
-      ({ at: p.at, text: `${Number(p.stress.toPrecision(3))} MPa${p.settled && !p.nearSupport ? '' : ', not settled'}` }));
+    // The two highest, the highest in the open and the one the factor would use, each with why it can't be believed.
+    const open = step.peaks.findIndex((p) => !p.sharpCorner && !p.nearSupport);
+    const marked = field !== 'stress' || times ? [] : [...new Set([0, 1, open, step.governing])].map((i) => step.peaks[i]).filter(Boolean);
+    const labels = marked.map((p) => ({ at: p.at, text: `${Number(p.stress.toPrecision(3))} MPa${
+      p.sharpCorner ? ', sharp corner' : p.nearSupport ? ', at a support' : p.settled ? '' : ', not settled'}` }));
     return drawSurface(drawing, { view, field, width, height, theme: theme === 'light' ? 'light' : 'dark', deform: times, labels,
       range: best !== null && best < step.peak.stress ? [0, best] : undefined,
       yield: field === 'stress' ? job.setup.material.yield ?? undefined : undefined,
