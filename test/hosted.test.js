@@ -219,7 +219,7 @@ test('the screen inputs for all three pages are private to their caller', async 
 });
 
 test('hosted routes and MCP tools exclude page interaction, background work and agent writes', async () => {
-  for (const [path, method] of [['/events', 'GET'], ['/proposals/p', 'POST'], ['/cfd/latest', 'GET'],
+  for (const [path, method] of [['/events', 'GET'], ['/proposals/p', 'POST'], ['/cfd/latest', 'GET'], ['/fea/parts', 'GET'], ['/fea/jobs', 'POST'],
     ['/optimize', 'POST'], ['/screen', 'GET'], ['/elsewhere', 'GET']]) {
     assert.deepEqual(await api(path, alice, method), { status: 404, body: { error: 'Not part of the hosted service yet.' } });
   }
