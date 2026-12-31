@@ -1,9 +1,9 @@
 // What users keep (in server/pg.js's database): organizations, their members, projects, the calculations in them and
 // the runs made from a calculation.
 //   an organization (a company's account, or one person's: everyone has one)  →  projects
-//   a project  →  calculations: a heat sink, a beam, a joint or a CFD set-up, each its inputs and the headline
-//                 results as solved when saved
-//   a calculation  →  runs: its CFD checks, each the request, the result and where its files are (kept LIMITS.days)
+//   a project  →  calculations: a heat sink, a beam, a joint, a CFD or an FEA set-up, each its inputs and the
+//                 headline results as solved when saved
+//   a calculation  →  runs: its CFD checks or FEA solves, each the request, the result and where its files are (kept LIMITS.days)
 // A deleted project or calculation is hidden and its name is free. It can be restored for LIMITS.days, then it
 // and everything it holds can be removed for good. A deleted account (hosted: server/me.js) marks the user and each
 // organization no one else is in, out of everyone's reach, for LIMITS.days, when support can give it back to the
@@ -15,7 +15,7 @@
 // Errors meant for the caller carry expose and an HTTP status.
 import { randomUUID } from 'node:crypto';
 
-export const KINDS = ['heatsink', 'beam', 'joint', 'cfd'];
+export const KINDS = ['heatsink', 'beam', 'joint', 'cfd', 'fea'];
 export const ROLES = ['owner', 'admin', 'member'];
 // how much one organization, project and calculation may hold live
 export const LIMITS = { name: 48, note: 1000, bytes: 200_000, projects: 100, calculations: 100, runs: 20, days: 30 };
@@ -102,6 +102,13 @@ export function createWorkspace(db) {
     await projectRow(q, user, id);
     await lockProject(q, id);
     return projectRow(q, user, id);
+  };
+  // The uploaded CAD parts that a kind's calculations and their runs name, deleted ones included while they can be
+  // restored: the local server keeps these when it clears old uploads.
+  const partsOf = async (kind) => {
+    const rows = await db.query(`SELECT inputs AS setup FROM calculations WHERE kind = $1
+      UNION ALL SELECT r.request FROM runs r JOIN calculations c ON c.id = r.calculation_id WHERE c.kind = $1`, [kind]);
+    return [...new Set(rows.map((r) => json(r.setup)?.part).filter((id) => typeof id === 'string'))];
   };
   const changeCalculation = async (q, user, id, restoring) => {
     const c = await calcRow(q, user, id, restoring);
@@ -519,7 +526,7 @@ export function createWorkspace(db) {
     },
 
     // A run of a calculation, written as it is submitted and again as it finishes (by its id):
-    // { id, kind ('cfd'), status, request, result, error, files (where its files are, if kept), bytes (their size),
+    // { id, kind ('cfd', 'part' or 'fea'), status, request, result, error, files (where its files are, if kept), bytes (their size),
     // submitted, finished }. Its files may go LIMITS.days after it finishes (expiresAt); a calculation keeps its
     // newest LIMITS.runs runs.
     putRun: (user, calculation, run) => db.tx(async (q) => {
@@ -534,13 +541,8 @@ export function createWorkspace(db) {
       if (!written) throw bad('That run belongs to another calculation.', 409);
       await q.run('DELETE FROM runs WHERE calculation_id = $1 AND id NOT IN (SELECT id FROM runs WHERE calculation_id = $1 ORDER BY created_at DESC LIMIT $2)', [c.id, LIMITS.runs]);
     }),
-    // The uploaded CAD parts that CFD calculations and their runs name, deleted ones included while they can be
-    // restored: the local server keeps these when it clears old uploads.
-    cfdParts: async () => {
-      const rows = await db.query(`SELECT inputs AS setup FROM calculations WHERE kind = 'cfd'
-        UNION ALL SELECT r.request FROM runs r JOIN calculations c ON c.id = r.calculation_id WHERE c.kind = 'cfd'`);
-      return [...new Set(rows.map((r) => json(r.setup)?.part).filter((id) => typeof id === 'string'))];
-    },
+    cfdParts: () => partsOf('cfd'),
+    feaParts: () => partsOf('fea'),
     // what an organization's runs keep in files now: { bytes, runs }
     storage: async (user, org) => {
       await inOrg(db, user, org);

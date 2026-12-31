@@ -27,6 +27,7 @@ marked, the headline numbers, the four fin types with their peak temperatures, a
 - [Quick start](#quick-start)
 - [What it models](#what-it-models)
 - [Projects](#projects)
+- [Stress in a part (FEA)](#stress-in-a-part-fea)
 - [Beam calculator](#beam-calculator)
 - [Fastener calculator](#fastener-calculator)
 - [Architecture](#architecture)
@@ -108,6 +109,18 @@ docker run --rm -v openfoam-develop:/opt/OpenFOAM -v "$PWD":/scripts analysis/op
 `JOBS` sets the number of compile jobs; lower it to keep the machine cool. The check also runs on plain `develop`
 (the first two commands), but without the residual-stop patch every run goes to its iteration limit. The patches and
 the procedure for moving to a newer `develop` are in [cfd/openfoam/README.md](cfd/openfoam/README.md).
+
+### Stress solves (optional)
+
+A STEP part's stress is solved in Docker too: Gmsh meshes it and CalculiX solves it. Two small images do the work, the
+first shared with the CFD page's STEP import and built on `analysis/openfoam-build`:
+
+```sh
+sh cfd/openfoam/gmsh/build.sh   # analysis/openfoam-gmsh
+sh fea/calculix/build.sh        # analysis/fea
+```
+
+`FEA_IMAGE` names another solver image. See [Stress in a part](#stress-in-a-part-fea) for what a result means.
 
 ### Connecting an MCP client
 
@@ -191,6 +204,26 @@ runs.
 - **Limits.** 100 projects to an organization, 100 calculations to a project, the newest 20 runs to a calculation,
   names of 48 characters, 200 kB of inputs. A run's case files may be deleted 30 days after it finishes (on this
   machine `CFD_KEEP` deletes them sooner); its record and results stay.
+
+## Stress in a part (FEA)
+
+The local server solves the stress in one solid from a STEP file: linear static, small movements, one material,
+faces held perfectly still, forces and pressures spread evenly over faces, up to ten load cases. It is not on the
+hosted server.
+
+- **A part.** `POST /api/fea/parts` imports a STEP file, numbers its faces, groups them (`4 holes, Ø6.6, along z`) and
+  suggests a mesh size. The newest 30 parts are kept, and any that saved work names.
+- **A job.** `POST /api/fea/jobs` queues a study. One job solves at a time and never beside a CFD run. A waiting job
+  tells its position, any job can be cancelled, and each mesh and solve may use 4 cores, 7 GB and 15 minutes. The job
+  and its numbers are in the database. Its solved surfaces are files, kept for the newest 20 jobs. A job that a
+  restart cuts short is marked failed.
+- **Which stress counts.** A study solves on two meshes, the second 1.5 times finer throughout, round fillets and
+  holes too. A peak has settled when the two agree within 5%. The factor is yield over the highest settled stress
+  away from sharp inside corners (no real value there: it rises with every finer mesh) and from the edges of held faces.
+  There is no factor when nothing settled, when a higher stress in the open has not, or when only one mesh was solved.
+  Each case's notes say which.
+
+The routes are listed at the top of `server/fea/parts.js` and `server/fea/jobs.js`.
 
 ## Beam calculator
 
@@ -363,6 +396,7 @@ The local server connects the calculators, agents and background jobs.
 | Thread pool | `server/pool.js` | `worker_threads` running the engine for agents: one per core less two, at most eight. |
 | Optimizer | `server/optimize.js`, `server/optimizer.js`, `server/expr.js` | A search over the engine, run as a job on its own lane of the pool. |
 | CFD jobs | `server/cfd/` | Writes an OpenFOAM case, runs it in a container, reads its monitors and compares them with the engine. |
+| FEA jobs | `server/fea/` | Imports a STEP part, meshes and solves it in a container on two meshes, and says which stresses settled. |
 | Projects | `server/workspace.js`, `server/projects.js` | Organizations, projects, calculations and runs, and their routes. |
 | Storage | `server/pg.js`, `server/store.js` | The Postgres connection and schema, and each user's working state. |
 
@@ -405,7 +439,7 @@ project holding more is removed in batches).
 | `users` | The users set up on first use in hosted mode, and the name each gives themselves |
 | `screens` | The last design each user sent from each calculator page |
 | `proposals` | Agents' proposals and the user's answers (newest 200 per user) |
-| `jobs` | CFD checks and heat sink optimizations with requests, results and their organization, if known (newest 200 per user) |
+| `jobs` | CFD checks, FEA studies and heat sink optimizations with requests, results and their organization, if known (newest 200 per user) |
 | `token_ledger` | Each change to an organization's tokens, with its kind and reference |
 | `token_balances` | The tokens each organization can spend |
 | `stripe_events` | The Stripe events handled, so one sent again does nothing |
@@ -418,7 +452,7 @@ screen, proposals and jobs go into the working store for `local`. Old saved desi
 project (with a numbered suffix if needed), and any copy errors are logged. The server marks the legacy data as
 moved in SQLite and closes the file. Later starts can reopen it to check the markers.
 
-Local startup marks queued and running jobs as failed. CFD case files stay on disk for the newest checks only
+Local startup marks queued and running jobs as failed. FEA parts and solved surfaces are in `cfd/runs/fea`. CFD case files stay on disk for the newest checks only
 (`CFD_KEEP`, about 80 MB each). The page can find a finished check again from its stored result. The browser also
 keeps the design being edited and its saved calculation id in local storage.
 
@@ -776,6 +810,7 @@ Environment variables read by the server:
 | `DATA_DIR` | `./data` | `/data` | The parent directory of the PGlite database (`projects/`) and any legacy import file |
 | `NODE_ENV` | unset | `production` | `production` serves `dist/`. `npm start` sets it through the `--production` flag |
 | `CFD_KEEP` | `5` | `5` | How many CFD case directories to keep (at least 1) |
+| `FEA_IMAGE` | `analysis/fea` | unset | The image with Gmsh and CalculiX that solves the stress in a part |
 | `CFD_RUNS_VOLUME` | unset | `analysis-cfd-runs` | The named volume that holds `cfd/runs` when the server runs in a container. Unset, cases are bind-mounted from their own path |
 | `SOLVER_THREADS` | cores less two, from 1 to 8 | unset | The solver thread count. An override is capped at 16. The Lambda stack sets 2 |
 | `AUTH_ISSUER` | unset | unset | Enables hosted mode. The issuer as given by the token's `iss` claim (Cognito uses `https://cognito-idp.<region>.amazonaws.com/<user-pool-id>`) |
@@ -806,9 +841,11 @@ Fixed names:
 | Name | Kind | Holds |
 | --- | --- | --- |
 | `analysis-data` | Compose volume | The PGlite database and any legacy import file |
-| `analysis-cfd-runs` | Compose volume | CFD case directories, shared by the app and the OpenFOAM containers |
+| `analysis-cfd-runs` | Compose volume | CFD case directories and FEA files, shared by the app and the solvers' containers |
 | `openfoam-develop` | Docker volume | OpenFOAM's source and build |
 | `analysis/openfoam-build` | Image | The OpenFOAM toolchain |
+| `analysis/openfoam-gmsh` | Image | The OpenFOAM toolchain with Gmsh, for STEP imports |
+| `analysis/fea` | Image | Gmsh and CalculiX |
 | `analysis/su2` | Image | SU2 and gmsh |
 
 ## Repository layout
@@ -831,6 +868,7 @@ server/
   auth.js, hosted.js      Hosted token checks and metadata, user setup and API routes
   me.js                   The signed-in user's own record (hosted only)
   cfd/                    OpenFOAM cases (channel, half sink, duct), the runner, the comparison, the job queue
+  fea/                    A STEP part's faces, mesh, stress solve and pictures; the part store and the job queue
   su2/                    The SU2 pin-cell case (validation only)
 src/
   main.jsx, Pages.jsx     The entry point; pages by address, the navbar, the Settings drawer
@@ -840,6 +878,7 @@ src/
   lib/thermal/            The design model, settings, geometry, probes and sensitivity shared by the page and the server
   lib/beam/               The beam design model, the textbook cases and the unit systems
   lib/joint/              The joint design model, threads, bolt grades, pins and the materials' tensile strengths
+  lib/fea/                The FEA surface format and materials, shared by the page and the server
   lib/route.js            Which page the address names
   lib/draw/               Canvas drawing: the 3D sink, sections, the CFD pictures
   features/thermal/       The Thermal page: field views, charts, settings, the CFD check
@@ -860,7 +899,8 @@ tools/                    Exact duct solutions (ductNu.js, ductConjugate.js) and
 cfd/
   openfoam/               The OpenFOAM build: Dockerfile, build and branch scripts, the two patches
   su2/                    The SU2 build and run script
-  runs/                   CFD case directories (ignored by git, except the reduced results in calibrate/*.json)
+  runs/                   CFD case directories and FEA files (ignored by git, except the reduced results in calibrate/*.json)
+fea/calculix/             The stress solver's image
 docs/                     Method, calibration, validation and measurements
 infra/                    The CDK stacks, Lambda image, template checks and Cognito pool script
 data/, dist/              The local database and the Vite build (both ignored by git)
@@ -870,7 +910,7 @@ Dockerfile, docker-compose.yml   The app's image and deployment
 
 ## Testing
 
-`npm test` runs twenty-two files with `node:test`: 198 tests, none of which needs Docker. Run one file at a time
+`npm test` runs twenty-two files with `node:test`: 198 tests, none of which needs Docker (the FEA solver's own tests are skipped without it). Run one file at a time
 (`node --test --test-concurrency=1`) the suite takes about two minutes; most of that is `test/validation.test.js`,
 whose longest test takes about 54 s.
 
@@ -898,6 +938,8 @@ whose longest test takes about 54 s.
 | `test/beam-mcp.test.js` | The beam tools through the SDK's in-memory client |
 | `test/joint.test.js` | The [joint solver](#fastener-calculator) against Shigley's tables and worked examples (the joint of Example 8-4, the bolt pattern of 8-7), ISO 965 thread limits, and the pinned joint by hand |
 | `test/joint-mcp.test.js` | The fastener tools through the SDK's in-memory client |
+| `test/feaParts.test.js`, `test/feaJobs.test.js` | The FEA part store, its queue, restarts and what a result may claim, with the importer and solver stood in for |
+| `test/feaJobsDocker.test.js` | The same on a small bracket with the real importer and solver. Skipped without their images (`FEA_IMAGE`) |
 | `test/duct.test.js`, `test/foamField.test.js` | The open-sink CFD mesh definition and the OpenFOAM field reader, without running CFD |
 
 CI (`.github/workflows/ci.yml`) runs lint, the suite and the production build on Node 24 for every push to `main` and

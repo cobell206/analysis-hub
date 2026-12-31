@@ -3,8 +3,8 @@
 // Production (--production, which `npm start` passes): serves the Vite build in dist/ (run `npm run build` first).
 // The solvers run in the browser (src/engine, in a web worker) and here, for agents: /mcp (server/mcp.js) runs the
 // same engine on a pool of threads. /api links the open page and the server (server/screen.js); /api/projects and
-// /api/calculations are what the user keeps (server/projects.js); /api/cfd runs the OpenFOAM check (server/cfd,
-// Docker); hosted, /api/billing and /api/stripe/webhook are the paid plans, through Stripe (server/billing.js).
+// /api/calculations are what the user keeps (server/projects.js); /api/cfd runs the OpenFOAM check and /api/fea the
+// stress solves (server/cfd, server/fea, both in Docker, local only); hosted, /api/billing and /api/stripe/webhook are the paid plans, through Stripe (server/billing.js).
 // Postgres holds projects and working state. Local uses PGlite in DATA_DIR/projects (default ./data/projects);
 // hosted uses the configured database, with PGlite as a fallback for trying the signed-in service on a laptop.
 import express from 'express';
@@ -44,7 +44,7 @@ const database = auth ? dbConfig() : null;
 const data = process.env.DATA_DIR || path.join(root, 'data');
 const db = database ? await openPostgres(database) : await openDb(path.join(data, 'projects'));
 const workspace = createWorkspace(db);
-let screen;
+let screen, feaJobs;
 if (auth) {
   await mountHosted(app, db, workspace, auth, { billing });
 } else {
@@ -62,7 +62,13 @@ if (auth) {
       } finally { old.close(); }
     }
   }
-  const cut = await store.interruptJobs();
+  const put = (calculation, run) => workspace.putRun(LOCAL_USER, calculation, run);
+  const { createFeaParts } = await import('./server/fea/parts.js');
+  const { createFeaJobs } = await import('./server/fea/jobs.js');
+  const feaParts = createFeaParts(root, { keep: async () => [...await workspace.feaParts(), ...feaJobs.partsInUse()] });
+  feaJobs = createFeaJobs(root, state, { parts: feaParts, runs: { put } });
+  // (FEA first: it also marks the runs its unfinished jobs left under saved calculations)
+  const cut = await feaJobs.recover() + await store.interruptJobs();
   if (cut) console.log(`${cut} job(s) the last server didn't finish are marked failed.`);
   // CFD cases past their time, including those held by expired projects and calculations
   removeCaseFolders(await workspace.expireFiles());
@@ -71,7 +77,6 @@ if (auth) {
   const { createCfdJobs } = await import('./server/cfd/jobs.js');
   const { createParts } = await import('./server/cfd/parts.js');
   const { createPartJobs } = await import('./server/cfd/partJobs.js');
-  const put = (calculation, run) => workspace.putRun(LOCAL_USER, calculation, run);
   const cfd = createCfdJobs(root, state, { put, dropped: (dirs) => workspace.dropFiles(dirs) });
   const parts = createParts(root, { keep: () => workspace.cfdParts() }), partJobs = createPartJobs(root, state, { parts, runs: { put } });
   app.get('/api/health', (req, res) => res.json({ ok: true }));
@@ -82,6 +87,8 @@ if (auth) {
   app.use('/api/cfd/parts', parts.router);
   app.use('/api/cfd', partJobs.router);
   app.use('/api/cfd', cfd.router);
+  app.use('/api/fea/parts', feaParts.router);
+  app.use('/api/fea/jobs', feaJobs.router);
   // One set of heat sink handlers for agents and the page, so they share the same optimization queue.
   const study = studyHandlers(screen, cfd);
   app.use('/api/optimize', optimizeRouter(study));
@@ -110,6 +117,7 @@ server.listen(PORT, HOST, () => {
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.once(sig, () => {
     screen?.events.emit('shutdown'); // ends the local event streams
+    feaJobs?.close(); // and a running solve, whose container would outlive this process
     server.close(() => { workspace.close().finally(() => process.exit(0)); });
     server.closeIdleConnections();
     setTimeout(() => process.exit(0), 3000).unref();

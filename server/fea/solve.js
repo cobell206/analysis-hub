@@ -1,16 +1,20 @@
 // Run one isolated mesh and solve at a time, with a common mesh for all cases.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { promisify } from 'node:util';
+import { caseMount } from '../cfd/run.js';
 import { meshScript, meshVolume, readMesh, sub } from './mesh.js';
 import { balanceMessage, resultsReader, writeDeck } from './calculix.js';
 
 const memoryLimit = 7;
-const defaultLimitSeconds = 900;
+export const defaultLimitSeconds = 900;
 const limitMessage = 'the solve passed its time limit: use a coarser mesh';
 const imageName = 'analysis/fea';
+const docker = (args, timeout = 10_000) => promisify(execFile)('docker', args, { timeout });
 const seconds = start => (performance.now() - start)/1000;
 let queue = Promise.resolve();
 
@@ -30,21 +34,31 @@ export function chooseSolver(solver, unknowns) {
   return 'iterative';
 }
 
+const containerLabel = 'analysis-hub.fea';
+// A server killed in the middle of a solve leaves its container running. The next one removes it before it starts its own.
+export async function removeContainers(label) {
+  const { stdout } = await docker(['ps', '-aq', '--filter', 'label=' + containerLabel + '=' + label]);
+  const ids = stdout.split('\n').filter(Boolean);
+  if (ids.length) await docker(['rm', '-f', ...ids]);
+  return ids.length;
+}
+
 // The container is stripped of capabilities, networking and privilege gain: it
 // parses an uploaded STEP file. It runs as the caller's user so that it can
 // still write the mounted folder without them. Lines of output, not chunks,
-// go to onProgress.
-export function runContainer(dir, command, { image = imageName, signal, onProgress, timeoutMs, solverThreads = 4 } = {}) {
+// go to onProgress. `label` marks a server's own containers for removeContainers.
+export function runContainer(dir, command, { image = imageName, signal, onProgress, timeoutMs, solverThreads = 4, label } = {}) {
   check(signal);
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/.test(image)) throw Error('invalid solver image');
   if (timeoutMs <= 0) throw Error(limitMessage);
   const user = process.getuid ? ['--user', process.getuid() + ':' + process.getgid()] : [];
+  const name = 'fea-' + randomUUID(), at = caseMount(dir);
   const args = [
-    'run', '--rm', '--network', 'none', '--pull=never', '--init', '--cpus=4',
+    'run', '--rm', '--name', name, ...(label ? ['--label', containerLabel + '=' + label] : []), '--network', 'none', '--pull=never', '--init', '--cpus=4',
     '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=512', ...user,
     '--memory=' + memoryLimit + 'g', '--memory-swap=' + memoryLimit + 'g',
     '-e', 'OMP_NUM_THREADS=4', '-e', 'CCX_NPROC_STIFFNESS=4', '-e', 'CCX_NPROC_EQUATION_SOLVER=' + solverThreads,
-    '-v', resolve(dir) + ':/work', '-w', '/work', image, ...command,
+    ...at.args, '-w', at.cwd, image, ...command,
   ];
   return new Promise((resolveRun, reject) => {
     const child = spawn('docker', args, { stdio: ['ignore','pipe','pipe'] });
@@ -76,14 +90,18 @@ export function runContainer(dir, command, { image = imageName, signal, onProgre
       done();
       reject(Error('solver unavailable'));
     });
-    child.once('close', code => {
+    child.once('close', async code => {
       done();
       for (const rest of pending.values()) if (rest) onProgress?.(rest);
+      // A signal that arrives while Docker is still creating the container ends the client, not the container.
+      if (timedOut || signal?.aborted) await docker(['rm', '-f', name], 3000).catch(() => {});
       if (timedOut) reject(Error(limitMessage));
       else if (signal?.aborted) reject(Error('cancelled'));
       else if (code === 137 || /out of memory|cannot allocate memory|bad_alloc|signal 9|insufficient memory/i.test(log)) {
         reject(Error('out of memory'));
-      } else resolveRun({ code, log });
+      } else if (code === 125 && /no such image|unable to find image/i.test(log)) reject(Error('missing solver image'));
+      else if (code && /cannot connect to the docker|failed to connect to the docker|docker\.sock/i.test(log)) reject(Error('solver unavailable'));
+      else resolveRun({ code, log });
     });
   });
 }
@@ -218,6 +236,9 @@ export function solvePart(dir, request, options = {}) {
     run.then(resolveJob, reject).finally(() => signal.removeEventListener('abort', abort));
   });
 }
+
+// Settles once the last job has cleaned up: a cancelled one answers before its container has gone.
+export const solverIdle = () => queue;
 
 // Match each fine peak to a nearby coarse peak once. A new peak has no
 // evidence of convergence, even if the global maximum barely changed.
