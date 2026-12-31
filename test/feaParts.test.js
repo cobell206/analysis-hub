@@ -145,3 +145,25 @@ test('every material has the solver\'s units', () => {
     assert.ok(m.name && m.E > 40000 && m.E < 220000 && m.nu > 0.2 && m.nu < 0.4 && m.yield > 100 && m.density > 1 && m.density < 9, JSON.stringify(m));
   }
 });
+
+test('two imports of the same file at once read it once, a failed one is not kept, and a retry works', async (t) => {
+  let reads = 0, fail = true, release;
+  const describe = async (...args) => {
+    reads++;
+    await new Promise((resolve) => { release = resolve; });
+    if (fail) throw Error('boom');
+    return describeCube(...args);
+  };
+  const { parts } = fixture(t, { describe });
+  const both = Promise.allSettled([parts.add('cube.step', STEP), parts.add('cube.step', STEP)]);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  release();
+  const [a, b] = await both;
+  assert.deepEqual([reads, a.status, b.status], [1, 'rejected', 'rejected']);
+  fail = false;
+  const retry = Promise.all([parts.add('cube.step', STEP), parts.add('cube.step', STEP)]);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  release();
+  const [one, two] = await retry;
+  assert.deepEqual([reads, one.id === two.id], [2, true]);
+});

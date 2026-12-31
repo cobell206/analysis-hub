@@ -577,7 +577,7 @@ The optimizer reports a gain smaller than the expected error as a tie and says w
 
 ## MCP interface
 
-The local server offers 24 tools and the hosted server offers 15 (`server/mcp.js`). `describe_model` gives the heat
+The local server offers 29 tools and the hosted server offers 15 (`server/mcp.js`). `describe_model` gives the heat
 sink settings, limits and metrics. Locally it also gives the heat sink optimization syntax. `describe_beam` and
 `describe_joint` describe the other calculators.
 
@@ -597,6 +597,7 @@ calculations, and only heat sinks are exposed through MCP.
 | Heat sink optimization | `optimize_design`, `pareto_front`, `check_optimization`, `cancel_optimization` | Local | Up to 8 variables. Objectives and constraints on steady metrics, the transient run or settings. Trade-off fronts of two or three objectives |
 | Proposals and pointers | `propose_design`, `check_proposal`, `show_user` | Local | Offer a design for the user to load or dismiss, or point them at part of their open Thermal page |
 | CFD | `run_cfd_check`, `check_cfd` | Local | Queue a Tier 2 check and read its comparison |
+| Stress in a part | `describe_fea`, `describe_part`, `run_fea`, `check_fea`, `cancel_fea` | Local | Read a STEP file into numbered faces with a picture, queue a [stress solve](#stress-in-a-part-fea) with faces named by id or by description, and read its movement, its peaks with how far to believe each, and a stress picture (`server/fea/tools.js`) |
 
 The search method, its budgets and its checks against brute force are in
 [docs/optimization.md](docs/optimization.md).
@@ -634,7 +635,9 @@ The local server assumes one trusted user on their own machine. It has no authen
   pages.
 - **What an agent can do.** Tools cannot change the user's design or saved designs. `propose_design` shows a design
   that the user loads or dismisses, and `show_user` shows a note that the user follows or dismisses. Agents can
-  queue optimizations and CFD checks. An optimization is capped at 2,000 solves and 900 s. Inputs are checked
+  queue optimizations, CFD checks and stress solves. `describe_part` opens a file by path: only a regular file whose
+  own name ends in `.step` or `.stp`, that starts as a STEP file does and is under 150 MB. Every other path gets the
+  same refusal, except that a STEP file over 150 MB says so. The importer and solver run on a copy in containers with no network. An optimization is capped at 2,000 solves and 900 s. Inputs are checked
   against zod schemas and the design model's limits.
 - **The Docker socket.** With `/var/run/docker.sock` mounted, a process in the app container can start any container
   with any mount, so a compromise of the app is a compromise of the Docker host. The mitigations are the loopback
@@ -939,6 +942,7 @@ whose longest test takes about 54 s.
 | `test/joint.test.js` | The [joint solver](#fastener-calculator) against Shigley's tables and worked examples (the joint of Example 8-4, the bolt pattern of 8-7), ISO 965 thread limits, and the pinned joint by hand |
 | `test/joint-mcp.test.js` | The fastener tools through the SDK's in-memory client |
 | `test/feaParts.test.js`, `test/feaJobs.test.js` | The FEA part store, its queue, restarts and what a result may claim, with the importer and solver stood in for |
+| `test/feaMcp.test.js` | The FEA tools through the SDK's client: picking faces, the paths refused, what an unconfirmed stress may claim, and with Docker the whole loop over HTTP with a restart |
 | `test/feaJobsDocker.test.js` | The same on a small bracket with the real importer and solver. Skipped without their images (`FEA_IMAGE`) |
 | `test/duct.test.js`, `test/foamField.test.js` | The open-sink CFD mesh definition and the OpenFOAM field reader, without running CFD |
 
