@@ -8,8 +8,10 @@ export const cross = (a, b) => [
 // Gmsh's own curved-element optimiser gives up on some real parts, and its
 // result varies between runs. Folded edges are straightened here instead.
 // `adapt` picks Gmsh's slower surface method, which copes with faces that nearly touch.
-export function meshScript({ size, minSize }, adapt = false) {
-  if (![size, minSize].every(v => Number.isFinite(v) && v > 0) || minSize > size) throw Error('meshing failed');
+// `curve` is the elements around a full circle: a finer mesh needs more of them too, or its fillets and bores stay as
+// they were and their stresses look settled without having been checked.
+export function meshScript({ size, minSize, curve = 14 }, adapt = false) {
+  if (![size, minSize, curve].every(v => Number.isFinite(v) && v > 0) || minSize > size) throw Error('meshing failed');
   return `SetFactory("OpenCASCADE");
 Geometry.OCCTargetUnit = "MM";
 v() = ShapeFromFile("source.step");
@@ -25,7 +27,7 @@ EndFor
 Printf("CAD volume %.16g", volume);
 Mesh.MeshSizeMax = ${size};
 Mesh.MeshSizeMin = ${minSize};
-Mesh.MeshSizeFromCurvature = 14;
+Mesh.MeshSizeFromCurvature = ${curve};
 Mesh.MeshSizeExtendFromBoundary = 1;
 Mesh.Algorithm = ${adapt ? 1 : 6};
 Mesh.Algorithm3D = 1;
