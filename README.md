@@ -637,7 +637,7 @@ The local server assumes one trusted user on their own machine. It has no authen
   that the user loads or dismisses, and `show_user` shows a note that the user follows or dismisses. Agents can
   queue optimizations, CFD checks and stress solves. `describe_part` opens a file by path: only a regular file whose
   own name ends in `.step` or `.stp`, that starts as a STEP file does and is under 150 MB. Every other path gets the
-  same refusal. The importer and solver run on a copy in containers with no network. An optimization is capped at 2,000 solves and 900 s. Inputs are checked
+  same refusal, except that a STEP file over 150 MB says so. The importer and solver run on a copy in containers with no network. An optimization is capped at 2,000 solves and 900 s. Inputs are checked
   against zod schemas and the design model's limits.
 - **The Docker socket.** With `/var/run/docker.sock` mounted, a process in the app container can start any container
   with any mount, so a compromise of the app is a compromise of the Docker host. The mitigations are the loopback

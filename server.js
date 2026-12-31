@@ -92,7 +92,7 @@ if (auth) {
   // One set of heat sink handlers for agents and the page, so they share the same optimization queue.
   const study = studyHandlers(screen, cfd);
   app.use('/api/optimize', optimizeRouter(study));
-  app.use('/mcp', mcpRouter(screen, cfd, study, { parts: feaParts, jobs: feaJobs, page: `http://localhost:${PORT}/fea` }));
+  app.use('/mcp', mcpRouter(screen, cfd, study, { parts: feaParts, jobs: feaJobs }));
 }
 
 // Hosted, the page is always the built one: Vite's dev server would serve files from this folder to anyone.
