@@ -214,6 +214,45 @@ test('a job run before its calculation was saved is recorded under it, and under
   assert.equal((await f.workspace.calculation('local', one.id)).runs[0].status, 'done');
 });
 
+test('a job attached to its calculation while it runs is failed under it by a restart', async (t) => {
+  const { calls, solve } = gate(), f = await fixture(t, solve), one = await f.calculation();
+  const { id } = await f.jobs.submit({ ...f.setup, mesh: { size: 2, check: false } });
+  await until(() => calls[0]);
+  await f.jobs.attach(id, one.id);
+  assert.equal((await f.workspace.calculation('local', one.id)).runs[0].status, 'running');
+  f.jobs.close();
+  await tick();
+  const next = f.start();
+  assert.equal(await next.recover(), 1);
+  const [run] = (await f.workspace.calculation('local', one.id)).runs;
+  assert.deepEqual([run.status, run.error], ['failed', 'The server stopped before it finished.']);
+});
+
+test('a restart marks every unfinished job, not only the newest 200', async (t) => {
+  const f = await fixture(t, gate().solve);
+  for (let i = 0; i < 205; i++) {
+    await f.store.putJob({ id: `q${i}`, kind: 'fea', status: 'queued', request: { setup: f.setup, calculation: null },
+      result: { part: null, seconds: null, result: null }, error: null, submitted: new Date(Date.now() - i * 1000).toISOString(), finished: null });
+  }
+  assert.equal(await f.start().recover(), 205);
+  assert.equal((await f.store.recentJobs('fea', 1000, 'queued')).length + (await f.store.recentJobs('fea', 1000, 'running')).length, 0);
+});
+
+test('a job does not start while a container of an earlier solve cannot be removed', async (t) => {
+  const { calls, solve } = gate();
+  let broken = true;
+  const f = await fixture(t, solve), jobs = createFeaJobs(f.root, f.store, { parts: f.parts, runs: undefined, solve,
+    remove: async () => { if (broken) throw Object.assign(Error('timed out'), { code: 'ETIMEDOUT' }); return 0; } });
+  const { id } = await jobs.submit(f.setup);
+  const failed = await status(jobs, id, 'failed');
+  assert.match(failed.error, /earlier solver container could not be removed/);
+  assert.equal(calls.length, 0);
+  broken = false;
+  const next = await jobs.submit({ ...f.setup, mesh: { size: 2, check: false } });
+  (await until(() => calls[0])).finish();
+  await status(jobs, next.id, 'done');
+});
+
 test('only the newest 20 jobs keep their surfaces, and the rest keep their numbers', async (t) => {
   const { jobs, setup } = await fixture(t, async (dir, request) => solvedCube(request)), ids = [];
   for (let i = 0; i < 22; i++) {
