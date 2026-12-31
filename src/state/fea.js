@@ -67,9 +67,11 @@ export function pickCase(caseIndex) {
 }
 
 // ---- the job ----
-let timer = null, submitting = false, selection = 0;
+let timer = null, submitting = false, selection = 0, kept = null;
+// A cancelled run gives the page back to the result it had.
 function accept(job, { show } = {}) {
   const before = read().job;
+  if (job.status === 'cancelled' && kept && before?.id === job.id) { job = kept; kept = null; }
   write({ job });
   clearTimeout(timer);
   if (isActive(job)) { timer = setTimeout(() => poll(job.id), 1000); return; }
@@ -91,6 +93,7 @@ export async function run() {
   if (uploading || submitting || isActive(job) || missing(setup, part)) return;
   submitting = true;
   selection++;
+  kept = job?.status === 'done' ? job : null;
   write({ error: null, view: 'setup', target: null, selection: [], picked: null, field: null,
     job: { id: null, setup: toRequest(setup, part), part, status: 'queued', stage: null, position: null, seconds: 0, error: null, result: null } });
   try { accept(await startJob(toRequest(setup, part), useProjects.getState().open.fea?.id)); } catch (e) {
@@ -147,6 +150,8 @@ export function loadSample() {
 }
 
 // ---- a saved study, an agent's run, a reload ----
+// the newest run that has a result, else the newest
+const finished = (runs) => (runs?.find((r) => r.status === 'done') ?? runs?.[0])?.id;
 let started = false;
 export async function loadSetup(inputs, calculation) {
   started = true;
@@ -157,7 +162,7 @@ export async function loadSetup(inputs, calculation) {
   keep(setup);
   if (!setup.part) return;
   if (!await openPart(() => getPart(setup.part), () => read().setup, 'Part unavailable.')) return;
-  const last = calculation?.runs?.[0]?.id;
+  const last = finished(calculation?.runs);
   if (last && mine === selection) await openJob(last, mine);
 }
 export const resetSetup = () => loadSetup(DEFAULT_SETUP);
@@ -198,8 +203,8 @@ export async function initFea() {
   }
   if (!await openPart(() => getPart(setup.part), () => read().setup, 'Part unavailable.') || mine !== selection) return;
   // (another study's run may be the newest: only this part's is shown)
-  if (latest?.setup.part === setup.part) { accept(latest, { show: sameStudy(latest.setup, setup, read().part) }); return; }
-  const last = saved?.runs?.[0]?.id;
+  if (latest?.setup.part === setup.part && (isActive(latest) || latest.status === 'done')) { accept(latest, { show: sameStudy(latest.setup, setup, read().part) }); return; }
+  const last = finished(saved?.runs);
   if (last) await openJob(last, mine);
 }
 

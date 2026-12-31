@@ -1,7 +1,7 @@
 // A calculator page's place in the user's projects, in its design card (components/layout TitleRow): SaveName, the
 // project and name of the calculation on the page, or Untitled; and SaveBar, Save (lit when it has been edited since)
 // and New (the page back to a design of no one's), or, for a design not saved yet, Save, which asks for the project and
-// a name. Hosted and signed out, Sign in in Save's place. kind: 'heatsink' | 'cfd' | 'beam' | 'joint'.
+// a name. Hosted and signed out, Sign in in Save's place. kind: 'heatsink' | 'cfd' | 'fea' | 'beam' | 'joint'.
 import { useRef, useState } from 'react';
 import { Button, IconButton } from '../ui/Button.jsx';
 import { Field, TextInput } from '../ui/fields.jsx';

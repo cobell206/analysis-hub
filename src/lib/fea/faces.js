@@ -31,6 +31,9 @@ export function faceName(face) {
   return kind + size + way;
 }
 
+// With its number, which the server's notes and an agent's pictures use.
+export const faceLabel = (face) => `Face ${face.id} · ${faceName(face)}`;
+
 const sameSize = (a, b) => Math.abs(a - b) <= Math.max(0.01, 0.001 * b);
 // The faces like this one: its group (same kind, size and direction), and every face of its kind and radius whichever
 // way it points.

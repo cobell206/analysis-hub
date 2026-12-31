@@ -1,6 +1,6 @@
 // The Stress page's figures and short labels: a run's progress, a load case's numbers and why one of them is missing.
 import { fmt } from '../../lib/format.js';
-import { faceName } from '../../lib/fea/faces.js';
+import { faceLabel } from '../../lib/fea/faces.js';
 import { numberText } from '../cfd/result/format.js';
 
 export { numberText };
@@ -17,8 +17,12 @@ export const vectorText = (v) => v ? `${v.map((x) => numberText(x, 0)).join(', '
 
 // The design card's line while a job waits or runs, and what stopped one.
 export function jobText(job) {
-  if (job?.status === 'queued') return { text: job.position > 0 ? `Queued, ${job.position} ahead` : 'Queued' };
-  if (job?.status === 'running') return { text: [job.stage || 'Starting', clock(job.seconds ?? 0)].join(' '), stage: job.stage || 'Starting', time: clock(job.seconds ?? 0) };
+  if (job?.status === 'queued') return { text: job.stage || 'Queued' };
+  if (job?.status === 'running') {
+    // (one line in the card: "Solving load case 1 of 2, mesh 2 of 2" is "Case 1/2, mesh 2/2")
+    const full = job.stage || 'Starting', time = clock(job.seconds ?? 0);
+    return { text: `${full}, ${time}`, time, stage: full.replace(/^Solving load case/, 'Case').replace(/(\d+) of (\d+)/g, '$1/$2') };
+  }
   return job?.status === 'failed' ? { text: job.error || 'Run failed', failed: true } : null;
 }
 
@@ -57,7 +61,7 @@ export function checkRows(result, step, part) {
   const change = peak?.coarseStress > 0 ? 100 * (peak.stress / peak.coarseStress - 1) : null;
   const mesh = result?.mesh;
   return [
-    { label: 'Peak face', value: peak && (face ? faceName(face) : '–') },
+    { label: 'Peak face', value: peak && (face ? faceLabel(face) : '–') },
     { label: 'Finer mesh', value: step && (change === null ? '–' : `${fmt(change, 1, true)}%`), state: change === null ? undefined : peak.settled ? 'good' : 'warn' },
     { label: 'Mesh', value: mesh && [countText(mesh.elements), `${numberText(mesh.size, 1)} mm`].join(' · ') },
     { label: 'Mass', value: Number.isFinite(result?.mass) ? `${numberText(result.mass, 0)} g` : result && '–' },

@@ -1,8 +1,8 @@
 # AGENTS.md
 
-Engineering calculators in the browser: heat sink `/`, CFD `/cfd`, beam `/beam`, fasteners `/joints`, saved work
-`/projects`, and on the hosted server the account `/profile`. An Express server also serves the solvers to agents over
-MCP and starts OpenFOAM CFD runs and CalculiX stress solves in Docker.
+Engineering calculators in the browser: heat sink `/`, CFD `/cfd`, stress `/fea`, beam `/beam`, fasteners `/joints`,
+saved work `/projects`, and on the hosted server, which has no `/fea`, the account `/profile`. An Express server also
+serves the solvers to agents over MCP and starts OpenFOAM CFD runs and CalculiX stress solves in Docker.
 React 19, Vite, zustand, plain CSS on design tokens, no component library.
 
 ## Commands

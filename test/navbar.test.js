@@ -20,7 +20,7 @@ register(new URL(`data:text/javascript,${encodeURIComponent(`
 `)}`));
 
 const { Navbar, themeStep } = await import('../src/components/layout/Navbar.jsx');
-const { PAGES } = await import('../src/lib/route.js');
+const { PAGES, pagesFor } = await import('../src/lib/route.js');
 const { Icon } = await import('../src/components/ui/Icon.jsx');
 
 const links = (html) => [...html.matchAll(/<a [^>]*>/g)].map(([tag]) => tag);
@@ -93,7 +93,7 @@ test('the rail\'s foot: hosted, the account above the theme in its form: Sign in
   assert.match(theme, /navbar__theme/);
   // not one of the page links, and no Sign out on the rail: it is on the account page
   const html = render(signedIn);
-  assert.equal(links(html).filter((tag) => !tag.includes('navbar__account')).length, PAGES.length);
+  assert.equal(links(html).filter((tag) => !tag.includes('navbar__account')).length, pagesFor('hosted').length);
   assert.ok(!PAGES.some((p) => p.path === '/profile'));
   assert.ok(!html.includes('Sign out'));
   // on the account page, the link is the one marked

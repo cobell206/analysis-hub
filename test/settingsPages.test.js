@@ -25,10 +25,13 @@ const thermal = await import('../src/features/thermal/ThermalSettings.jsx');
 const beam = await import('../src/features/beam/BeamSettings.jsx');
 const joint = await import('../src/features/joint/JointSettings.jsx');
 const { CfdSettings } = await import('../src/features/cfd/CfdSettings.jsx');
+const { FeaLoads, FeaPart, FeaSupports } = await import('../src/features/fea/FeaSettings.jsx');
 const { useThermal } = await import('../src/state/thermal.js');
 const { useBeam } = await import('../src/state/beam.js');
 const { useJoint } = await import('../src/state/joint.js');
 const { DEFAULT_SETUP, usePart } = await import('../src/state/part.js');
+const { useFea } = await import('../src/state/fea.js');
+const { withDefaults } = await import('../src/lib/fea/setup.js');
 const { MAX_PLATES } = await import('../src/lib/joint/design.js');
 
 // Cards whose one control is deliberate: the page-wide unit system (Beam, Fasteners), the CAD file's Open button
@@ -135,8 +138,21 @@ const cfdCases = () => [
   }],
 ];
 
+const feaCases = () => {
+  const plate = { id: 'p', name: 'plate.step', solids: 1, size: [40, 20, 5], bounds: [[0, 0, 0], [40, 20, 5]], volume: 4000, area: 2200, problems: ['Two faces nearly touch'],
+    mesh: { suggested: 2, min: 0.5, max: 40 }, faces: [{ id: 1, type: 'plane', normal: [0, 0, 1], area: 800, centre: [20, 10, 5], group: 'a' }] };
+  const load = { faces: [1], vector: [0, 0, -5] }, setup = (...loads) => withDefaults({ part: 'p', supports: [{ faces: [1] }, {}], cases: [{ loads }, { name: 'Side' }] });
+  return [
+    ['Stress part, none', FeaPart, { part: null }], ['Stress part', FeaPart, { part: plate, setup: setup(load) }],
+    ['Stress part, custom material', FeaPart, { part: plate, setup: withDefaults({ material: { name: 'Custom', E: 1000, yield: null } }) }],
+    ['Supports, none', FeaSupports, {}], ['Supports, two', FeaSupports, { part: plate, setup: setup(load) }],
+    ['Stress loads, none', FeaLoads, {}],
+    ['Stress loads, each kind', FeaLoads, { part: plate, setup: setup(load, { ...load, by: 'normal', size: 5 }, { ...load, type: 'pressure', value: 1 }) }],
+  ];
+};
+
 // every case rendered: [what, markup]
-const renderAll = () => [[useThermal, thermalCases()], [useBeam, beamCases()], [useJoint, jointCases()], [usePart, cfdCases()]]
+const renderAll = () => [[useThermal, thermalCases()], [useBeam, beamCases()], [useJoint, jointCases()], [usePart, cfdCases()], [useFea, feaCases()]]
   .flatMap(([store, list]) => list.map(([what, Component, patch]) => [what, render(Component, store, patch)]));
 
 test('every Setup tab meets the standard in each state that changes its rows', () => {

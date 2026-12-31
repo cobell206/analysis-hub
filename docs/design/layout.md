@@ -29,8 +29,8 @@ beside the page. A calculator's inputs are in the Setup drawer (settings.md), ex
 ## Navbar
 
 `Navbar` is the one way to move between pages. It is a glass rail fixed to the window's left edge, `--rail-w` wide and
-as tall as the Setup drawer across from it: the mark, a link for each page in `PAGES` (its icon over its name at
-`--fs-caption`, the page on screen marked with `aria-current`), and at its foot the account (on the hosted server only:
+as tall as the Setup drawer across from it: the mark, a link for each page in `PAGES` (one marked `local` only on this
+machine's server; its icon over its name at `--fs-caption`, the page on screen marked with `aria-current`), and at its foot the account (on the hosted server only:
 Account, which leads to `/profile`, or Sign in) and the theme, one button that steps through match system, light and
 dark. A new page is a new entry in `PAGES` with an icon from `Icon.jsx` and a name that fits the rail on one line. The
 navbar links pages only: a page's sections are not listed in it, and Setup opens from the bar at the window's top

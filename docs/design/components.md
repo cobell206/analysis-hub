@@ -79,12 +79,13 @@ puts it behind an `InfoTip`.
 | The heat sink (`features/thermal/FieldView.jsx`) | three.js through `createSinkView` (`lib/sink3d/view.js`), loaded by `features/thermal/useSinkView.js`, under a 2D canvas that carries the marks (`lib/draw/marks.js`) and the pointer, turned by `hooks/useCanvas.js`, framed by `.viewport` (`styles/components/viewport.css`). The CFD's streamlines, and everything where there is no WebGL, are drawn on the 2D canvas alone (`lib/draw/sink3d.js`) | `.viewport__over--tl` (what it shows, the slice), `--legend` (`HeatLegend` beside the viewport in the grid, layout.md), `--br` (flow lines, probes, camera views), `.viewport__read` (the pointer's readout) |
 | CFD (`features/cfd/CfdViewport.jsx`, in `CfdStage`) | three.js through `createViewport` (`lib/view3d/index.js`), styled by `styles/components/view3d.css` | `.cfd-overlay--status`, `.cfd-overlay--bottom` with the layer panel (`.cfd-layers`), the axis gizmo |
 | The fasteners (`features/joint/JointView.jsx`; the bolt pattern's plan in `PatternDrawing.jsx`) | three.js through `createJointViewport` (`lib/joint3d/viewport.js`) drawing `lib/joint3d/model.js`, with CFD's gizmo (`lib/view3d/gizmo.js`) and orbit controls (`lib/view3d/controls.js`), styled by `view3d.css` and `joint3d.css` | the title over the top left (`.joint-view__head`), the axis gizmo, labels as the chart's pill (`.joint3d__label`) and dimensions (`.view3d__dimension`) placed from the model's anchors |
+| A STEP part and its stress (`features/fea/FeaViewport.jsx`, in `FeaStage`) | CFD's `createViewport` with two layers of its own (`lib/view3d/layers/part.js`, `arrows.js`) and CFD's ring on a peak; its stress ramp is CFD's speed ramp, as the server's pictures have it (`server/fea/picture.js`) | CFD's overlays, with Setup and Result at the top left and the panel as a bar along the foot of a wide view (`.fea-panel`), `HeatLegend` in it; the fasteners view's labels on the peaks |
 
 A temperature on a surface is the legend's colour: the light may scale it or lift it slightly toward white, never shift
 its hue, and tone mapping is off. The flow lines are an illustration in two colours of their own (foundations.md).
 
-All three draw on demand, take their colours from the theme and put their controls over the drawing; the heat sink
-and CFD read out what the pointer is on. A new 3D view uses one of them; which one is not settled, so ask.
+All draw on demand, take their colours from the theme and put their controls over the drawing; the heat sink,
+CFD and stress read out what the pointer is on. A new 3D view uses one of them; which one is not settled, so ask.
 
 ## The Setup drawer
 
@@ -120,6 +121,9 @@ Rows, cards, repeated groups and the tab bar are settled in `settings.md`.
   (`sensitivity__pick`); `features/projects/ProjectsPage.jsx:117`, `features/cfd/result/RunStatus.jsx:46` (`btn`);
   `features/thermal/Sensitivity.jsx:57` (`table-wrap`); `features/joint/JointPage.jsx:47`, `:181` (the beam's
   `beam-numbers` and `beam-side`).
+- The Stress page is laid out with the CFD page's classes (`cfd-stage`, `cfd-overlay`, `cfd-layers`, `cfd-numbers`,
+  `cfd-checks`, `cfd-run-button`; `features/fea/FeaPage.jsx`, `FeaPanel.jsx`, `FeaResults.jsx`) and labels its peaks with
+  `joint3d__label`.
 - `busy` where `state="stale"` is meant: `components/calc/Ranking.jsx:54`, `features/thermal/ThermalOptimize.jsx:117`.
 - Visible `StatusNote`s outside an `InfoTip`: see states-motion-text.md.
 

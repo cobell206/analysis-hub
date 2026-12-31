@@ -41,23 +41,19 @@ function Geometry() {
   </SettingGroup>;
 }
 
+// A grade fills in its values; a value changed by hand makes the material a custom one.
 function Material() {
-  const { material } = useFea((s) => s.setup), key = materialKey(material), custom = key === 'custom';
+  const { material } = useFea((s) => s.setup), key = materialKey(material);
   // (an agent's study may name a material the list leaves out)
-  const keys = custom || OFFERED.includes(key) ? OFFERED : [key, ...OFFERED];
-  const set = (patch) => setMaterial({ ...material, ...patch });
+  const keys = key === 'custom' || OFFERED.includes(key) ? OFFERED : [key, ...OFFERED];
+  const set = (patch) => setMaterial({ ...material, name: 'Custom', ...patch });
   return <SettingGroup title="Material">
     <PickerField row label="Grade" value={key} options={[...keys.map((value) => ({ value, label: MATERIALS[value].name })), { value: 'custom', label: 'Custom' }]}
-      onChange={(value) => (value === 'custom' ? set({ name: 'Custom' }) : setMaterial(MATERIALS[value]))} />
-    {custom
-      ? <>
-          <NumberField row label="Young's modulus" unit="GPa" value={material.E / 1000} step={1} onCommit={above(0, 'The modulus')((E) => set({ E: E * 1000 }))} />
-          <NumberField row label="Poisson's ratio" value={material.nu} step={0.01} min={0} max={0.49} onCommit={(nu) => (nu >= 0 && nu <= 0.49 ? set({ nu }) : 'From 0 to 0.49.')} />
-          <NumberField row label="Yield strength" unit="MPa" value={material.yield ?? NaN} step={5} onCommit={above(0, 'The yield strength')((v) => set({ yield: v }))} />
-          <NumberField row label="Density" unit="g/cm³" value={material.density ?? NaN} step={0.1} onCommit={above(0, 'The density')((density) => set({ density }))} />
-        </>
-      : <KeyValues items={[["Young's modulus", `${plainText(material.E / 1000)} GPa`], ["Poisson's ratio", String(material.nu)],
-          ['Yield strength', `${numberText(material.yield, 0)} MPa`], ['Density', `${material.density} g/cm³`]]} />}
+      onChange={(value) => (value === 'custom' ? set({}) : setMaterial(MATERIALS[value]))} />
+    <NumberField row label="Young's modulus" unit="GPa" value={material.E / 1000} step={1} onCommit={above(0, 'The modulus')((E) => set({ E: E * 1000 }))} />
+    <NumberField row label="Poisson's ratio" value={material.nu} step={0.01} min={0} max={0.49} onCommit={(nu) => (nu >= 0 && nu <= 0.49 ? set({ nu }) : 'From 0 to 0.49.')} />
+    <NumberField row label="Yield strength" unit="MPa" value={material.yield ?? NaN} step={5} onCommit={above(0, 'The yield strength')((v) => set({ yield: v }))} />
+    <NumberField row label="Density" unit="g/cm³" value={material.density ?? NaN} step={0.1} onCommit={above(0, 'The density')((density) => set({ density }))} />
   </SettingGroup>;
 }
 

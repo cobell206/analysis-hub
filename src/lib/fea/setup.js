@@ -40,7 +40,7 @@ export const pointed = (load, part) => ({ ...load, vector: (load.type === 'force
 export function forceVector(load, faces) {
   if (load.by === 'xyz') return load.vector;
   const way = load.by === 'normal' ? normalOf(faces)?.map((v) => -v) : axisOf(faces);
-  return way && way.map((v) => Number((v * load.size).toPrecision(10)) || 0);
+  return way ? way.map((v) => Number((v * load.size).toPrecision(10)) || 0) : null;
 }
 
 // ---- the mesh ----

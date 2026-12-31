@@ -5,7 +5,7 @@ import { Legend, Ph } from '../../components/ui/display.jsx';
 import { HeatLegend } from '../../components/charts/HeatLegend.jsx';
 import { Picker } from '../../components/ui/Picker.jsx';
 import { usePalette } from '../../hooks/useTheme.js';
-import { faceGroups, faceName, facesOf, sameRadius } from '../../lib/fea/faces.js';
+import { faceGroups, faceLabel, facesOf, sameRadius } from '../../lib/fea/faces.js';
 import { loadTitle, supportTitle } from '../../lib/fea/setup.js';
 import { css, OVER } from '../../lib/view3d/colormap.js';
 import { matching, pickAll, resultOf, select, setLayers, setTarget, use, useFea } from '../../state/fea.js';
@@ -36,7 +36,7 @@ export function FacePanel() {
     <div className="cfd-layers glass glass--strong fea-panel">
       <Picker label="Faces" value={chosen} options={[{ value: -1, label: selection.length ? `${selection.length} picked` : 'Pick faces', disabled: true },
         ...groups.map(({ name }, value) => ({ value, label: name }))]} onChange={(i) => select(groups[i].ids, groups[i].ids[0])} />
-      <div className="fea-panel__face"><span>{face ? faceName(face) : <Ph n={12} />}</span><span>{face ? areaText(face.area) : <Ph n={6} />}</span></div>
+      <div className="fea-panel__face"><span>{face ? faceLabel(face) : <Ph n={12} />}</span><span>{face ? areaText(face.area) : <Ph n={6} />}</span></div>
       <div className="cfd-layers__row">
         <Button size="sm" className="cfd-layers__toggle" disabled={!all(like)} onClick={() => pickAll(like)}>{like.length > 1 ? `Matching ${like.length}` : 'Matching'}</Button>
         <Button size="sm" className="cfd-layers__toggle" disabled={!all(round)} onClick={() => pickAll(round)}>{round.length > 1 ? `Same radius ${round.length}` : 'Same radius'}</Button>
@@ -67,7 +67,7 @@ export function ResultPanel() {
   return (
     <div className="cfd-layers glass glass--strong fea-panel">
       <HeatLegend label="von Mises stress, MPa" gradient={gradient} lo={range?.[0]} hi={range?.[1]} mark={probe?.value} />
-      <div className="fea-panel__face"><span>{face ? faceName(face) : <Ph n={12} />}</span><span>{probe ? stressText(probe.value) : <Ph n={6} />}</span></div>
+      <div className="fea-panel__face"><span>{face ? faceLabel(face) : <Ph n={12} />}</span><span>{probe ? stressText(probe.value) : <Ph n={6} />}</span></div>
       <div className="cfd-layers__row" role="group" aria-label="Layers">
         {toggles.map(([key, label]) => <Button key={key} size="sm" className="cfd-layers__toggle" aria-pressed={layers[key]} onClick={() => setLayers({ [key]: !layers[key] })}>{label}</Button>)}
       </div>
