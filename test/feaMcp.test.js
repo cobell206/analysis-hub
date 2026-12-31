@@ -37,11 +37,11 @@ async function inMemory(t, fea) {
   t.after(() => client.close());
   return { client, call: callOn(client) };
 }
-async function fixture(t, { solve = async (dir, request) => solvedCube(request), describe = describeCube } = {}) {
+async function fixture(t, { solve = async (dir, request) => solvedCube(request), describe = describeCube, partWait } = {}) {
   const root = temp(t), parts = createFeaParts(root, { describe }), jobs = createFeaJobs(root, null, { parts, solve });
   const file = path.join(root, 'cube.step');
   fs.writeFileSync(file, STEP);
-  return { root, file, parts, jobs, ...await inMemory(t, { parts, jobs, page: 'http://localhost:3100/fea' }) };
+  return { root, file, parts, jobs, ...await inMemory(t, { parts, jobs, page: 'http://localhost:3100/fea', partWait }) };
 }
 
 test('the tools are there when the server has the solver, and only then', async (t) => {
@@ -71,6 +71,11 @@ test('describe_part reads a STEP file by path or id, and a description picks fac
   assert.match((await call('describe_part', { id: value.id, path: file })).error, /a path or an id/);
   assert.match((await call('describe_part', { id: '../../etc' })).error, /No such part/);
   assert.match((await call('describe_part', { id: value.id, faces: {} })).error, /empty description/);
+  assert.match((await call('describe_part', { id: value.id, faces: { within: 2 } })).error, /empty description/);
+  assert.match((await call('describe_part', { id: value.id, faces: { within: 2, minArea: 1 } })).error, /give near too/);
+  const none = await call('describe_part', { id: value.id, faces: { type: 'cylinder' } });
+  assert.match(none.error, /No face fits \{"type":"cylinder"\}/);
+  assert.equal(none.picture, undefined);
 });
 
 test('a path reaches STEP files only, and every refusal reads the same', async (t) => {
@@ -87,6 +92,34 @@ test('a path reaches STEP files only, and every refusal reads the same', async (
   assert.equal((await call('describe_part', { path: at('good.stp') })).value.name, 'cube.step');
   fs.truncateSync(file, 151 * 1024 * 1024);
   assert.match((await call('describe_part', { path: file })).error, /over 150 MB/);
+});
+
+test('a pick of some faces of a group says how many of the group it is', async (t) => {
+  const describe = async () => {
+    const cube = await describeCube();
+    return { ...cube, faces: cube.faces.map((f) => (f.id >= 5 ? { ...f, group: '2 planes, facing z' } : f)) };
+  };
+  const { call, file } = await fixture(t, { describe }), { value: part } = await call('describe_part', { path: file, picture: false });
+  assert.deepEqual(part.groups.map((g) => g.group).slice(-1), ['2 planes, facing z']);
+  const one = await call('describe_part', { id: part.id, faces: { normal: '+z' }, picture: false });
+  assert.deepEqual(one.value.groups, [{ group: '1 of 2 planes, facing z', faces: [6] }]);
+  const run = await call('run_fea', { part: part.id, material: 'al6061', supports: [{ faces: [5, 6] }], cases: [{ loads: [{ faces: [1], type: 'force', vector: [1, 0, 0] }] }] });
+  assert.deepEqual(run.value.used.supports[0].are, ['2 planes, facing z']);
+  const some = await call('run_fea', { part: part.id, material: 'al6061', supports: [{ faces: [5] }], cases: [{ loads: [{ faces: [1], type: 'force', vector: [1, 0, 0] }] }] });
+  assert.deepEqual(some.value.used.supports[0].are, ['1 of 2 planes, facing z']);
+});
+
+test('describe_part answers at once that a large part is still being read, and a second ask picks it up', async (t) => {
+  let release, reads = 0;
+  const describe = async () => { reads++; await new Promise((resolve) => { release = resolve; }); return describeCube(); };
+  const { call, file } = await fixture(t, { describe, partWait: 0.05 });
+  const first = await call('describe_part', { path: file });
+  assert.equal(first.value.reading, true);
+  for (let i = 0; i < 100 && !release; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const second = await call('describe_part', { path: file, picture: false });
+  assert.deepEqual([second.value.name, reads], ['cube.step', 1]);
 });
 
 test('a part with hundreds of faces is told in groups, with the largest faces listed', async (t) => {
@@ -112,7 +145,7 @@ test('run_fea picks faces by description, says what it used, and check_fea draws
   assert.equal(value.used.mesh.size, part.meshSizeMm.suggested);
   assert.deepEqual([value.result.confirmed, value.result.cases[0].factorOnYield, value.result.cases[0].peaks[0].state], [true, 5.52, 'settled']);
   assert.match(value.assumed, /Held faces do not move at all/);
-  assert.equal(value.page, `http://localhost:3100/fea?job=${value.id}`);
+  assert.equal(value.page, `http://localhost:3100/fea?job=${value.id}`, 'a page, when the server is given one');
   assert.ok(bytes < 4000, `${bytes} characters`);
   const seen = await call('check_fea', { id: value.id, case: 'side', field: 'displacement', deform: 'auto', view: 'top' });
   assert.deepEqual([seen.value.picture.case, seen.picture.toString('latin1', 1, 4)], ['Side', 'PNG']);

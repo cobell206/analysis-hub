@@ -68,7 +68,8 @@ const faces = z.union([z.array(z.union([z.number().int(), filter])).min(1).max(2
   .describe('Face ids from describe_part ([3, 7]), a description that picks every face it fits ({ type: "cylinder", radius: 3.3, concave: true }), or a list of both');
 
 function match(part, wanted) {
-  if (!Object.keys(wanted).length) throw bad('An empty description fits every face. Say which: type, radius, axis, concave, normal, near or minArea.');
+  if (!Object.keys(wanted).filter((key) => key !== 'within').length) throw bad('An empty description fits every face. Say which: type, radius, axis, concave, normal, near or minArea.');
+  if (wanted.within !== undefined && wanted.near === undefined) throw bad('within is the distance from near: give near too.');
   const { normal, ...rest } = wanted;
   return filterFaces(part.faces, { ...rest, normal: typeof normal === 'string' ? NORMALS[normal] : normal }).map((f) => f.id);
 }
@@ -84,13 +85,17 @@ function pick(part, wanted, what) {
 const faceRow = ({ id, type, area, centre, normal, axis, radius, concave }) => ({ id, type, area: r3(area), centre: centre.map(mm),
   ...(normal && { normal: normal.map((v) => Number(v.toFixed(3)) + 0) }), ...(axis && { axis: axis.map((v) => Number(v.toFixed(3)) + 0) }),
   ...(radius && { radius: r3(radius) }), ...(concave !== undefined && { concave }) });
-const groupsOf = (list) => [...Map.groupBy(list, (f) => f.group)].map(([group, members]) => ({ group, faces: members.map((f) => f.id) }));
+// A group's name counts the whole part's faces of that kind: when only some of them are in the list, it says how many.
+const groupsOf = (list, whole) => [...Map.groupBy(list, (f) => f.group)].map(([group, members]) => {
+  const all = whole.filter((f) => f.group === group).length;
+  return { group: members.length === all ? group : `${members.length} of ${all} ${group.replace(/^\d+ /, '')}`, faces: members.map((f) => f.id) };
+});
 
 // One word for how far to believe a peak.
 const state = (p, checked) => (p.sharpCorner ? 'sharp corner, not a real value' : p.nearSupport ? 'beside a held face, not counted'
   : p.settled ? 'settled' : p.climbing ? 'still rising' : checked ? 'not settled' : 'one mesh only, not confirmed');
 
-export function feaTools(server, { parts, jobs, page = null }, { read, fail }) {
+export function feaTools(server, { parts, jobs, page = null, partWait = WAIT.part }, { read, fail }) {
   const tool = (name, about, run) => server.registerTool(name, about, async (args) => {
     try { return { content: await run(args) }; } catch (e) { return fail(e); }
   });
@@ -102,7 +107,7 @@ export function feaTools(server, { parts, jobs, page = null }, { read, fail }) {
 
   // The setup as it was solved, its faces named by what they are, so a wrong pick shows.
   function used(setup) {
-    const part = parts.get(setup.part), are = (ids) => (part ? groupsOf(part.faces.filter((f) => ids.includes(f.id))).map((g) => g.group) : undefined);
+    const part = parts.get(setup.part), are = (ids) => (part ? groupsOf(part.faces.filter((f) => ids.includes(f.id)), part.faces).map((g) => g.group) : undefined);
     return { material: setup.material, mesh: setup.mesh, supports: setup.supports.map((s) => ({ ...s, are: are(s.faces) })),
       cases: setup.cases.map((c) => ({ name: c.name, loads: c.loads.map((l) => ({ ...l, are: are(l.faces) })) })) };
   }
@@ -153,7 +158,7 @@ export function feaTools(server, { parts, jobs, page = null }, { read, fail }) {
       faces: filter.optional().describe('Only the faces that fit'),
       view: z.enum(VIEWS).optional().describe('The picture\'s view, default iso (from the front left, above). z is up, front looks along +y'),
       picture: z.boolean().optional().describe('Default true'),
-    }, annotations: read,
+    }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }, // (it keeps a copy of the part)
   }, async ({ path: file, id, faces: wanted, view = 'iso', picture = true }) => {
     if (!file === !id) throw bad('Give a path or an id.');
     let part;
@@ -161,16 +166,18 @@ export function feaTools(server, { parts, jobs, page = null }, { read, fail }) {
     else {
       const { name, bytes } = await readStep(file), reading = parts.add(name, bytes);
       let timer;
-      part = await Promise.race([reading, new Promise((resolve) => { timer = setTimeout(resolve, 1000 * WAIT.part); })]).finally(() => clearTimeout(timer));
+      part = await Promise.race([reading, new Promise((resolve) => { timer = setTimeout(resolve, 1000 * partWait); })]).finally(() => clearTimeout(timer));
       if (!part) {
         reading.catch(() => {});
         return [text({ reading: true, next: 'The part is large and is still being read. Call describe_part again with the same path.' })];
       }
     }
-    const ids = wanted ? match(part, wanted) : [], shown = wanted ? part.faces.filter((f) => ids.includes(f.id)) : part.faces;
+    const ids = wanted ? match(part, wanted) : [];
+    if (wanted && !ids.length) throw bad(`No face fits ${JSON.stringify(wanted)}. Call describe_part without faces to see them all.`);
+    const shown = wanted ? part.faces.filter((f) => ids.includes(f.id)) : part.faces;
     const rows = [...shown].sort((a, b) => b.area - a.area).slice(0, ROWS).sort((a, b) => a.id - b.id);
     const about = { id: part.id, name: part.name, sizeMm: part.size.map(mm), boundsMm: part.bounds.map((p) => p.map(mm)), volumeMm3: r3(part.volume),
-      solids: part.solids, problems: part.problems, meshSizeMm: part.mesh, faceCount: part.faces.length, groups: groupsOf(shown), faces: rows.map(faceRow),
+      solids: part.solids, problems: part.problems, meshSizeMm: part.mesh, faceCount: part.faces.length, groups: groupsOf(shown, part.faces), faces: rows.map(faceRow),
       ...(rows.length < shown.length && { more: `Only the ${ROWS} largest of ${shown.length} faces are listed one by one. Ask with faces to see others.` }) };
     if (!picture) return [text(about)];
     return [text(about), image(partPicture(part, await parts.surface(part.id), { ids, view }))];
@@ -190,7 +197,7 @@ export function feaTools(server, { parts, jobs, page = null }, { read, fail }) {
       }).strict()).min(1).max(20) }).strict()).min(1).max(10).describe('Load cases, each solved on its own'),
       mesh: z.object({ size: z.number().positive().optional().describe('mm, default the part\'s suggested size'), check: z.boolean().optional().describe('Solve again on a finer mesh, default true. false is quicker and confirms nothing') }).strict().optional(),
       wait: z.number().min(0).max(WAIT.most).optional().describe(`Seconds to wait for the result, default ${WAIT.run}`),
-    }, annotations: { readOnlyHint: true, openWorldHint: false },
+    }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, async ({ part: id, material, supports, cases, mesh, wait = WAIT.run }) => {
     const part = known(id);
     const chosen = typeof material === 'string' ? Object.hasOwn(MATERIALS, material) && MATERIALS[material] : material;
