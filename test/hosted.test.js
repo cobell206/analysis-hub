@@ -226,7 +226,7 @@ test('hosted routes and MCP tools exclude page interaction, background work and 
   const { result: { tools } } = await (await rpc('tools/list', {}, alice)).json();
   const hidden = [
     'propose_design', 'check_proposal', 'show_user', 'optimize_design', 'pareto_front', 'check_optimization',
-    'cancel_optimization', 'run_cfd_check', 'check_cfd', 'save_design', 'delete_design',
+    'cancel_optimization', 'run_cfd_check', 'check_cfd', 'describe_fea', 'describe_part', 'run_fea', 'check_fea', 'cancel_fea', 'save_design', 'delete_design',
   ];
   for (const name of hidden) {
     assert.ok(!tools.some((t) => t.name === name));

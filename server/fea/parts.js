@@ -101,6 +101,8 @@ export function createFeaParts(root, { keep, describe = describePart } = {}) {
     for (const { id } of all().slice(KEEP)) if (!named.has(id)) await fsp.rm(dirOf(id), { recursive: true, force: true });
   }
 
+  // An import in progress is shared: a caller that stopped waiting can ask again and pick it up.
+  const importing = new Map();
   async function add(name, bytes) {
     name = path.posix.basename(String(name ?? '').replaceAll('\\', '/')).trim().slice(0, 120);
     if (!/\.(step|stp)$/i.test(name)) throw bad('Choose a STEP file (.step or .stp).');
@@ -111,6 +113,12 @@ export function createFeaParts(root, { keep, describe = describePart } = {}) {
     const hash = createHash('sha256').update(bytes).digest('hex'), at = new Date().toISOString();
     const same = all().find((part) => part.hash === hash && part.name === name);
     if (same) return write({ ...same, at });
+    const key = `${hash} ${name}`;
+    if (!importing.has(key)) importing.set(key, store(name, bytes, hash, at).finally(() => importing.delete(key)));
+    return importing.get(key);
+  }
+
+  async function store(name, bytes, hash, at) {
     fs.mkdirSync(home, { recursive: true });
     let id;
     do id = randomUUID().slice(0, 8); while (fs.existsSync(dirOf(id)));

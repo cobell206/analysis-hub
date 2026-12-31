@@ -1,10 +1,11 @@
 // /mcp: the heat sink design tools for agents (Claude Code, any MCP client) over MCP's Streamable HTTP transport, as
 // in the suspension project. Thin wrappers on server/study.js, so an agent gets the page's own solver and numbers;
-// also the beam calculator's four (server/beam.js) and the joint calculator's three (server/joint.js).
+// also the beam calculator's four (server/beam.js), the joint calculator's three (server/joint.js) and, locally, the
+// five for stress in a STEP part (server/fea/tools.js).
 // Stateless: each POST is one JSON-RPC exchange with a fresh server. Every tool reads, except propose_design, which
 // puts a design in front of the user to load or dismiss (only their click changes their design), and show_user, which
 // points them at a part of their page (it goes there when they click). Long work is a job
-// with an id to poll: a CFD check, an optimization (server/optimize.js).
+// with an id to poll: a CFD check, an FEA study, an optimization (server/optimize.js).
 // Local calls use the loopback Host and Origin checks. Hosted calls use a token and the caller's own state.
 import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -15,6 +16,7 @@ import { beamHandlers } from './beam.js';
 import { OBJECTIVES, SERIES } from '../src/lib/beam/optimize.js';
 import { jointHandlers } from './joint.js';
 import { localOnly } from './local.js';
+import { FEA_INSTRUCTIONS, feaTools } from './fea/tools.js';
 
 export const INSTRUCTIONS = `Heat sink design tools: a plate, offset strip or pin fin heat sink cooled by forced air or a liquid, solved by the same conjugate heat transfer model the Thermal page runs (0.05–0.3 s a design).
 
@@ -88,12 +90,12 @@ const searching = {
   wait: z.number().min(0).max(50).optional().describe('How long this call waits for the result, default 20 s; a longer run returns its id for check_optimization'),
 };
 
-export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = beamHandlers(screen), j = jointHandlers(screen)) {
-  return toolServer(h, b, j, { cfd });
+export function mcpServer(screen, h = studyHandlers(screen), cfd = null, b = beamHandlers(screen), j = jointHandlers(screen), fea = null) {
+  return toolServer(h, b, j, { cfd, fea });
 }
 
-function toolServer(h, b, j, { cfd = null, hosted = false } = {}) {
-  const instructions = hosted ? HOSTED_INSTRUCTIONS : INSTRUCTIONS;
+function toolServer(h, b, j, { cfd = null, fea = null, hosted = false } = {}) {
+  const instructions = hosted ? HOSTED_INSTRUCTIONS : fea ? `${INSTRUCTIONS}\n${FEA_INSTRUCTIONS}` : INSTRUCTIONS;
   const server = new McpServer({ name: 'analysis-hub', version: '0.1.0' }, { instructions });
   const localTool = (...args) => { if (!hosted) server.registerTool(...args); };
   server.registerTool('describe_model', {
@@ -206,6 +208,7 @@ function toolServer(h, b, j, { cfd = null, hosted = false } = {}) {
       inputSchema: { id: z.string() }, annotations: READ,
     }, safe((a) => h.cfdStatus(a)));
   }
+  if (fea && !hosted) feaTools(server, fea, { read: READ, fail });
   localTool('show_user', {
     title: 'Point the user at part of their page',
     description: 'Shows your note on the user\'s open Thermal page, pointing at one part of it; when they click Show me the page scrolls there and sets it up as you ask: a section; the sensitivity curve of one setting (its row picked, the setting from half to double its value); the 3D temperature view sliced at an x, y or z and what it shows; probes at points; a moment of the transient run. Checked against the design on screen; it doesn\'t change the design (that is propose_design). A newer note replaces one not yet answered.',
@@ -289,9 +292,9 @@ function toolServer(h, b, j, { cfd = null, hosted = false } = {}) {
 }
 
 // h: the heat sink handlers, shared with the page's own optimization route (server/study.js optimizeRouter), so an
-// agent's runs and the page's queue one after another
-export function mcpRouter(screen, cfd = null, h = studyHandlers(screen, cfd)) {
-  return transportRouter(localOnly(), () => mcpServer(screen, h, cfd));
+// agent's runs and the page's queue one after another. fea: { parts, jobs }, the page's own too.
+export function mcpRouter(screen, cfd = null, h = studyHandlers(screen, cfd), fea = null) {
+  return transportRouter(localOnly(), () => mcpServer(screen, h, cfd, undefined, undefined, fea));
 }
 
 // after: middleware run once the token is checked (hosted.js refuses a deleted account there)
