@@ -139,7 +139,7 @@ export function feaTools(server, { parts, jobs, page = null, partWait = WAIT.par
     loads: 'force: vector [Fx, Fy, Fz] in N, the total over all its faces, spread evenly by area. pressure: value in MPa, positive into the surface. A held face can\'t be loaded. A twist can be made from opposite forces on two faces.',
     limits: { solids: 1, supports: 20, cases: 10, loadsPerCase: 20, fileMB: 150, minutesPerMesh: 15, memoryGB: 7, jobsAtOnce: 1 },
     faces: 'describe_part numbers the faces and groups them ("4 holes, Ø6.6, along z"). Use the ids, or a description: type, radius, axis, concave, normal, near with within, minArea. An inside fillet is a concave cylinder, so it is also called a hole: tell them apart by radius, area and centre. The ids stay the same for the same file, not for a new export.',
-    mesh: `size is the largest element's edge, mm. Left out, it is the part's suggested size, about two elements through the mean wall. Curves get finer elements on their own. Each study is solved on that mesh and again ${FINER} times finer (check: false skips it, and then no stress is confirmed). If a peak is still rising, use about half the size: the solve takes roughly eight times as long.`,
+    mesh: `size is the largest element's edge, mm. Left out, it is the part's suggested size, about two elements through the mean wall. Curves get finer elements on their own. Each study is solved on that mesh and again ${FINER} times finer (check: false skips it, and then no stress is confirmed). The result's mesh (size, elements, nodes) is the finer one, and so are its peaks and picture: its size is the one asked for divided by ${FINER}. If a peak is still rising, use about half the size: the solve takes roughly eight times as long.`,
     reading: {
       settled: 'The stress changed by less than 5% on the finer mesh. Only these count.',
       'still rising / not settled': 'Not a value yet. Try a smaller mesh size.',
@@ -210,7 +210,7 @@ export function feaTools(server, { parts, jobs, page = null, partWait = WAIT.par
 
   tool('check_fea', {
     title: 'Read a stress solve',
-    description: 'An FEA job by its id: queued (its position), running (what it is doing), done, failed (why) or cancelled. When done, the numbers and notes as run_fea gives them and a picture of the stress, with the highest marked. wait holds the call until it finishes, up to that many seconds.',
+    description: 'An FEA job by its id: queued (its position), running (what it is doing), done, failed (why) or cancelled. When done, the numbers and notes as run_fea gives them and a picture of the stress, with the highest marked. The mesh in the reply is the finer of the two solved. wait holds the call until it finishes, up to that many seconds.',
     inputSchema: {
       id: z.string(), wait: z.number().min(0).max(WAIT.most).optional().describe('Seconds to wait for it to finish, default 0'),
       picture: z.boolean().optional().describe('Default true'),

@@ -165,6 +165,15 @@ test('a factor is given only for a stress a finer mesh confirmed, away from corn
   assert.deepEqual([open.factor, open.governing], [null, 1]);
   assert.match(open.text, /highest stress that settled is 91 MPa.*There is no factor: a higher stress/);
 
+  // what is left out is said: how far from the held faces or the corner nothing is counted, and that nothing is known there
+  assert.match(support.text, /Nothing within 4 mm of the held faces( \(at faces? [\d, and]+\))? is counted in the factor, and the highest stress there is not known\./);
+  assert.match(corner.text, /Nothing within 4 mm of a sharp inside corner( \(at faces? [\d, and]+\))? is counted in the factor/);
+  assert.doesNotMatch(settled.text, /Nothing within/);
+  // a stress in the open just outside that zone, higher than the one that settled, takes the factor away
+  const outside = await study([{ stress: 200, nearSupport: true }, { stress: 70 }, { stress: 60 }], [{ stress: 200, nearSupport: true }, { stress: 90 }, { stress: 61 }]);
+  assert.deepEqual([outside.factor, outside.governing, outside.peaks[1].settled], [null, 2, false]);
+  assert.match(outside.text, /Nothing within 4 mm of the held faces.*There is no factor: a higher stress away from corners and supports has not settled|There is no factor: a higher stress.*Nothing within 4 mm of the held faces/);
+
   const yielding = await study([{ stress: 300 }], [{ stress: 300 }]);
   assert.ok(yielding.factor < 1);
   assert.match(yielding.text, /above yield/);

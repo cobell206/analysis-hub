@@ -58,6 +58,7 @@ test('describe_fea gives the units, the materials and what is assumed', async (t
   assert.match(value.materials.al6061, /6061.*E 68900.*yield 276/);
   assert.match(value.assumed, /^Linear static/);
   assert.equal(value.units.force, 'N');
+  assert.match(value.mesh, /result's mesh .* is the finer one/);
 });
 
 test('describe_part reads a STEP file by path or id, and a description picks faces', async (t) => {
