@@ -221,7 +221,7 @@ hosted server.
   holes too. A peak has settled when the two agree within 5%. The factor is yield over the highest settled stress
   away from sharp inside corners (no real value there: it rises with every finer mesh) and from the edges of held faces.
   There is no factor when nothing settled, when a higher stress in the open has not, or when only one mesh was solved.
-  Each case's notes say which.
+  Each case's notes say which, and how far from the held faces and sharp corners nothing is counted (three mesh sizes), where the highest stress is not known.
 
 The routes are listed at the top of `server/fea/parts.js` and `server/fea/jobs.js`.
 

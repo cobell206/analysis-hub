@@ -37,7 +37,20 @@ function doubt(p, checked) {
   return null;
 }
 
-function caseResult(step, peaks, { setup, checked, faceAt, diagonal }) {
+const places = (list, faceAt) => {
+  const ids = [...new Set(list.map((p) => faceAt(p.at)).filter(Boolean))];
+  return ids.length ? ` (at face${ids.length > 1 ? 's' : ''} ${ids.length > 1 ? `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}` : ids[0]})` : '';
+};
+// The stress around a held face or a sharp inside corner is left out of the factor, and so is what lies within three
+// mesh sizes of such a peak (server/fea/calculix.js peaks): one sentence says where, and that nothing is known there.
+function zones(all, { faceAt, reach }) {
+  const held = all.filter((p) => p.nearSupport), corners = all.filter((p) => p.sharpCorner && !p.nearSupport);
+  if (!held.length && !corners.length) return null;
+  const where = [held.length && `the held faces${places(held, faceAt)}`, corners.length && `a sharp inside corner${places(corners, faceAt)}`].filter(Boolean).join(' or of ');
+  return `Nothing within ${show(reach)} mm of ${where} is counted in the factor, and the highest stress there is not known.`;
+}
+
+function caseResult(step, peaks, { setup, checked, faceAt, diagonal, reach }) {
   const limit = setup.material.yield, notes = [];
   const all = peaks.map(({ stress, at, sharpCorner, nearSupport, settled = false, climbing = false, coarseStress = null }) =>
     ({ stress, at, faceId: faceAt(at), settled, climbing, sharpCorner, nearSupport, coarseStress }));
@@ -56,6 +69,8 @@ function caseResult(step, peaks, { setup, checked, faceAt, diagonal }) {
   } else if (!limit) notes.push('There is no factor: the material has no yield strength.');
   else if (best) notes.push('There is no factor: a higher stress away from corners and supports has not settled.');
   else notes.push('There is no factor: no stress away from corners and supports has settled.');
+  const zone = zones(all, { faceAt, reach });
+  if (zone) notes.push(zone);
   if (step.maxDisplacement > 0.05 * diagonal) notes.push('The part moves by more than 5% of its size. The solve assumes small movements, so it is off by an unknown amount here.');
   return { name: step.name, movement: step.maxDisplacement, peak: top, peaks: all, governing: governing < 0 ? null : governing, factor, notes };
 }
@@ -70,9 +85,10 @@ export function studyResult({ setup, part, solves, seconds, missing = null }) {
   if (solves.some((s) => s.retry)) notes.push('The solver was run twice: the first run\'s reactions did not balance the loads.');
   const { density } = setup.material;
   return { surface, result: {
+    // (the finer mesh's, as the surface and the peaks are: its size is the setup's divided by FINER when two meshes were solved)
     mesh: { size: last.mesh.size, elements: last.mesh.elements, nodes: last.mesh.nodes },
     solver: last.solver, seconds, memoryGB: Math.max(...solves.map((s) => s.memoryGB)), checked,
     mass: density ? part.volume * density / 1000 : null, notes,
-    cases: last.cases.map((step, i) => caseResult(step, compared ? compared[i].peaks : step.peaks, { setup, checked, faceAt, diagonal })),
+    cases: last.cases.map((step, i) => caseResult(step, compared ? compared[i].peaks : step.peaks, { setup, checked, faceAt, diagonal, reach: 3 * last.mesh.size })),
   } };
 }
